@@ -1,0 +1,17 @@
+# World Builder
+
+A tablet-first atlas where you **write a world's history**, not just draw its map. Countries, provinces, cities, cultures and religions all change over time; drag the year slider and the map shows that moment.
+
+Status: **design phase**. No code yet.
+
+## Design documents
+
+| Doc | What's in it |
+|---|---|
+| [01 · Vision](docs/01-vision.md) | The idea, pillars, core loop, non-goals |
+| [02 · Requirements](docs/02-requirements.md) | Every feature with an ID and priority (MVP / v1 / later), acceptance examples |
+| [03 · Data model](docs/03-data-model.md) | Timelines and keyframes, entities, event effects, map mesh, file format |
+| [04 · UX design](docs/04-ux-design.md) | Tablet and phone layouts, time bar, gestures, entity panel, bulk sheets |
+| [05 · Map system](docs/05-map-system.md) | Generator pipeline, drawing tools, rendering |
+| [06 · Bulk tools & automation](docs/06-automation.md) | Names-line grammar, name generators, fill between, distribute, autopilot |
+| [07 · Architecture & roadmap](docs/07-architecture-and-roadmap.md) | Stack, modules, performance, milestones, open questions |

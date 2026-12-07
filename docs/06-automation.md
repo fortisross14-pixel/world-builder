@@ -1,0 +1,123 @@
+# 06 · Bulk tools & automation
+
+The user is the author. Automation exists to remove tedium, never to take over.
+
+## Ground rules (apply to every tool here)
+
+1. **Preview before commit.** Every tool shows what it will do (chips, ghost lines, highlighted areas) before anything is written.
+2. **Seeded and re-rollable.** Every random choice uses a visible seed. *Re-roll* is always one tap.
+3. **Generated data is marked** (hollow dots, 🎲 icons, "generated" origin) and grouped by run, so a whole run can be re-rolled or cleared later.
+4. **Manual data is sacred.** No tool overwrites a manual keyframe or a typed name.
+5. **One run = one undo step**, announced with an "Undo" toast.
+6. **Works on selections.** If several things are selected, a tool runs on all of them.
+
+---
+
+## 1. Bulk add (the "names line")
+
+Used by every *Add* sheet: provinces, settlements, countries, cultures, religions, people.
+
+### Grammar
+
+| You type | You get |
+|---|---|
+| `Madrid` | one item named Madrid |
+| `Unnamed (*5)` · `Unnamed *5` · `*5` · `? x5` | 5 items with generated names |
+| `Port # (*3)` | Port 1, Port 2, Port 3 (`#` = counter) |
+| `Toledo [pop 2000@100, 40000@1000]` | Toledo with two manual population keyframes *(S)* |
+| `Kest [from 340]` | lifespan starts in 340 *(S)* |
+
+- Items are separated by **commas, semicolons or new lines**. Spaces around items are trimmed; empty items ignored.
+- `*N` accepts 1–500. A whole batch is capped at 500 items.
+- Names already used in the same scope get a warning chip (allowed, not blocked).
+- Generated names use the **naming style of the context**: the selected country's/province's culture at the current year, or the style chosen in the sheet.
+
+**Example:** `Madrid, Toledo, Rennes, Missouri, Unnamed (*5)` → 9 items: 4 named, 5 generated.
+
+### Preview
+
+Chips in order. Generated chips have a 🎲: tap to re-roll that one, long-press to type over it (it then becomes manual). *Re-roll all generated* button.
+
+### Placement
+
+| Thing | Options |
+|---|---|
+| Provinces | **Split the selected area** (a country, a province or a lasso) into N; **Grow from points** (tap N spots, each grows to target size over unassigned land); **Leave unplaced** (they wait in an "Unplaced" tray; drag one onto the map or paint it later). |
+| Settlements | **Auto-place** in the selected province(s): best sites first (coast, river, fertile, spaced apart); **Tap to place** one after another; **Unplaced**. |
+| Countries | Create only, or **claim** the selected provinces (split evenly or by contiguous groups). |
+| Others | No placement. |
+
+New items start at the current year (editable in the sheet) and, for provinces, are owned by the selected country from that year.
+
+## 2. Name generators
+
+Each culture has a **naming style**:
+
+- **Seed names**: 10–40 example names the user types or picks from a preset style (generic sound palettes such as *soft Latin-like*, *harsh northern*, *steppe*, *desert*, *island*, *old imperial* — original, not taken from any franchise).
+- **Model**: a small Markov chain (order 2–3) trained on the seeds, with length limits and a filter against too-similar or already-used names.
+- **Patterns** for different things: places (`{name}`, `{name}ford`, `Port {name}`), people (`{given} {family}`, `{given} of {place}`), countries by government (`Kingdom of {place}`, `{place} Republic`, `The {adjective} Khanate`).
+
+Name generation also powers *Rename with generated names* on a selection.
+
+## 3. Fill between (time series)
+
+Fills a numeric timeline between two anchors.
+
+| Input | Choices |
+|---|---|
+| Anchors | two existing keyframes, or typed now ("100: 2,000 · 1000: 40,000") |
+| Shape | **Linear** · **Growth** (steady %) · **S-curve** (slow–fast–slow) · **Random walk** (volatility 0–100%) · **Boom & bust** (N cycles, depth) |
+| Step | every 5 / 10 / 25 / 50 / 100 years |
+| Seed | shown; 🎲 re-roll |
+
+Guarantees: passes **exactly** through both anchors; never negative; never touches manual keyframes inside the range (they act as extra anchors, splitting the fill into segments).
+
+**On a selection** (e.g. all 30 provinces of a kingdom), each entity gets its own variation. A slider **Together ↔ Independent** controls how alike they are (shared trend + per-entity noise). Anchors can be given as totals or per entity.
+
+**Related tools:** *Extend* (continue the trend before/after the known range, with a chosen growth), *Copy shape* (apply one entity's curve to others, scaled to their size), *Clear generated* (per run or all).
+
+## 4. Distribute (top-down)
+
+"Aldmar had 2 million people in 700." → split across its provinces at that year by:
+
+- **Area**, **Fertility** (biome-weighted), **Current shares** (keep proportions), or **Random** (with spread), optionally mixed.
+- Then optionally into settlements: an **urban share** (e.g. 12%) split by settlement rank (largest city gets the most, roughly Zipf-like).
+
+Written as generated keyframes at that year. Combined with Fill between, a whole kingdom's population history can be sketched from a few country totals.
+
+## 5. Bulk set (categorical)
+
+On a multi-selection: set **owner**, **culture**, **religion**, **name style**, **tag** from a year. For culture/religion shares, optionally a **gradual shift** over N years (writes ramp keyframes).
+
+## 6. Bulk and scattered events
+
+- **Add event to all**: one event with many targets (a famine across 12 provinces).
+- **Scatter events**: "between 3 and 6 *famines* in these provinces, between 200 and 800, each lasting 1–3 years, severity mild–severe". Produces a preview list on the time bar; re-roll; accept.
+
+## 7. History autopilot *(later, C)*
+
+Over a year range and an area, proposes a draft history from simple, visible rules:
+
+| Rule | Drives |
+|---|---|
+| Famine | more likely in dry biomes and dense provinces |
+| Plague | starts in large ports, spreads to neighbours and along trade (coasts/rivers) over a few years |
+| Boom | coastal and river cities with growing population |
+| Great person | ~N per century per country, more where prosperity is high |
+| Skirmish / war | between neighbours with different religions or recent conflicts |
+| Succession crisis | when a ruler dies |
+
+Two dials: **Peaceful ↔ Chaotic**, **Stable ↔ Volatile**. The output is a **draft list** grouped by type; the user accepts all, some, or none. Accepted items become ordinary events with `origin: generated` and stay editable.
+
+## 8. Consistency check
+
+Runs on demand (and as a badge count). Examples:
+
+| Problem | One-tap fix offered |
+|---|---|
+| Settlements bigger than their province | raise province / scale settlements |
+| Person dies before being born, or rules after death | clamp role to lifespan |
+| Province owned by a country that doesn't exist yet | extend country lifespan / clear owner |
+| War participant not alive during the war | adjust dates |
+| Event outside its target's lifespan | move event / extend lifespan |
+| Shares that don't sum to 100% | renormalise |
