@@ -14,9 +14,15 @@
   import TraitPanel from './TraitPanel.svelte';
   import TraitPicker from './TraitPicker.svelte';
   import EventPanel from './EventPanel.svelte';
+  import PersonPanel from './PersonPanel.svelte';
+  import RulersView from './RulersView.svelte';
+  import WarPanel from './WarPanel.svelte';
+  import WarsView from './WarsView.svelte';
+  import { ageAt, personLabel, rulerAt } from '../core/people';
+  import { enemiesAt, warsAt, warsOf } from '../core/wars';
   import HistoryCard from './HistoryCard.svelte';
 
-  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion';
+  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion' | 'rulers' | 'wars';
   let mode = $state<Mode>(null);
   let draft = $state('');
   let fromDraft = $state('');
@@ -81,7 +87,7 @@
 
   const sub = $derived.by(() => {
     const sel = app.selection;
-    return sel && (sel.type === 'settlement' || sel.type === 'culture' || sel.type === 'religion' || sel.type === 'event') ? sel : null;
+    return sel && sel.type !== 'province' && sel.type !== 'country' && sel.type !== 'provinces' ? sel : null;
   });
 
   const prov = $derived.by(() => {
@@ -135,8 +141,15 @@
     const cities = citiesIn(new Set(owned.map((p) => p.id)), year);
     let capital: (typeof cities)[number] | undefined;
     for (const [sid, cid] of capitalsAt(w, year)) if (cid === c.id) capital = cities.find((s) => s.id === sid);
+    const ruler = rulerAt(w, c, year);
+    const age = ruler ? ageAt(ruler.person, year) : undefined;
+    const foes = enemiesAt(w, c.id, year).map((id) => evalStep(countryById(w, id)?.name ?? [], year) ?? '');
+    const fought = warsOf(w, c.id).length;
     return {
       c,
+      ruler: ruler ? { label: personLabel(ruler.person), line: [`since ${ruler.since}`, age !== undefined ? `aged ${age}` : ''].filter(Boolean).join(' · ') } : null,
+      rulers: c.ruler.length,
+      war: { now: warsAt(w, year).some((x) => x.attackers.includes(c.id) || x.defenders.includes(c.id)), line: foes.length ? `with ${foes.length > 2 ? `${foes[0]} +${foes.length - 1}` : foes.join(', ')}` : fought ? `${fought} war${fought === 1 ? '' : 's'} in all` : 'tap to start a war' },
       cities,
       capital,
       cultures: mostly(owned, 'culture', year),
@@ -213,6 +226,10 @@
       {#key sub.id}<SettlementPanel id={sub.id} />{/key}
     {:else if sub?.type === 'event'}
       {#key sub.id}<EventPanel id={sub.id} />{/key}
+    {:else if sub?.type === 'war'}
+      {#key sub.id}<WarPanel id={sub.id} />{/key}
+    {:else if sub?.type === 'person'}
+      {#key sub.id}<PersonPanel id={sub.id} />{/key}
     {:else if sub}
       {#key sub.type + sub.id}<TraitPanel kind={sub.type as TraitKind} id={sub.id} />{/key}
     {:else if prov}
@@ -364,6 +381,10 @@
               <button class="btn ghost" onclick={() => (mode = null)}>Cancel</button>
             </div>
           </div>
+        {:else if mode === 'rulers'}
+          <RulersView countryId={country.c.id} onclose={() => (mode = null)} />
+        {:else if mode === 'wars'}
+          <WarsView countryId={country.c.id} onclose={() => (mode = null)} />
         {:else if mode === 'colour'}
           <div class="editor">
             <div class="label">Map colour</div>
@@ -406,6 +427,18 @@
             <div class="headline num">{country.alive ? country.pop.headline : '—'}</div>
             <div class="line">{country.alive ? country.pop.line : 'no land this year'}</div>
           </button>
+          <div class="two">
+            <button class="card tap" onclick={() => (mode = 'rulers')}>
+              <div class="label">Ruler</div>
+              <div class="headline sm"><span class="clip">{country.ruler?.label ?? 'None'}</span></div>
+              <div class="line">{country.ruler?.line ?? (country.rulers ? 'nobody this year' : 'tap to add rulers')}</div>
+            </button>
+            <button class="card tap" onclick={() => (mode = 'wars')}>
+              <div class="label">Wars</div>
+              <div class="headline sm" class:atwar={country.war.now}>{country.war.now ? 'At war' : 'At peace'}</div>
+              <div class="line">{country.war.line}</div>
+            </button>
+          </div>
           <div class="two">
             <button class="card tap" disabled={!country.cultures.def} onclick={() => select({ type: 'culture', id: country!.cultures.def!.id })}>
               <div class="label">Culture</div>
@@ -593,6 +626,9 @@
     flex-direction: column;
     gap: 10px;
   }
+  .body > :global(*) {
+    flex-shrink: 0;
+  }
   .card {
     background: #fff;
     border: 1px solid var(--line);
@@ -649,6 +685,9 @@
   .line.center {
     text-align: center;
     white-space: normal;
+  }
+  .atwar {
+    color: var(--danger);
   }
   .card:disabled {
     opacity: 0.6;

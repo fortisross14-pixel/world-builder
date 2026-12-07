@@ -1,28 +1,33 @@
 <script lang="ts">
   import { buildEffectIndex, eventsOn, factor, pulse, trendAt } from '../core/effects';
   import { EVENT_KINDS, eventKind, type EventType, type Province, type Settlement, type TargetRef, type WorldEvent } from '../core/model';
+  import { ownerAt, provinceOfSettlement } from '../core/political';
+  import { sideOf, warById, warsAt } from '../core/wars';
   import { app, deleteEvent, nameOfTarget, saveEvent, scatter, select, selectionTargets, session, suggestEventTitle } from '../state.svelte';
   import Chart from './Chart.svelte';
   import { compact } from './format';
 
   /** Write a new event (for what is selected on the map), or change the event `id`. */
-  let { id, onclose }: { id?: number; onclose: () => void } = $props();
+  let { id, preset, onclose }: { id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[] }; onclose: () => void } = $props();
 
   const w = session.world!;
   const existing = id === undefined ? undefined : w.events.find((e) => e.id === id);
   const range = w.meta.years;
-  const picked = selectionTargets();
+  const picked = preset ? preset.targets : selectionTargets();
+  const firstType = existing?.type ?? preset?.type ?? 'famine';
 
   let many = $state(false);
-  let type = $state<EventType>(existing?.type ?? 'famine');
+  let type = $state<EventType>(firstType);
   let targets = $state<TargetRef[]>(existing ? existing.targets.map((t) => ({ ...t })) : picked);
   let year = $state(existing?.year ?? app.year);
   let end = $state<number | string>(existing?.end ?? '');
   let title = $state(existing?.title ?? '');
   let titleMine = $state(!!existing);
   let summary = $state(existing?.summary ?? '');
-  let pct = $state(existing?.pct ?? eventKind('famine').pct);
-  let recovery = $state(existing?.recovery ?? eventKind('famine').recovery);
+  let pct = $state(existing?.pct ?? eventKind(firstType).pct);
+  let recovery = $state(existing?.recovery ?? eventKind(firstType).recovery);
+  /** A battle can belong to a war. undefined = not decided yet (the likely war is suggested), null = none. */
+  let war = $state<number | null | undefined>(existing ? (existing.war ?? null) : preset?.war);
   let effectMine = $state(!!existing);
   // several at random
   let count = $state(5);
@@ -34,6 +39,26 @@
   if (!existing) title = suggestEventTitle(type, targets, year);
 
   const kind = $derived(eventKind(type));
+
+  /** Wars being fought that year, and the one this battle most likely belongs to: a war of whoever holds the place. */
+  const wars = $derived.by(() => {
+    if (type !== 'battle' || many || !Number.isFinite(year)) return { list: [], likely: undefined as number | undefined };
+    const list = warsAt(w, year);
+    const picked = warById(w, war ?? undefined);
+    if (picked && !list.includes(picked)) list.push(picked);
+    const holders = new Set<number>();
+    for (const t of targets) {
+      if (t.type === 'country') holders.add(t.id);
+      else {
+        const s = t.type === 'settlement' ? w.settlements.find((x) => x.id === t.id) : undefined;
+        const p = t.type === 'province' ? w.provinces.find((x) => x.id === t.id) : s && provinceOfSettlement(w, s);
+        const c = p && ownerAt(w, p, year);
+        if (c) holders.add(c.id);
+      }
+    }
+    return { list, likely: list.find((x) => [...holders].some((c) => sideOf(x, c)))?.id };
+  });
+  const warId = $derived(war === undefined ? wars.likely : (war ?? undefined));
   const endYear = $derived(typeof end === 'number' && Number.isFinite(end) && end > year ? end : undefined);
 
   function chooseType(t: EventType) {
@@ -106,7 +131,7 @@
       app.sheet = { kind: 'chronicle' };
       return;
     }
-    const eid = saveEvent({ id, type, title, summary, year, end: endYear, targets, pct, recovery: pct ? recovery : 0 });
+    const eid = saveEvent({ id, type, title, summary, year, end: endYear, targets, pct, recovery: pct ? recovery : 0, war: warId });
     onclose();
     select({ type: 'event', id: eid });
   }
@@ -123,6 +148,7 @@
       <div class="seg" role="group">
         <button class:on={!many} onclick={() => (many = false)}>One event</button>
         <button class:on={many} onclick={() => (many = true)}>Several at random</button>
+        {#if !preset}<button onclick={() => (app.sheet = { kind: 'war', attackers: targets.filter((t) => t.type === 'country').map((t) => t.id) })}>A war…</button>{/if}
       </div>
     {/if}
 
@@ -180,6 +206,18 @@
         <span class="label">In one line (optional)</span>
         <input class="field" bind:value={summary} maxlength="120" placeholder="What happened?" aria-label="Summary" />
       </label>
+    {/if}
+
+    {#if wars.list.length}
+      <div>
+        <span class="label">Part of a war</span>
+        <div class="row wrap">
+          {#each wars.list as x (x.id)}
+            <button class="chip" class:on={warId === x.id} onclick={() => (war = x.id)}>{x.name}</button>
+          {/each}
+          <button class="chip" class:on={warId === undefined} onclick={() => (war = null)}>No war</button>
+        </div>
+      </div>
     {/if}
 
     <div>

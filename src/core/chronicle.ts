@@ -3,9 +3,11 @@
 import { effectIndex } from './effects';
 import { eventKind, type TargetRef, type World } from './model';
 import { fullCountryName } from '../gen/names';
+import { ageAt, personById, personLabel } from './people';
 import { evalStep } from './timeline';
+import { warGains, warTally } from './wars';
 
-export type EntryKind = 'event' | 'border' | 'city' | 'faith' | 'name';
+export type EntryKind = 'event' | 'border' | 'city' | 'faith' | 'name' | 'war' | 'people';
 
 export interface Entry {
   year: number;
@@ -15,7 +17,7 @@ export interface Entry {
   title: string;
   line: string; // one short line of detail
   /** What to open when the entry is tapped. */
-  open?: TargetRef | { type: 'event'; id: number };
+  open?: TargetRef | { type: 'event' | 'war' | 'person'; id: number };
   /** Keys of everything the entry is about: 'province:12', 'country:3', 'settlement:9'. */
   touches: Set<string>;
 }
@@ -43,7 +45,9 @@ export function chronicle(world: World): Entry[] {
     const touches = new Set(e.targets.map(refKey));
     for (const key of reach.get(e.id) ?? []) touches.add(key);
     const effect = e.pct ? `people ${e.pct > 0 ? '+' : '−'}${Math.abs(e.pct)}%` : '';
-    out.push({ year: e.year, end: e.end, kind: 'event', icon: k.icon, title: e.title || k.label, line: e.summary || effect, open: { type: 'event', id: e.id }, touches });
+    const war = e.war === undefined ? undefined : world.wars.find((w) => w.id === e.war);
+    if (war) for (const c of [...war.attackers, ...war.defenders]) touches.add(`country:${c}`);
+    out.push({ year: e.year, end: e.end, kind: war ? 'war' : 'event', icon: k.icon, title: e.title || k.label, line: e.summary || (war ? war.name : effect), open: { type: 'event', id: e.id }, touches });
   }
 
   // ---- countries: founding and end ----
@@ -66,14 +70,14 @@ export function chronicle(world: World): Entry[] {
   }
 
   // ---- borders: provinces changing hands, grouped by year and by who took from whom ----
-  const moves = new Map<string, { year: number; to: number | null; from: number | null; provs: { id: number; name: string }[] }>();
+  const moves = new Map<string, { year: number; to: number | null; from: number | null; war?: number; provs: { id: number; name: string }[] }>();
   for (const p of world.provinces) {
     p.owner.forEach((key, i) => {
       const prev = i > 0 ? p.owner[i - 1].v : null;
       if (prev === key.v) return;
       if (key.v != null && prev == null && country.get(key.v)?.lifespan.from === key.y) return; // part of the founding
-      const id = `${key.y}|${key.v}|${prev}`;
-      const m = moves.get(id) ?? moves.set(id, { year: key.y, to: key.v, from: prev, provs: [] }).get(id)!;
+      const id = `${key.y}|${key.v}|${prev}|${key.war ?? ''}`;
+      const m = moves.get(id) ?? moves.set(id, { year: key.y, to: key.v, from: prev, war: key.war, provs: [] }).get(id)!;
       m.provs.push({ id: p.id, name: evalStep(p.name, key.y) ?? '' });
     });
   }
@@ -85,7 +89,8 @@ export function chronicle(world: World): Entry[] {
     const touches = new Set(m.provs.map((p) => `province:${p.id}`));
     if (m.to != null) touches.add(`country:${m.to}`);
     if (m.from != null) touches.add(`country:${m.from}`);
-    out.push({ year: m.year, kind: 'border', icon: '🗺️', title, line: m.provs.length > 1 ? listNames(m.provs.map((p) => p.name)) : '', open: m.provs.length === 1 ? { type: 'province', id: m.provs[0].id } : m.to != null ? { type: 'country', id: m.to } : { type: 'province', id: m.provs[0].id }, touches });
+    const war = m.war === undefined ? undefined : world.wars.find((w) => w.id === m.war);
+    out.push({ year: m.year, kind: 'border', icon: war ? '⚔️' : '🗺️', title, line: war ? `in ${war.name.replace(/^The /, 'the ')}` : m.provs.length > 1 ? listNames(m.provs.map((p) => p.name)) : '', open: m.provs.length === 1 ? { type: 'province', id: m.provs[0].id } : m.to != null ? { type: 'country', id: m.to } : { type: 'province', id: m.provs[0].id }, touches });
   }
 
   // ---- renamings ----
@@ -162,7 +167,36 @@ export function chronicle(world: World): Entry[] {
     });
   }
 
-  const order: EntryKind[] = ['border', 'city', 'name', 'faith', 'event'];
+  // ---- wars: how they begin and end ----
+  for (const w of world.wars) {
+    const side = (ids: number[], year: number) => listNames(ids.map((id) => cname(id, year) ?? '?'));
+    const touches = () => new Set([...w.attackers, ...w.defenders].map((id) => `country:${id}`));
+    out.push({ year: w.start, kind: 'war', icon: '⚔️', title: `${w.name} begins`, line: w.summary || `${side(w.attackers, w.start)} against ${side(w.defenders, w.start)}`, open: { type: 'war', id: w.id }, touches: touches() });
+    if (w.end !== undefined) {
+      const tally = [...warTally(warGains(world, w.id))].filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]);
+      const line = tally.length ? tally.map(([id, n]) => `${cname(id, w.end!) ?? '?'} gains ${plural(n, 'province')}`).join(', ') : 'no land changes hands';
+      out.push({ year: w.end, kind: 'war', icon: '🕊️', title: `${w.name} ends`, line, open: { type: 'war', id: w.id }, touches: touches() });
+    }
+  }
+
+  // ---- rulers ----
+  for (const c of world.countries) {
+    let lastHouse: string | undefined;
+    c.ruler.forEach((key) => {
+      const p = personById(world, key.v);
+      const land = cname(c.id, Math.max(key.y, c.lifespan.from)) ?? '?';
+      if (!p) {
+        if (key.v === null) out.push({ year: key.y, kind: 'people', icon: '👑', title: `${land} is left without a ruler`, line: '', open: { type: 'country', id: c.id }, touches: new Set([`country:${c.id}`]) });
+        return;
+      }
+      const age = ageAt(p, key.y);
+      const bits = [p.house && p.house !== lastHouse && lastHouse !== undefined ? `${p.house} takes over` : p.house, age !== undefined ? `aged ${age}` : ''].filter(Boolean);
+      lastHouse = p.house;
+      out.push({ year: key.y, kind: 'people', icon: '👑', title: `${personLabel(p)} comes to power in ${land}`, line: bits.join(' · '), open: { type: 'person', id: p.id }, touches: new Set([`country:${c.id}`]) });
+    });
+  }
+
+  const order: EntryKind[] = ['border', 'city', 'name', 'faith', 'people', 'war', 'event'];
   out.sort((a, b) => a.year - b.year || order.indexOf(a.kind) - order.indexOf(b.kind) || a.title.localeCompare(b.title));
   return out;
 }

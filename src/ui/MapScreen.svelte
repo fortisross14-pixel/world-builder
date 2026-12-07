@@ -29,6 +29,7 @@
   import SearchSheet from './SearchSheet.svelte';
   import EventSheet from './EventSheet.svelte';
   import Chronicle from './Chronicle.svelte';
+  import WarSheet from './WarSheet.svelte';
   import FillSheet from './FillSheet.svelte';
   import { downloadWorld } from '../store/file';
   import EntityPanel from './EntityPanel.svelte';
@@ -163,7 +164,7 @@
     menuOpen = false;
     modeMenu = false;
     if (pointers.size === 1) {
-      gesture = app.tool === 'select' || app.tool === 'city' || app.moving !== null ? 'pan' : app.tool === 'multi' ? 'lasso' : 'brush';
+      gesture = app.tool === 'select' || app.tool === 'city' || app.moving !== null || app.placing !== null ? 'pan' : app.tool === 'multi' ? 'lasso' : 'brush';
       lassoPts = [];
       moved = false;
       downAt = performance.now();
@@ -274,6 +275,16 @@
     if (app.moving !== null) {
       const [wx, wy] = r.toWorld(x, y);
       if (moveSettlement(app.moving, wx, wy)) app.moving = null;
+      return;
+    }
+    if (app.placing) {
+      // A battle is being placed: the tapped city or province becomes where it was fought.
+      const at = r.pickSettlement(x, y);
+      const prov = at >= 0 ? -1 : r.pick(x, y);
+      if (at < 0 && prov < 0) return;
+      const war = app.placing.war;
+      app.placing = null;
+      app.sheet = { kind: 'event', preset: { type: 'battle', war, targets: [at >= 0 ? { type: 'settlement', id: at } : { type: 'province', id: prov }] } };
       return;
     }
     const eid = app.tool === 'select' || app.tool === 'multi' ? r.pickPin(x, y) : -1;
@@ -478,7 +489,12 @@
     </div>
   {/if}
 
-  {#if app.moving !== null && movingName !== null}
+  {#if app.placing}
+    <div class="brushbar hintbar">
+      <span>Tap where the battle of <strong>{app.year}</strong> was fought</span>
+      <button class="btn small" onclick={() => (app.placing = null)}>Cancel</button>
+    </div>
+  {:else if app.moving !== null && movingName !== null}
     <div class="brushbar hintbar">
       <span>Tap the new place for <strong>{movingName}</strong></span>
       <button class="btn small" onclick={() => (app.moving = null)}>Cancel</button>
@@ -514,7 +530,9 @@
   {:else if app.sheet?.kind === 'search'}
     <SearchSheet onclose={() => (app.sheet = null)} />
   {:else if app.sheet?.kind === 'event'}
-    {#key app.sheet.id}<EventSheet id={app.sheet.id} onclose={() => (app.sheet = null)} />{/key}
+    {#key app.sheet.id}<EventSheet id={app.sheet.id} preset={app.sheet.preset} onclose={() => (app.sheet = null)} />{/key}
+  {:else if app.sheet?.kind === 'war'}
+    {#key app.sheet.id}<WarSheet id={app.sheet.id} attackers={app.sheet.attackers} onclose={() => (app.sheet = null)} />{/key}
   {:else if app.sheet?.kind === 'chronicle'}
     {#key app.sheet.scope?.type + ':' + app.sheet.scope?.id}<Chronicle scope={app.sheet.scope} onclose={() => (app.sheet = null)} />{/key}
   {/if}

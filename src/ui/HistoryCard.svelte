@@ -23,7 +23,7 @@
       class="h"
       class:later={e.year > app.year}
       onclick={() => {
-        if (e.kind === 'event' && e.open) jumpTo(e.open, e.year);
+        if (e.open && (e.open.type === 'event' || e.open.type === 'war' || e.open.type === 'person')) jumpTo(e.open, e.year);
         else setYear(e.year);
       }}
     >

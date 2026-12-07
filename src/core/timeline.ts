@@ -10,6 +10,7 @@ export interface Key<T> {
   v: T; // value
   o: Origin;
   ref?: number; // generator run id or event/war id
+  war?: number; // for owners: the war in which the province changed hands
   c?: Curve; // how numbers travel to the NEXT keyframe
   /** For numbers: is this the value before events are applied ('base', default) or after ('actual')? */
   basis?: 'base' | 'actual';

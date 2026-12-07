@@ -2,14 +2,18 @@
 import { buildMesh, type Mesh } from './core/mesh';
 import { chronicle, type Entry } from './core/chronicle';
 import { invalidateEffects } from './core/effects';
-import { alive, migrate, type Country, type EventType, type TargetRef, type World, type WorldEvent } from './core/model';
+import { alive, migrate, type Country, type EventType, type Person, type TargetRef, type War, type World, type WorldEvent } from './core/model';
+import { personById, reignsOfPerson } from './core/people';
 import { countryById, ownerAt, populationOf, provinceById, provinceOfSettlement, provincesOf, settlementById, traitAt, type TraitKind } from './core/political';
 import { mulberry32, type Rng } from './core/rng';
 import { evalNumber, evalStep, indexAt, key, removeKey, setKey, type Timeline } from './core/timeline';
+import { unlinkWar, warBetween, warById, warGains } from './core/wars';
 import type { BulkItem } from './gen/bulk';
 import { eventTitle, scatterEvents } from './gen/events';
 import { distribute } from './gen/fill';
 import { GOVERNMENTS, makeName, religionName, STYLES } from './gen/names';
+import { generateRulers, houseName, personName, rulerTitle } from './gen/people';
+import { planCampaign, warName } from './gen/wars';
 import { addSettlements, makeSettlement, pickSites, riverCells, settlementNames } from './gen/settlements';
 import { spreadYears } from './gen/spread';
 import { addNamedProvinces, addProvincesOnFreeLand, clusterProvinces, generateCountries, landWeights, pickCountryColor, pickTraitColor } from './gen/world';
@@ -39,10 +43,13 @@ export const app = $state({
     | { kind: 'fill'; ids: number[]; of?: PopType }
     | { kind: 'bulk'; tab: 'provinces' | 'countries' | 'cities' }
     | { kind: 'search' }
-    | { kind: 'event'; id?: number }
+    | { kind: 'event'; id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[] } }
+    | { kind: 'war'; id?: number; attackers?: number[] }
     | { kind: 'chronicle'; scope?: TargetRef },
   /** A settlement waiting for a tap on the map to say where it moves to. */
   moving: null as number | null,
+  /** A battle waiting for a tap on the map to say where it was fought. */
+  placing: null as null | { war: number },
 });
 
 /** The open world. Plain objects (not reactive): read them together with `app.rev`. */
@@ -68,6 +75,7 @@ export function openWorld(world: World, mesh?: Mesh) {
   app.tool = world.meta.start === 'blank' && world.provinces.length === 0 ? 'land' : 'select';
   app.selection = null;
   app.moving = null;
+  app.placing = null;
   app.sheet = null;
   app.canUndo = app.canRedo = false;
   app.rev++;
@@ -126,6 +134,8 @@ interface Snap {
   religions: string;
   settlements: string;
   events: string;
+  wars: string;
+  people: string;
   nextId: number;
   elevation?: Float32Array;
   province?: Int32Array;
@@ -148,6 +158,8 @@ function snap(withMap: boolean): Snap {
     religions: JSON.stringify(w.religions),
     settlements: JSON.stringify(w.settlements),
     events: JSON.stringify(w.events),
+    wars: JSON.stringify(w.wars),
+    people: JSON.stringify(w.people),
     nextId: w.nextId,
     elevation: withMap ? w.map.elevation.slice() : undefined,
     province: withMap ? w.map.province.slice() : undefined,
@@ -162,6 +174,8 @@ function restore(s: Snap) {
   w.religions = JSON.parse(s.religions);
   w.settlements = JSON.parse(s.settlements);
   w.events = JSON.parse(s.events);
+  w.wars = JSON.parse(s.wars);
+  w.people = JSON.parse(s.people);
   w.nextId = s.nextId;
   if (s.elevation) w.map.elevation = s.elevation.slice();
   if (s.province) w.map.province = s.province.slice();
@@ -192,8 +206,9 @@ function validateSelection() {
     if (ids.length !== s.ids.length) select(ids.length ? { type: 'provinces', ids } : null);
     return;
   }
-  const list = s.type === 'province' ? w.provinces : s.type === 'country' ? w.countries : s.type === 'settlement' ? w.settlements : s.type === 'culture' ? w.cultures : s.type === 'event' ? w.events : w.religions;
-  if (!list.some((e) => e.id === s.id)) select(null);
+  const lists = { province: w.provinces, country: w.countries, settlement: w.settlements, culture: w.cultures, religion: w.religions, event: w.events, war: w.wars, person: w.people };
+  if (!lists[s.type].some((e) => e.id === s.id)) select(null);
+  if (app.placing && !w.wars.some((x) => x.id === app.placing!.war)) app.placing = null;
   if (app.moving !== null && !w.settlements.some((e) => e.id === app.moving)) app.moving = null;
 }
 
@@ -299,12 +314,28 @@ export function rename(target: { type: 'province' | 'country' | 'settlement'; id
 function assign(w: World, provinceId: number, year: number, countryId: number | null) {
   const p = provinceById(w, provinceId);
   if (!p) return;
-  setKey(p.owner, key<number | null>(year, countryId));
+  // Taken from a country you are at war with in that year: the change counts as part of that war.
+  const i = indexAt(p.owner, year);
+  const before = i < 0 ? null : p.owner[i].y === year ? (i > 0 ? p.owner[i - 1].v : null) : p.owner[i].v;
+  const war = warBetween(w, year, before, countryId);
+  const k = key<number | null>(year, countryId);
+  if (war) k.war = war.id;
+  setKey(p.owner, k);
   const c = countryById(w, countryId);
   if (c) {
     if (year < c.lifespan.from) c.lifespan.from = year;
     if (c.lifespan.to !== undefined && year > c.lifespan.to) c.lifespan.to = undefined;
   }
+}
+
+/** " · in the Border War" when an owner change just made was counted for a war. */
+function warNote(w: World, ids: number[], year: number): string {
+  for (const id of ids) {
+    const k = provinceById(w, id)?.owner.find((q) => q.y === year);
+    const war = warById(w, k?.war);
+    if (war) return ` · in ${war.name.replace(/^The /, 'the ')}`;
+  }
+  return '';
 }
 
 /** From the current year on, the province belongs to this country (or to nobody). */
@@ -313,7 +344,7 @@ export function setOwner(provinceId: number, countryId: number | null) {
   const year = app.year;
   exec('owner change', 'political', () => assign(w, provinceId, year, countryId));
   const c = countryById(w, countryId);
-  toast(c ? `${evalStep(c.name, year)} owns it from ${year}` : `No owner from ${year}`, true);
+  toast(c ? `${evalStep(c.name, year)} owns it from ${year}${warNote(w, [provinceId], year)}` : `No owner from ${year}`, true);
 }
 
 export function removeOwnerKey(provinceId: number, year: number) {
@@ -350,6 +381,7 @@ export function createCountry(name: string, government: string, provinceIds: num
       color: pickCountryColor(nearby, w.countries.map((c) => c.color), session.rng),
       culture,
       capital: [],
+      ruler: [],
     };
     w.countries.push(country);
     for (const pid of provinceIds) assign(w, pid, year, id);
@@ -465,7 +497,7 @@ export function setOwnerMany(ids: number[], countryId: number | null) {
   });
   const c = countryById(w, countryId);
   const what = ids.length === 1 ? 'it' : `${ids.length} provinces`;
-  toast(c ? `${evalStep(c.name, year)} owns ${what} from ${year}` : `${ids.length === 1 ? 'No owner' : `${ids.length} provinces unowned`} from ${year}`, true);
+  toast(c ? `${evalStep(c.name, year)} owns ${what} from ${year}${warNote(w, ids, year)}` : `${ids.length === 1 ? 'No owner' : `${ids.length} provinces unowned`} from ${year}`, true);
 }
 
 export function renameMany(ids: number[]) {
@@ -605,7 +637,7 @@ export function bulkCountries(names: string[], government: string, provinceIds: 
       const color = pickCountryColor(avoid, colors, session.rng);
       colors.push(color);
       avoid.push(color);
-      return { id: w.nextId++, lifespan: { from: year }, name: [key(year, name)], government: [key(year, government)], color, capital: [] };
+      return { id: w.nextId++, lifespan: { from: year }, name: [key(year, name)], government: [key(year, government)], color, capital: [], ruler: [] };
     });
     w.countries.push(...created);
     for (const [pid, g] of groups) {
@@ -839,6 +871,17 @@ function pruneTargets(w: World) {
     e.targets = e.targets.filter((t) => have[t.type].has(t.id));
     return e.targets.length > 0;
   });
+  // A war needs somebody on both sides.
+  for (const x of w.wars) {
+    x.attackers = x.attackers.filter((id) => have.country.has(id));
+    x.defenders = x.defenders.filter((id) => have.country.has(id));
+  }
+  const gone = new Set(w.wars.filter((x) => !x.attackers.length || !x.defenders.length).map((x) => x.id));
+  if (gone.size) {
+    w.wars = w.wars.filter((x) => !gone.has(x.id));
+    for (const id of gone) unlinkWar(w, id, false);
+    for (const e of w.events) if (e.war !== undefined && gone.has(e.war)) delete e.war;
+  }
 }
 
 export function nameOfTarget(t: TargetRef, year = app.year): string {
@@ -889,6 +932,7 @@ export function saveEvent(draft: Omit<WorldEvent, 'id' | 'o'> & { id?: number })
     targets: draft.targets.map((t) => ({ ...t })),
     pct: Math.max(-95, Math.min(500, Math.round(draft.pct || 0))),
     recovery: Math.max(0, Math.round(draft.recovery || 0)),
+    war: draft.type === 'battle' && draft.war !== undefined && warById(w, draft.war) ? draft.war : undefined,
   };
   exec(draft.id === undefined ? 'new event' : 'edit event', 'political', () => {
     const old = w.events.find((e) => e.id === draft.id);
@@ -942,11 +986,241 @@ export function scatter(o: { type: EventType; count: number; from: number; to: n
   return n;
 }
 
+// ---------- wars ----------
+
+const countryStyle = (w: World, id: number | undefined) => w.cultures.find((c) => c.id === countryById(w, id)?.culture)?.style ?? w.cultures[0]?.style ?? STYLES[0].id;
+const countryLabel = (w: World, id: number | undefined, year: number) => {
+  const c = countryById(w, id);
+  return c ? (evalStep(c.name, Math.max(year, c.lifespan.from)) ?? '') : '';
+};
+
+export function suggestWarName(attackers: number[], defenders: number[], year: number): string {
+  const w = session.world!;
+  return warName(countryLabel(w, attackers[0], year), countryLabel(w, defenders[0], year), year, session.rng, countryStyle(w, defenders[0] ?? attackers[0]), new Set(w.wars.map((x) => x.name)));
+}
+
+/** Start a war, or change one when `id` is given. */
+export function saveWar(draft: Omit<War, 'id' | 'o'> & { id?: number }): number {
+  const w = session.world!;
+  let id = draft.id ?? -1;
+  const start = Math.round(draft.start);
+  const clean = {
+    name: draft.name.trim() || suggestWarName(draft.attackers, draft.defenders, start),
+    summary: draft.summary.trim(),
+    start,
+    end: draft.end !== undefined && Number.isFinite(draft.end) ? Math.max(start, Math.round(draft.end)) : undefined,
+    attackers: [...new Set(draft.attackers)],
+    defenders: [...new Set(draft.defenders)].filter((c) => !draft.attackers.includes(c)),
+  };
+  exec(draft.id === undefined ? 'new war' : 'edit war', 'political', () => {
+    const old = warById(w, draft.id);
+    if (old) Object.assign(old, clean, { o: 'm' });
+    else w.wars.push({ id: (id = w.nextId++), ...clean, o: 'm' });
+  });
+  if (draft.id === undefined) toast(`${clean.name}, ${clean.start}`, true);
+  return id;
+}
+
+/** Delete a war. Its battles stay as plain events; its conquests stay too unless `undoConquests`. */
+export function deleteWar(id: number, undoConquests: boolean) {
+  const w = session.world!;
+  const x = warById(w, id);
+  if (!x) return;
+  exec('delete war', 'political', () => {
+    w.wars = w.wars.filter((q) => q.id !== id);
+    unlinkWar(w, id, undoConquests);
+    if (undoConquests) w.events = w.events.filter((e) => !(e.war === id && e.o === 'g'));
+    for (const e of w.events) if (e.war === id) delete e.war;
+  });
+  toast(`Deleted ${x.name}`, true);
+}
+
+/** Let one side win: it takes `count` provinces from the other over the years of the war. Replaces an earlier drawn campaign. */
+export function drawCampaign(id: number, winner: 'attackers' | 'defenders', count: number, battles: number): number {
+  const w = session.world!;
+  const r = session.renderer;
+  const x = warById(w, id);
+  if (!x || !r) return 0;
+  let n = 0;
+  let wiped: number[] = [];
+  exec('draw campaign', 'political', () => {
+    unlinkWar(w, id, true, true);
+    w.events = w.events.filter((e) => !(e.war === id && e.o === 'g'));
+    const plan = planCampaign(w, r.topo, x, winner, count, battles, session.rng, () => w.nextId++);
+    for (const m of plan.moves) {
+      const p = provinceById(w, m.province);
+      if (p) setKey(p.owner, { y: m.year, v: m.to, o: 'g', war: id });
+    }
+    w.events.push(...plan.battles);
+    n = plan.moves.length;
+    wiped = plan.wiped;
+  });
+  const lost = wiped.map((c) => countryLabel(w, c, x.start)).filter(Boolean);
+  toast(n ? `${n} province${n === 1 ? '' : 's'} change hands${lost.length ? ` · ${lost.join(', ')} left without land` : ''}` : 'Nothing to take: the losing side holds no land then', n > 0);
+  return n;
+}
+
+/** How many provinces each side of a war holds in its first year. */
+export function warLand(id: number): { attackers: number; defenders: number } {
+  const w = session.world!;
+  const x = warById(w, id);
+  const out = { attackers: 0, defenders: 0 };
+  if (!x) return out;
+  for (const p of w.provinces) {
+    const c = ownerAt(w, p, x.start);
+    if (!c) continue;
+    if (x.attackers.includes(c.id)) out.attackers++;
+    else if (x.defenders.includes(c.id)) out.defenders++;
+  }
+  return out;
+}
+
+// ---------- people and rulers ----------
+
+export function suggestPerson(countryId: number): { name: string; title: string; house: string } {
+  const w = session.world!;
+  const c = countryById(w, countryId);
+  const style = countryStyle(w, countryId);
+  const prev = c ? personById(w, evalStep(c.ruler, app.year, 'none')) : undefined;
+  return { name: personName(session.rng, style), title: rulerTitle(c ? (evalStep(c.government, app.year) ?? '') : '', session.rng), house: prev?.house ?? '' };
+}
+export const suggestHouse = (countryId: number) => houseName(session.rng, countryStyle(session.world!, countryId));
+
+/** From the current year on, this person rules the country. */
+export function setRuler(countryId: number, draft: { name: string; title: string; house: string; born?: number }): number {
+  const w = session.world!;
+  const year = app.year;
+  let id = -1;
+  exec('new ruler', 'political', () => {
+    const c = countryById(w, countryId);
+    if (!c) return;
+    const name = draft.name.trim() || personName(session.rng, countryStyle(w, countryId));
+    w.people.push({ id: (id = w.nextId++), name, title: draft.title.trim(), house: draft.house.trim(), born: draft.born !== undefined && Number.isFinite(draft.born) ? Math.round(draft.born) : undefined, summary: '', o: 'm' });
+    setKey(c.ruler, key<number | null>(year, id));
+  });
+  const p = personById(w, id);
+  if (p) toast(`${p.title ? `${p.title} ` : ''}${p.name} rules from ${year}`, true);
+  return id;
+}
+
+/** From the current year on, nobody rules the country. */
+export function endRule(countryId: number) {
+  const w = session.world!;
+  exec('no ruler', 'political', () => {
+    const c = countryById(w, countryId);
+    if (c) setKey(c.ruler, key<number | null>(app.year, null));
+  });
+  toast(`No ruler from ${app.year}`, true);
+}
+
+function dropOrphans(w: World, ids: Iterable<number | null>) {
+  const used = new Set<number>();
+  for (const c of w.countries) for (const k of c.ruler) if (k.v !== null) used.add(k.v);
+  const drop = new Set([...ids].filter((id): id is number => id !== null && !used.has(id)));
+  if (drop.size) w.people = w.people.filter((p) => !drop.has(p.id));
+}
+
+/** Take one reign out of a country's line of rulers. A person left without any throne is removed too. */
+export function removeReign(countryId: number, year: number) {
+  const w = session.world!;
+  exec('remove reign', 'political', () => {
+    const c = countryById(w, countryId);
+    const k = c && removeKey(c.ruler, year);
+    if (k) dropOrphans(w, [k.v]);
+  });
+}
+
+function fillLine(w: World, c: Country): number {
+  const worldEnd = w.meta.years[1];
+  const style = countryStyle(w, c.id);
+  const gov = (y: number) => evalStep(c.government, y) ?? '';
+  const first = c.ruler[0],
+    last = c.ruler[c.ruler.length - 1];
+  const spans: [number, number][] = [];
+  const begin = Math.max(c.lifespan.from, w.meta.years[0]);
+  const finish = Math.min(c.lifespan.to ?? worldEnd, worldEnd);
+  if (!first) spans.push([begin, finish]);
+  else {
+    if (first.y > begin) spans.push([begin, first.y - 1]);
+    // Carry on after the last ruler: from their death if known, else after a reign of ordinary length.
+    const p = personById(w, last.v);
+    const from = p?.died !== undefined && p.died > last.y ? p.died : last.v === null ? Math.max(last.y, app.year) : last.y + 8 + Math.floor(session.rng() * 22);
+    if (from <= finish) spans.push([from, finish]);
+  }
+  let n = 0;
+  for (const [from, to] of spans) {
+    if (to < from) continue;
+    const line = generateRulers(from, to, gov, style, session.rng, () => w.nextId++, worldEnd);
+    // The last of an earlier stretch makes way for the ruler who is already there.
+    const tail = line.people[line.people.length - 1];
+    if (tail && to < finish && (tail.died === undefined || tail.died > to + 1)) tail.died = to + 1;
+    w.people.push(...line.people);
+    for (const k of line.keys) setKey(c.ruler, k);
+    n += line.keys.length;
+  }
+  return n;
+}
+
+/** Make up the rulers a country is missing: before its first known ruler and after its last. */
+export function fillRulers(countryIds: number[]): number {
+  const w = session.world!;
+  let n = 0;
+  exec('generate rulers', 'political', () => {
+    for (const id of countryIds) {
+      const c = countryById(w, id);
+      if (c) n += fillLine(w, c);
+    }
+  });
+  toast(n ? `Added ${n} ruler${n === 1 ? '' : 's'}${countryIds.length > 1 ? ` in ${countryIds.length} countries` : ''}` : 'No years left without a ruler', n > 0);
+  return n;
+}
+
+export function clearGeneratedRulers(countryId: number) {
+  const w = session.world!;
+  let n = 0;
+  exec('clear generated rulers', 'political', () => {
+    const c = countryById(w, countryId);
+    if (!c) return;
+    const gone = c.ruler.filter((k) => k.o === 'g');
+    n = gone.length;
+    c.ruler = c.ruler.filter((k) => k.o !== 'g');
+    dropOrphans(w, gone.map((k) => k.v));
+  });
+  toast(`Removed ${n} generated ruler${n === 1 ? '' : 's'}`, true);
+}
+
+export function editPerson(id: number, patch: Partial<Pick<Person, 'name' | 'title' | 'house' | 'summary'>> & { born?: number | null; died?: number | null }) {
+  const w = session.world!;
+  exec('edit person', 'political', () => {
+    const p = personById(w, id);
+    if (!p) return;
+    if (patch.name !== undefined && patch.name.trim()) p.name = patch.name.trim();
+    if (patch.title !== undefined) p.title = patch.title.trim();
+    if (patch.house !== undefined) p.house = patch.house.trim();
+    if (patch.summary !== undefined) p.summary = patch.summary.trim();
+    if (patch.born !== undefined) p.born = patch.born === null || !Number.isFinite(patch.born) ? undefined : Math.round(patch.born);
+    if (patch.died !== undefined) p.died = patch.died === null || !Number.isFinite(patch.died) ? undefined : Math.round(patch.died);
+    if (p.born !== undefined && p.died !== undefined && p.died < p.born) p.died = p.born;
+    p.o = 'm';
+  });
+}
+
+export function deletePerson(id: number) {
+  const w = session.world!;
+  const p = personById(w, id);
+  if (!p) return;
+  exec('delete person', 'political', () => {
+    for (const c of w.countries) c.ruler = c.ruler.filter((k) => k.v !== id);
+    w.people = w.people.filter((x) => x.id !== id);
+  });
+  toast(`Deleted ${p.name}`, true);
+}
+
 let chronicleRev = -1;
 let chronicleCache: Entry[] = [];
 /** The chronicle of the open world (worked out once per change). */
 /** Open something from a list: go to its year if asked, select it, and bring it into view. */
-export function jumpTo(ref: TargetRef | { type: 'event'; id: number }, year?: number) {
+export function jumpTo(ref: TargetRef | { type: 'event' | 'war' | 'person'; id: number }, year?: number) {
   const w = session.world;
   const r = session.renderer;
   if (!w) return;
@@ -962,6 +1236,19 @@ export function jumpTo(ref: TargetRef | { type: 'event'; id: number }, year?: nu
   } else if (ref.type === 'settlement') {
     const s = settlementById(w, ref.id);
     if (s) focusOn(s.x, s.y, 3);
+  } else if (ref.type === 'war' || ref.type === 'person') {
+    // A war: where land changed hands, else the lands of those who fought it. A person: the country they rule.
+    let targets: TargetRef[] = [];
+    if (ref.type === 'war') {
+      const x = warById(w, ref.id);
+      const gains = warGains(w, ref.id);
+      targets = gains.length ? gains.map((g) => ({ type: 'province' as const, id: g.province })) : [...(x?.attackers ?? []), ...(x?.defenders ?? [])].map((id) => ({ type: 'country' as const, id }));
+    } else {
+      const reign = reignsOfPerson(w, ref.id).find((q) => q.from <= app.year && (q.to === undefined || q.to >= app.year)) ?? reignsOfPerson(w, ref.id)[0];
+      if (reign) targets = [{ type: 'country', id: reign.country }];
+    }
+    const at = targets.length ? r.eventPlace(targets) : null;
+    if (at) focusOn(at[0], at[1], 1);
   } else {
     const targets = ref.type === 'event' ? (w.events.find((e) => e.id === ref.id)?.targets ?? []) : [ref];
     const at = targets.length ? r.eventPlace(targets) : null;

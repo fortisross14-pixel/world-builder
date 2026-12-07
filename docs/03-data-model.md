@@ -203,7 +203,7 @@ One JSON document per world:
 
 ## As built so far
 
-The shapes above are the target. What the app stores today (save format 4) is a subset:
+The shapes above are the target. What the app stores today (save format 5) is a subset:
 
 - **Province**: name, owner, culture, religion (one dominant value each, no percentage shares yet) and population.
 - **Country**: lifetime, name, government, colour and `capital` (a timeline of settlement ids).
@@ -216,3 +216,7 @@ The shapes above are the target. What the app stores today (save format 4) is a 
 - A population figure can be marked **the real count** (after events). The trend under it is worked out backwards, so the chart lands exactly on the typed number. Unmarked figures are the trend before events.
 - The **chronicle** is not stored. It is read from the data every time: your events, plus countries founded and ended, provinces changing hands (grouped per year and pair of countries), renamings, cities founded and abandoned, capitals moving, cultures and religions shifting.
 - Re-drawing a province into several keeps its events: they move to the new provinces.
+- **War**: name, one-line summary, first and (optional) last year, attackers and defenders (countries). An owner keyframe can carry the id of the war in which the province changed hands. That mark is set automatically when land goes from one side to the other while the war is on, and by "Draw the campaign". A battle is an ordinary event of type *battle* that names its war.
+- Deleting a war either keeps the borders (the marks come off) or removes its conquests too. Its battles stay as plain events, except the made-up ones when the conquests are undone.
+- **Person**: name, title, house, born, died, one-line summary. A country's `ruler` timeline names a person from each accession year on (`null` = nobody on the throne). A reign runs until the next keyframe, or the end of the country.
+- Wars and rulers appear in the chronicle (a war beginning and ending with who gained what, conquests "in the … War", each ruler coming to power) and in search.

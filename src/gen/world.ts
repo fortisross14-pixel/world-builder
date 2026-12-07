@@ -82,6 +82,8 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     religions: [],
     settlements: [],
     events: [],
+    wars: [],
+    people: [],
   };
   if (o.start === 'blank') {
     const rng = stageRng(gen.seed, 'cultures');
@@ -312,6 +314,7 @@ export function generateCountries(world: World, mesh: Mesh, count: number, year:
       color,
       culture,
       capital: [],
+      ruler: [],
     };
     countries.push(country);
     for (const id of members[i]) byProvince.get(id)!.owner.push(key<number | null>(year, country.id, 'g'));

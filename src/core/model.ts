@@ -1,6 +1,6 @@
 import type { Origin, Timeline } from './timeline';
 
-export const FORMAT_VERSION = 4;
+export const FORMAT_VERSION = 5;
 
 export type StartKind = 'geography' | 'political' | 'blank';
 export type Preset = 'continent' | 'archipelago' | 'supercontinent' | 'inlandsea' | 'island';
@@ -49,6 +49,7 @@ export interface Country {
   color: string;
   culture?: number;
   capital: Timeline<number | null>; // settlement id
+  ruler: Timeline<number | null>; // person id; null = nobody on the throne
   notes?: string;
 }
 
@@ -96,6 +97,7 @@ export interface WorldEvent {
   targets: TargetRef[];
   pct: number; // effect on people at full strength, in percent (0 = none)
   recovery: number; // years for the effect to fade away again (0 = it stays for good)
+  war?: number; // a battle fought in this war
   o: Origin;
 }
 
@@ -125,6 +127,30 @@ export const EVENT_KINDS: EventKind[] = [
 
 export const eventKind = (t: EventType): EventKind => EVENT_KINDS.find((k) => k.id === t) ?? EVENT_KINDS[EVENT_KINDS.length - 1];
 
+/** A war: two sides, a start and (maybe) an end. Provinces that change hands in it carry its id on their owner keyframe. */
+export interface War {
+  id: number;
+  name: string;
+  summary: string; // one short line
+  start: number;
+  end?: number; // last year; missing = never settled
+  attackers: number[]; // country ids
+  defenders: number[];
+  o: Origin;
+}
+
+/** Someone with a name and a lifetime. Rulers are people named in a country's `ruler` timeline. */
+export interface Person {
+  id: number;
+  name: string;
+  title: string; // 'King', 'Consul'… shown before the name
+  house: string; // family or faction; may be empty
+  born?: number;
+  died?: number;
+  summary: string; // one short line
+  o: Origin;
+}
+
 export interface WorldMeta {
   id: string;
   name: string;
@@ -148,6 +174,8 @@ export interface World {
   religions: Religion[];
   settlements: Settlement[];
   events: WorldEvent[];
+  wars: War[];
+  people: Person[];
 }
 
 export const Biome = {
@@ -192,11 +220,16 @@ export function migrate(world: World): World {
   world.religions ??= [];
   world.settlements ??= [];
   world.events ??= [];
+  world.wars ??= [];
+  world.people ??= [];
   for (const p of world.provinces) {
     p.population ??= [];
     p.religion ??= [];
   }
-  for (const c of world.countries) c.capital ??= [];
+  for (const c of world.countries) {
+    c.capital ??= [];
+    c.ruler ??= [];
+  }
   world.version = FORMAT_VERSION;
   return world;
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { eventKind } from '../core/model';
+  import { warById } from '../core/wars';
   import { app, deleteEvent, nameOfTarget, select, session, setYear } from '../state.svelte';
   import Icon from './Icon.svelte';
 
@@ -16,6 +17,7 @@
     return {
       e,
       kind: eventKind(e.type),
+      war: warById(session.world!, e.war),
       when,
       targets: e.targets.map((t) => ({ t, name: nameOfTarget(t, e.year) })),
       effect: e.pct ? `${e.pct > 0 ? '+' : '−'}${Math.abs(e.pct)}%` : 'None',
@@ -60,6 +62,12 @@
           {#if !d.targets.length}<span class="line strong">The whole world</span>{/if}
         </div>
       </div>
+      {#if d.war}
+        <button class="card tap" onclick={() => select({ type: 'war', id: d!.war!.id })}>
+          <div class="label">Part of</div>
+          <div class="line strong">⚔️ {d.war.name}</div>
+        </button>
+      {/if}
       <button class="btn primary" onclick={() => (app.sheet = { kind: 'event', id })}><Icon name="edit" size={18} /> Change</button>
       {#if confirmDelete}
         <div class="row">

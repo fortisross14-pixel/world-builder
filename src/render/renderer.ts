@@ -8,7 +8,7 @@ import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
 
 export type MapMode = 'political' | 'terrain' | 'population' | 'culture' | 'religion';
-export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion' | 'event'; id: number } | { type: 'provinces'; ids: number[] } | null;
+export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion' | 'event' | 'war' | 'person'; id: number } | { type: 'provinces'; ids: number[] } | null;
 
 /** One entry of the culture / religion map key. */
 export interface TraitEntry {
@@ -351,6 +351,16 @@ export class MapRenderer {
         for (const t of e?.targets ?? []) {
           if (t.type === 'province') has.add(t.id);
           else if (t.type === 'country') for (const [pid, cid] of this.owners) if (cid === t.id) has.add(pid);
+        }
+        for (const pid of has) addEdges(pid, (q) => has.has(q));
+      } else if (sel.type === 'war') {
+        // The land that changed hands in the war; before any did, the lands of both sides.
+        const has = new Set<number>();
+        for (const p of this.world.provinces) if (p.owner.some((k) => k.war === sel.id)) has.add(p.id);
+        if (!has.size) {
+          const x = this.world.wars.find((q) => q.id === sel.id);
+          const sides = new Set([...(x?.attackers ?? []), ...(x?.defenders ?? [])]);
+          for (const [pid, cid] of this.owners) if (sides.has(cid)) has.add(pid);
         }
         for (const pid of has) addEdges(pid, (q) => has.has(q));
       } else if (sel.type === 'culture' || sel.type === 'religion') {

@@ -30,6 +30,8 @@
     layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
     book: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11M9 8h6',
     flag: 'M6 21V4M6 4h11l-2 4 2 4H6',
+    crown: 'M4 18h16M4 18L3 8l5 4 4-7 4 7 5-4-1 10',
+    swords: 'M5 4l10 10M5 4v3M5 4h3M19 4L9 14M19 4v3M19 4h-3M13 16l3 3M8 13l-3 3 3 3M16 13l3 3-3 3M11 16l-3 3',
   };
   let { name, size = 22 }: { name: string; size?: number } = $props();
 </script>

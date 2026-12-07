@@ -344,7 +344,10 @@ describe('cities, cultures and religions', () => {
     for (const p of old.provinces) delete (p as Partial<typeof p>).religion;
     for (const c of old.countries) delete (c as Partial<typeof c>).capital;
     migrate3(old);
-    expect(old.version).toBe(4);
+    expect(old.version).toBe(5);
+    expect(old.wars).toEqual([]);
+    expect(old.people).toEqual([]);
+    expect(old.countries[0].ruler).toEqual([]);
     expect(old.events).toEqual([]);
     expect(old.settlements).toEqual([]);
     expect(old.religions).toEqual([]);
@@ -479,5 +482,143 @@ describe('events', () => {
     const ids = addNamedProvinces(world, mesh, parseBulk('A1, A2'), [p.id], undefined, 1);
     expect(ids.length).toBe(2);
     expect(world.events[0].targets.map((t) => t.id).sort()).toEqual([...ids].sort());
+  });
+});
+
+import { ageAt, reignsOf, reignsOfPerson, rulerAt } from '../src/core/people';
+import { enemiesAt, unlinkWar, warBetween, warGains, warsAt, warTally } from '../src/core/wars';
+import { generateRulers } from '../src/gen/people';
+import { planCampaign, warName } from '../src/gen/wars';
+import type { War } from '../src/core/model';
+
+describe('wars and rulers', () => {
+  const make = () => {
+    const made = createWorld({ name: 'W', start: 'political', years: [0, 1500], startYear: 500, gen: { ...DEFAULT_GEN, seed: 91, detail: 3000, countries: 6 } });
+    const topo = buildTopology(made.mesh, made.world.map.province, made.world.map.elevation, made.world.map.biome);
+    return { ...made, topo };
+  };
+  /** Two countries that share a border in the year 500. */
+  const neighbours = (world: ReturnType<typeof make>['world'], topo: ReturnType<typeof make>['topo']) => {
+    const owners = ownersAt(world, 500);
+    for (const [pid, a] of owners) for (const q of topo.provinces.get(pid)!.neighbors) if (owners.has(q) && owners.get(q) !== a) return [a, owners.get(q)!];
+    throw new Error('no neighbours');
+  };
+
+  it('knows who is at war with whom, and when', () => {
+    const { world, topo } = make();
+    const [a, d] = neighbours(world, topo);
+    const war: War = { id: 7000, name: 'The Test War', summary: '', start: 600, end: 610, attackers: [a], defenders: [d], o: 'm' };
+    world.wars.push(war);
+    expect(warsAt(world, 599)).toEqual([]);
+    expect(warsAt(world, 605)).toEqual([war]);
+    expect(warsAt(world, 611)).toEqual([]);
+    expect(enemiesAt(world, a, 605)).toEqual([d]);
+    expect(warBetween(world, 605, a, d)).toBe(war);
+    expect(warBetween(world, 605, a, a)).toBeUndefined();
+    expect(warBetween(world, 620, a, d)).toBeUndefined();
+    expect(warName('Alba', 'Bor', 600, mulberry32(1), STYLES[0].id).length).toBeGreaterThan(5);
+  });
+
+  it('a drawn campaign advances from the border, within the years of the war', () => {
+    const { world, topo } = make();
+    const [a, d] = neighbours(world, topo);
+    const war: War = { id: 7000, name: 'The Test War', summary: '', start: 600, end: 610, attackers: [a], defenders: [d], o: 'm' };
+    world.wars.push(war);
+    const held = [...ownersAt(world, 600)].filter(([, c]) => c === d).length;
+    let id = 8000;
+    const plan = planCampaign(world, topo, war, 'attackers', 4, 2, mulberry32(5), () => id++);
+    expect(plan.moves.length).toBe(Math.min(4, held));
+    const owners = ownersAt(world, 600);
+    for (const m of plan.moves) {
+      expect(m.from).toBe(d);
+      expect(m.to).toBe(a);
+      expect(m.year).toBeGreaterThanOrEqual(600);
+      expect(m.year).toBeLessThanOrEqual(610);
+      // each province taken touched land the winner already held at that point
+      expect([...topo.provinces.get(m.province)!.neighbors].some((q) => owners.get(q) === a)).toBe(true);
+      owners.set(m.province, a);
+    }
+    expect(plan.moves[plan.moves.length - 1].year).toBe(610);
+    expect(plan.battles.length).toBe(Math.min(2, plan.moves.length));
+    expect(plan.battles.every((b) => b.type === 'battle' && b.war === 7000 && b.year >= 600 && b.year <= 610)).toBe(true);
+
+    // applied: the map changes, the chronicle tells it, and it can be taken back
+    for (const m of plan.moves) setKey(world.provinces.find((p) => p.id === m.province)!.owner, { y: m.year, v: m.to, o: 'g', war: war.id });
+    world.events.push(...plan.battles);
+    invalidateEffects(world);
+    expect(warGains(world, war.id).length).toBe(plan.moves.length);
+    expect(warTally(warGains(world, war.id)).get(a)).toBe(plan.moves.length);
+    expect(warTally(warGains(world, war.id)).get(d)).toBe(-plan.moves.length);
+    expect([...ownersAt(world, 611)].filter(([, c]) => c === d).length).toBe(held - plan.moves.length);
+    const story = chronicle(world);
+    expect(story.some((e) => e.kind === 'war' && e.title === 'The Test War begins')).toBe(true);
+    expect(story.find((e) => e.title === 'The Test War ends')!.line).toContain(`gains ${plan.moves.length} province`);
+    expect(story.some((e) => e.kind === 'border' && e.line === 'in the Test War')).toBe(true);
+    expect(entriesFor(story, { type: 'country', id: d }).some((e) => e.kind === 'war')).toBe(true);
+    unlinkWar(world, war.id, true);
+    expect(warGains(world, war.id)).toEqual([]);
+    expect([...ownersAt(world, 611)].filter(([, c]) => c === d).length).toBe(held);
+  });
+
+  it('a campaign cannot take more than the losers hold', () => {
+    const { world, topo } = make();
+    const [a, d] = neighbours(world, topo);
+    const war: War = { id: 7000, name: 'W', summary: '', start: 600, attackers: [a], defenders: [d], o: 'm' };
+    const held = [...ownersAt(world, 600)].filter(([, c]) => c === d).length;
+    let id = 8000;
+    const plan = planCampaign(world, topo, war, 'attackers', 999, 0, mulberry32(2), () => id++);
+    expect(plan.moves.length).toBe(held);
+    expect(plan.wiped).toEqual([d]);
+    expect(plan.battles).toEqual([]);
+    expect(new Set(plan.moves.map((m) => m.province)).size).toBe(held);
+  });
+
+  it('a line of rulers covers every year, in order, with believable ages', () => {
+    for (const gov of ['Kingdom', 'Republic']) {
+      let id = 1;
+      const line = generateRulers(500, 1500, () => gov, STYLES[1].id, mulberry32(11), () => id++, 1500);
+      expect(line.keys[0].y).toBe(500);
+      expect(line.keys.length).toBe(line.people.length);
+      for (let i = 1; i < line.keys.length; i++) expect(line.keys[i].y).toBeGreaterThan(line.keys[i - 1].y);
+      expect(line.keys[line.keys.length - 1].y).toBeLessThanOrEqual(1500);
+      line.people.forEach((p, i) => {
+        const from = line.keys[i].y;
+        expect(p.born!).toBeLessThan(from);
+        if (gov === 'Republic') expect(from - p.born!).toBeGreaterThanOrEqual(32);
+        if (p.died !== undefined) expect(p.died).toBeGreaterThan(from);
+        expect(p.house === '').toBe(gov === 'Republic');
+        expect(p.title.length).toBeGreaterThan(2);
+      });
+      // a kingdom's reigns are long, a republic's terms short
+      const average = 1000 / line.keys.length;
+      if (gov === 'Kingdom') expect(average).toBeGreaterThan(12);
+      else expect(average).toBeLessThan(16);
+    }
+    // family names come back with a number
+    let id = 1;
+    const kings = generateRulers(0, 1500, () => 'Kingdom', STYLES[1].id, mulberry32(3), () => id++, 1500);
+    expect(kings.people.some((p) => / (II|III|IV|V)( |$)/.test(p.name))).toBe(true);
+  });
+
+  it('reigns, rulers in a year and ages read back from the timeline', () => {
+    const { world } = make();
+    const c = world.countries[0];
+    world.people.push({ id: 9001, name: 'Aldric', title: 'King', house: 'House Varn', born: 480, died: 540, summary: '', o: 'm' }, { id: 9002, name: 'Berta', title: 'Queen', house: 'House Varn', born: 510, summary: '', o: 'm' });
+    setKey(c.ruler, key<number | null>(505, 9001));
+    setKey(c.ruler, key<number | null>(540, 9002));
+    expect(rulerAt(world, c, 504)).toBeUndefined();
+    expect(rulerAt(world, c, 520)!.person.name).toBe('Aldric');
+    expect(rulerAt(world, c, 540)).toEqual({ person: world.people[1], since: 540 });
+    expect(reignsOf(c).map((r) => [r.from, r.to])).toEqual([
+      [505, 539],
+      [540, c.lifespan.to],
+    ]);
+    expect(reignsOfPerson(world, 9001).length).toBe(1);
+    expect(ageAt(world.people[0], 520)).toBe(40);
+    expect(ageAt(world.people[0], 900)).toBe(60);
+    expect(ageAt(world.people[1], 500)).toBeUndefined();
+    const story = chronicle(world);
+    expect(story.find((e) => e.kind === 'people' && e.year === 505)!.title).toContain('King Aldric comes to power');
+    expect(searchWorld(world, 'aldr', 520).some((h) => h.type === 'person' && h.id === 9001)).toBe(true);
   });
 });

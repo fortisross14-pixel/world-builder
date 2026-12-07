@@ -273,6 +273,10 @@ input[type='range']::-moz-range-thumb {
   flex-direction: column;
   gap: 10px;
 }
+/* Long panels scroll; their parts never squash to make room. */
+:where(.pb) .body > * {
+  flex-shrink: 0;
+}
 :where(.pb) .card {
   background: #fff;
   border: 1px solid var(--line);
@@ -368,5 +372,83 @@ input[type='range']::-moz-range-thumb {
 }
 .picklist .item.current {
   background: #e6f0f3;
+  font-weight: 700;
+}
+
+/* Small views that open inside a panel: a back link, cards and plain rows of "years · what". */
+.subview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.backlink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  color: var(--accent);
+  min-height: 36px;
+  align-self: flex-start;
+}
+.xcard {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: left;
+}
+.xcard .big {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.xcard .sub {
+  font-size: 13px;
+  color: var(--muted);
+}
+.rowlist {
+  display: flex;
+  flex-direction: column;
+}
+.rowlist .r {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  border-bottom: 1px solid var(--line);
+}
+.rowlist .r:last-child {
+  border-bottom: 0;
+}
+.rowlist .go {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  min-height: 42px;
+  text-align: left;
+}
+.rowlist .yr {
+  width: 82px;
+  flex: none;
+  font-weight: 700;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.rowlist .t {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.rowlist .now .t {
   font-weight: 700;
 }

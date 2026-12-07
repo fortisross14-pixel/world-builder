@@ -2,7 +2,7 @@
   import { alive } from '../core/model';
   import { countryById, provincesOf, settlementById } from '../core/political';
   import { searchWorld, type Hit } from '../core/search';
-  import { app, focusOn, select, session, setMode, setYear, toast } from '../state.svelte';
+  import { app, focusOn, jumpTo, select, session, setMode, setYear, toast } from '../state.svelte';
   import Icon from './Icon.svelte';
 
   let { onclose }: { onclose: () => void } = $props();
@@ -12,7 +12,7 @@
     app.rev;
     return session.world ? searchWorld(session.world, query, app.year) : [];
   });
-  const labels = { country: 'Country', province: 'Province', settlement: 'City', culture: 'Culture', religion: 'Religion' };
+  const labels = { country: 'Country', province: 'Province', settlement: 'City', culture: 'Culture', religion: 'Religion', war: 'War', person: 'Person' };
 
   function colorOf(h: Hit): string | undefined {
     const w = session.world!;
@@ -25,6 +25,11 @@
   function go(h: Hit) {
     const w = session.world!;
     const r = session.renderer;
+    if (h.type === 'war' || h.type === 'person') {
+      // Wars open in their first year; people where the year on screen finds them.
+      jumpTo({ type: h.type, id: h.id }, h.type === 'war' ? w.wars.find((x) => x.id === h.id)?.start : undefined);
+      return onclose();
+    }
     // Things that do not exist in the current year: jump to when they began.
     const life = h.type === 'country' ? countryById(w, h.id)?.lifespan : h.type === 'settlement' ? settlementById(w, h.id)?.lifespan : undefined;
     if (life && !alive(life, app.year)) {
@@ -64,14 +69,14 @@
     <div class="row">
       <Icon name="search" />
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="field" bind:value={query} autofocus placeholder="Find a country, province, city, culture or religion" aria-label="Search" onkeydown={(e) => e.key === 'Enter' && hits[0] && go(hits[0])} />
+      <input class="field" bind:value={query} autofocus placeholder="Find a country, province, city, person, war…" aria-label="Search" onkeydown={(e) => e.key === 'Enter' && hits[0] && go(hits[0])} />
       <button class="btn ghost" onclick={onclose} aria-label="Close"><Icon name="close" /></button>
     </div>
     {#if hits.length}
       <div class="picklist results">
         {#each hits as h (h.type + h.id)}
           <button class="item" onclick={() => go(h)}>
-            {#if colorOf(h)}<span class="dot" style="background:{colorOf(h)}"></span>{:else}<span class="glyph"><Icon name={h.type === 'settlement' ? 'city' : 'land'} size={16} /></span>{/if}
+            {#if colorOf(h)}<span class="dot" style="background:{colorOf(h)}"></span>{:else}<span class="glyph"><Icon name={h.type === 'settlement' ? 'city' : h.type === 'war' ? 'swords' : h.type === 'person' ? 'crown' : 'land'} size={16} /></span>{/if}
             <span class="grow name">{h.name}</span>
             <span class="muted small">{labels[h.type]}{h.note ? ` · ${h.note}` : ''}</span>
           </button>

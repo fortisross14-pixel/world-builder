@@ -2,6 +2,7 @@
   import { alive } from '../core/model';
   import { provinceById } from '../core/political';
   import { evalStep } from '../core/timeline';
+  import { enemiesAt } from '../core/wars';
   import { app, createCountry, GOVERNMENTS, session, setOwnerMany, suggestName } from '../state.svelte';
   import Icon from './Icon.svelte';
 
@@ -16,9 +17,11 @@
     const year = app.year;
     const w = session.world;
     if (!w) return [];
+    // Countries at war with the present owner come first: taking land from an enemy is the usual reason.
+    const foes = new Set(current === undefined ? [] : enemiesAt(w, current, year));
     return w.countries
-      .map((c) => ({ id: c.id, name: evalStep(c.name, year) ?? '', color: c.color, alive: alive(c.lifespan, year), from: c.lifespan.from }))
-      .sort((a, b) => Number(b.alive) - Number(a.alive) || a.name.localeCompare(b.name));
+      .map((c) => ({ id: c.id, name: evalStep(c.name, year) ?? '', color: c.color, alive: alive(c.lifespan, year), from: c.lifespan.from, foe: foes.has(c.id) }))
+      .sort((a, b) => Number(b.foe) - Number(a.foe) || Number(b.alive) - Number(a.alive) || a.name.localeCompare(b.name));
   });
   const culture = $derived.by(() => {
     const w = session.world;
@@ -64,7 +67,7 @@
         <button class="item" class:current={current === c.id} onclick={() => choose(c.id)}>
           <span class="dot" style="background:{c.color}"></span>
           <span class="grow">{c.name}</span>
-          {#if !c.alive}<span class="muted small">from {c.from}</span>{/if}
+          {#if c.foe}<span class="small foe">at war</span>{:else if !c.alive}<span class="muted small">from {c.from}</span>{/if}
         </button>
       {/each}
     </div>
@@ -73,6 +76,10 @@
 </div>
 
 <style>
+  .foe {
+    color: var(--danger);
+    font-weight: 700;
+  }
   .editor {
     display: flex;
     flex-direction: column;

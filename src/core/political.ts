@@ -108,5 +108,9 @@ export function changeYears(world: World): number[] {
     if (s.lifespan.to !== undefined) set.add(s.lifespan.to);
   }
   for (const e of world.events) set.add(e.year);
+  for (const w of world.wars) {
+    set.add(w.start);
+    if (w.end !== undefined) set.add(w.end);
+  }
   return [...set].sort((a, b) => a - b);
 }

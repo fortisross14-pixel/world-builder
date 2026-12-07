@@ -98,6 +98,12 @@ On a multi-selection: set **owner**, **culture** or **religion** from the curren
 
 *As built:* the event sheet has **One event / Several at random**. Several at random takes a type, how many (2–30), a span of years, how long each can last, and a strength; each event lands in a random year on one of the selected provinces (sometimes with a neighbour or two), with a made-up title and a strength between half and one and a half times the one given. They appear in the chronicle straight away and one Undo removes the whole batch. *(Later: a preview list before accepting.)*
 
+## 6b. Wars and rulers *(as built)*
+
+- **Draw the campaign**: on a war, choose who wins, how many provinces they take and how many battles are fought. The winners advance from the shared border (or land on the nearest enemy province when there is none), one province after another, spread over the years of the war. Battles are placed where provinces fell and named after the city or province. Drawing again replaces the campaign drawn before; hand-made changes are left alone.
+- **Make up the missing rulers**: fills a country's line of rulers before its first known ruler and after its last, for one country or for all. Kingdoms, duchies, empires, principalities, khanates and tribes get houses, heirs born to the previous ruler, reigns until death and regnal numbers (Ilmazir II); republics, leagues, free cities and theocracies get chosen leaders with shorter terms. Now and then a new house takes over, and some rulers earn a byname (the Bold, the Lawgiver).
+- War names, ruler names, titles and houses all have a dice button.
+
 ## 7. History autopilot *(later, C)*
 
 Over a year range and an area, proposes a draft history from simple, visible rules:
