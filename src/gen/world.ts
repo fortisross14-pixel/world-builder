@@ -84,6 +84,9 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     events: [],
     wars: [],
     people: [],
+    labels: [],
+    rivers: [],
+    riversOff: [],
   };
   if (o.start === 'blank') {
     const rng = stageRng(gen.seed, 'cultures');

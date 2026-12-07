@@ -89,7 +89,8 @@ The MVP is **M0–M3**: a generated world whose borders and populations you can 
 | 3 | M4: cities (place, move, rename, lifetime, own population and charts, capitals), auto-placed cities by coasts and rivers, bulk add cities, culture and religion per province over time with a "spreads over N years" option, Culture and Religion map views with keys, panels for cultures and religions, search by current or former name | **Done** |
 | 4 | M5: events (13 types) on provinces, cities, countries or the whole world, with an effect on people that builds up and wears off; figures marked *the real count* or *before events*; event pins on the map and marks on the time bar and charts; several events at random; the chronicle (your events plus everything the data already says), per place and for the whole world | **Done** |
 | 5 | M6: wars (two sides, years, land that changes hands counted automatically, battles placed on the map, "draw the campaign"), rulers (people with title, house and lifetime; a line of rulers per country; "make up the missing rulers" for one country or all), both in the chronicle and in search | **Done** |
-| 6 | M7 and M8: more ways to draw (split and merge provinces, rivers and place labels), a consistency check ("this city has people before it was founded"), percentage shares for culture and religion | Next |
+| 6 | M7 and M8: a Draw menu (land, sea, borders, river, name); split and merge provinces, repaint borders and paint new provinces; draw and rub out rivers; names on the map, written by hand or made up for every big feature; "Check the world" with one-tap repairs | **Done** |
+| 7 | Percentage shares for culture and religion (minorities), people who are not rulers (generals, prophets, artists) linked to events, and a picture export of the map | Next |
 
 ## 8. Open questions for you
 

@@ -104,6 +104,13 @@ On a multi-selection: set **owner**, **culture** or **religion** from the curren
 - **Make up the missing rulers**: fills a country's line of rulers before its first known ruler and after its last, for one country or for all. Kingdoms, duchies, empires, principalities, khanates and tribes get houses, heirs born to the previous ruler, reigns until death and regnal numbers (Ilmazir II); republics, leagues, free cities and theocracies get chosen leaders with shorter terms. Now and then a new house takes over, and some rulers earn a byname (the Bold, the Lawgiver).
 - War names, ruler names, titles and houses all have a dice button.
 
+## 6c. Drawing helpers *(as built)*
+
+- **Name the map**: names the seas, the larger mountain ranges, forests, deserts, marshes and lakes that have no name yet, in the naming style of the people living there. Asking twice adds nothing; "Clear" removes only the made-up names.
+- A name written by hand is made up to fit the place under the finger ("The … Mountains" on mountains, "Lake …" on a lake), with a dice button for another.
+- **Split in 2, 3, 4 or 6** cuts a province into even pieces along the terrain, names the new ones and shares the people by land.
+- A river drawn by hand follows the finger from cell to cell, stops at the sea, and gets wider downstream by itself.
+
 ## 7. History autopilot *(later, C)*
 
 Over a year range and an area, proposes a draft history from simple, visible rules:
@@ -131,3 +138,27 @@ Runs on demand (and as a badge count). Examples:
 | War participant not alive during the war | adjust dates |
 | Event outside its target's lifespan | move event / extend lifespan |
 | Shares that don't sum to 100% | renormalise |
+
+*As built:* **Check the world** (in the ··· menu) reads everything and lists two kinds of finding. Tap a line to go to the place and year; where the repair is obvious, a button does it (one Undo takes it back).
+
+| Contradictions | Button |
+|---|---|
+| A city has population figures before it is founded or after it is abandoned | Remove those figures |
+| A city is bigger than its province | — |
+| A country holds land before it is founded | Found it in that year |
+| A city is a capital before it exists | — |
+| A ruler is on the throne before being born | — |
+| A ruler is on the throne after dying | Set the death to the end of the reign |
+| A country fights in a war while it does not exist | — |
+| A battle falls outside the years of its war | Move it into the war |
+| An event is outside the world's years, or strikes a city or country that does not exist then | — |
+
+| Worth a look | Button |
+|---|---|
+| A country has no land left but never ends | End it in that year |
+| A country never holds any land | — |
+| A capital that is not on its country's land | — |
+| Nobody follows a ruler who died | Empty the throne |
+| A ruler comes to power very old, lives past 110, or rules before the country is founded | — |
+| Hand-typed population that multiplies or falls five-fold within 25 years | — |
+

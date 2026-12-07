@@ -2,7 +2,7 @@
 import { alive, type World } from './model';
 import { evalStep } from './timeline';
 
-export type HitType = 'country' | 'province' | 'settlement' | 'culture' | 'religion' | 'war' | 'person';
+export type HitType = 'country' | 'province' | 'settlement' | 'culture' | 'religion' | 'war' | 'person' | 'label';
 
 export interface Hit {
   type: HitType;
@@ -66,7 +66,11 @@ export function searchWorld(world: World, query: string, year: number, limit = 4
     const r = rank(p.name, q);
     if (r >= 0) hits.push({ type: 'person', id: p.id, name: p.title ? `${p.title} ${p.name}` : p.name, note: p.born !== undefined ? `${p.born}–${p.died ?? ''}` : '', score: r + 0.5 });
   }
-  const order: HitType[] = ['country', 'settlement', 'province', 'war', 'person', 'religion', 'culture'];
+  for (const l of world.labels) {
+    const r = rank(l.text, q);
+    if (r >= 0) hits.push({ type: 'label', id: l.id, name: l.text, note: '', score: r + 0.5 });
+  }
+  const order: HitType[] = ['country', 'settlement', 'province', 'war', 'person', 'religion', 'culture', 'label'];
   hits.sort((a, b) => a.score - b.score || order.indexOf(a.type) - order.indexOf(b.type) || a.name.localeCompare(b.name));
   return hits.slice(0, limit);
 }

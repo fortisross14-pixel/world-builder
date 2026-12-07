@@ -1,6 +1,6 @@
 import type { Origin, Timeline } from './timeline';
 
-export const FORMAT_VERSION = 5;
+export const FORMAT_VERSION = 6;
 
 export type StartKind = 'geography' | 'political' | 'blank';
 export type Preset = 'continent' | 'archipelago' | 'supercontinent' | 'inlandsea' | 'island';
@@ -151,6 +151,25 @@ export interface Person {
   o: Origin;
 }
 
+export type LabelKind = 'sea' | 'lake' | 'mountains' | 'forest' | 'desert' | 'swamp' | 'plain' | 'other';
+
+/** A name written on the map: a sea, a mountain range, a forest. */
+export interface MapLabel {
+  id: number;
+  x: number;
+  y: number;
+  text: string;
+  kind: LabelKind;
+  size: 1 | 2 | 3; // small, medium, large
+  o: Origin;
+}
+
+/** A river drawn by hand: a chain of neighbouring cells from source to mouth. */
+export interface DrawnRiver {
+  id: number;
+  cells: number[];
+}
+
 export interface WorldMeta {
   id: string;
   name: string;
@@ -176,6 +195,10 @@ export interface World {
   events: WorldEvent[];
   wars: War[];
   people: Person[];
+  labels: MapLabel[];
+  rivers: DrawnRiver[];
+  /** Natural rivers that were rubbed out, each named by the cell it springs from. */
+  riversOff: number[];
 }
 
 export const Biome = {
@@ -222,6 +245,9 @@ export function migrate(world: World): World {
   world.events ??= [];
   world.wars ??= [];
   world.people ??= [];
+  world.labels ??= [];
+  world.rivers ??= [];
+  world.riversOff ??= [];
   for (const p of world.provinces) {
     p.population ??= [];
     p.religion ??= [];

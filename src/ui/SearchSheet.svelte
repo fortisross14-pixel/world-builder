@@ -12,7 +12,7 @@
     app.rev;
     return session.world ? searchWorld(session.world, query, app.year) : [];
   });
-  const labels = { country: 'Country', province: 'Province', settlement: 'City', culture: 'Culture', religion: 'Religion', war: 'War', person: 'Person' };
+  const labels = { country: 'Country', province: 'Province', settlement: 'City', culture: 'Culture', religion: 'Religion', war: 'War', person: 'Person', label: 'On the map' };
 
   function colorOf(h: Hit): string | undefined {
     const w = session.world!;
@@ -25,7 +25,7 @@
   function go(h: Hit) {
     const w = session.world!;
     const r = session.renderer;
-    if (h.type === 'war' || h.type === 'person') {
+    if (h.type === 'war' || h.type === 'person' || h.type === 'label') {
       // Wars open in their first year; people where the year on screen finds them.
       jumpTo({ type: h.type, id: h.id }, h.type === 'war' ? w.wars.find((x) => x.id === h.id)?.start : undefined);
       return onclose();
@@ -76,7 +76,7 @@
       <div class="picklist results">
         {#each hits as h (h.type + h.id)}
           <button class="item" onclick={() => go(h)}>
-            {#if colorOf(h)}<span class="dot" style="background:{colorOf(h)}"></span>{:else}<span class="glyph"><Icon name={h.type === 'settlement' ? 'city' : h.type === 'war' ? 'swords' : h.type === 'person' ? 'crown' : 'land'} size={16} /></span>{/if}
+            {#if colorOf(h)}<span class="dot" style="background:{colorOf(h)}"></span>{:else}<span class="glyph"><Icon name={h.type === 'settlement' ? 'city' : h.type === 'war' ? 'swords' : h.type === 'person' ? 'crown' : h.type === 'label' ? 'label' : 'land'} size={16} /></span>{/if}
             <span class="grow name">{h.name}</span>
             <span class="muted small">{labels[h.type]}{h.note ? ` · ${h.note}` : ''}</span>
           </button>

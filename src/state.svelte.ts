@@ -2,7 +2,8 @@
 import { buildMesh, type Mesh } from './core/mesh';
 import { chronicle, type Entry } from './core/chronicle';
 import { invalidateEffects } from './core/effects';
-import { alive, migrate, type Country, type EventType, type Person, type TargetRef, type War, type World, type WorldEvent } from './core/model';
+import type { Fix } from './core/check';
+import { alive, migrate, type Country, type EventType, type LabelKind, type MapLabel, type Person, type TargetRef, type War, type World, type WorldEvent } from './core/model';
 import { personById, reignsOfPerson } from './core/people';
 import { countryById, ownerAt, populationOf, provinceById, provinceOfSettlement, provincesOf, settlementById, traitAt, type TraitKind } from './core/political';
 import { mulberry32, type Rng } from './core/rng';
@@ -14,15 +15,18 @@ import { distribute } from './gen/fill';
 import { GOVERNMENTS, makeName, religionName, STYLES } from './gen/names';
 import { generateRulers, houseName, personName, rulerTitle } from './gen/people';
 import { planCampaign, warName } from './gen/wars';
+import { autoLabels, kindAt, labelName, styleAt } from './gen/labels';
+import { extendPath, riversNear } from './gen/rivers';
+import { connected, mergeProvinces, settleBorders, splitProvince } from './gen/shapes';
 import { addSettlements, makeSettlement, pickSites, riverCells, settlementNames } from './gen/settlements';
 import { spreadYears } from './gen/spread';
 import { addNamedProvinces, addProvincesOnFreeLand, clusterProvinces, generateCountries, landWeights, pickCountryColor, pickTraitColor } from './gen/world';
 import type { MapMode, MapRenderer, Selection } from './render/renderer';
 import { saveWorld } from './store/db';
 
-export type Tool = 'select' | 'multi' | 'city' | 'land' | 'sea';
+export type Tool = 'select' | 'multi' | 'city' | 'land' | 'sea' | 'border' | 'river' | 'label';
 export type PopType = 'province' | 'settlement';
-type Kind = 'political' | 'geometry' | 'terrain';
+type Kind = 'political' | 'geometry' | 'terrain' | 'features';
 
 export const app = $state({
   screen: 'worlds' as 'worlds' | 'map',
@@ -30,6 +34,8 @@ export const app = $state({
   mode: 'political' as MapMode,
   tool: 'select' as Tool,
   brushSize: 45,
+  /** The borders brush is finer than the land brush. */
+  borderSize: 16,
   selection: null as Selection,
   /** Bumped on every change to the world, so the UI re-reads it. */
   rev: 0,
@@ -45,11 +51,18 @@ export const app = $state({
     | { kind: 'search' }
     | { kind: 'event'; id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[] } }
     | { kind: 'war'; id?: number; attackers?: number[] }
-    | { kind: 'chronicle'; scope?: TargetRef },
+    | { kind: 'chronicle'; scope?: TargetRef }
+    | { kind: 'check' },
   /** A settlement waiting for a tap on the map to say where it moves to. */
   moving: null as number | null,
   /** A battle waiting for a tap on the map to say where it was fought. */
   placing: null as null | { war: number },
+  /** A place name waiting for a tap on the map to say where it moves to. */
+  movingLabel: null as number | null,
+  /** Borders tool: the next stroke starts a brand-new province. */
+  newProvince: false,
+  /** River tool: rub rivers out instead of drawing them. */
+  riverErase: false,
 });
 
 /** The open world. Plain objects (not reactive): read them together with `app.rev`. */
@@ -76,6 +89,9 @@ export function openWorld(world: World, mesh?: Mesh) {
   app.selection = null;
   app.moving = null;
   app.placing = null;
+  app.movingLabel = null;
+  app.newProvince = false;
+  app.riverErase = false;
   app.sheet = null;
   app.canUndo = app.canRedo = false;
   app.rev++;
@@ -136,6 +152,7 @@ interface Snap {
   events: string;
   wars: string;
   people: string;
+  features: string;
   nextId: number;
   elevation?: Float32Array;
   province?: Int32Array;
@@ -160,6 +177,7 @@ function snap(withMap: boolean): Snap {
     events: JSON.stringify(w.events),
     wars: JSON.stringify(w.wars),
     people: JSON.stringify(w.people),
+    features: JSON.stringify([w.labels, w.rivers, w.riversOff]),
     nextId: w.nextId,
     elevation: withMap ? w.map.elevation.slice() : undefined,
     province: withMap ? w.map.province.slice() : undefined,
@@ -176,6 +194,7 @@ function restore(s: Snap) {
   w.events = JSON.parse(s.events);
   w.wars = JSON.parse(s.wars);
   w.people = JSON.parse(s.people);
+  [w.labels, w.rivers, w.riversOff] = JSON.parse(s.features);
   w.nextId = s.nextId;
   if (s.elevation) w.map.elevation = s.elevation.slice();
   if (s.province) w.map.province = s.province.slice();
@@ -187,6 +206,7 @@ function refresh(kind: Kind) {
   if (r) {
     if (kind === 'terrain') r.refreshAll();
     else if (kind === 'geometry') r.refreshGeometry();
+    else if (kind === 'features') r.refreshFeatures();
     else r.refreshPolitical();
   }
   validateSelection();
@@ -206,15 +226,16 @@ function validateSelection() {
     if (ids.length !== s.ids.length) select(ids.length ? { type: 'provinces', ids } : null);
     return;
   }
-  const lists = { province: w.provinces, country: w.countries, settlement: w.settlements, culture: w.cultures, religion: w.religions, event: w.events, war: w.wars, person: w.people };
+  const lists = { province: w.provinces, country: w.countries, settlement: w.settlements, culture: w.cultures, religion: w.religions, event: w.events, war: w.wars, person: w.people, label: w.labels };
   if (!lists[s.type].some((e) => e.id === s.id)) select(null);
+  if (app.movingLabel !== null && !w.labels.some((e) => e.id === app.movingLabel)) app.movingLabel = null;
   if (app.placing && !w.wars.some((x) => x.id === app.placing!.war)) app.placing = null;
   if (app.moving !== null && !w.settlements.some((e) => e.id === app.moving)) app.moving = null;
 }
 
 /** Run a change as one undoable step. */
 function exec(label: string, kind: Kind, fn: () => void, before?: Snap) {
-  const withMap = kind !== 'political';
+  const withMap = kind === 'geometry' || kind === 'terrain';
   const b = before ?? snap(withMap);
   fn();
   undoStack.push({ label, kind, before: b, after: snap(withMap) });
@@ -1220,7 +1241,7 @@ let chronicleRev = -1;
 let chronicleCache: Entry[] = [];
 /** The chronicle of the open world (worked out once per change). */
 /** Open something from a list: go to its year if asked, select it, and bring it into view. */
-export function jumpTo(ref: TargetRef | { type: 'event' | 'war' | 'person'; id: number }, year?: number) {
+export function jumpTo(ref: TargetRef | { type: 'event' | 'war' | 'person' | 'label'; id: number }, year?: number) {
   const w = session.world;
   const r = session.renderer;
   if (!w) return;
@@ -1236,6 +1257,9 @@ export function jumpTo(ref: TargetRef | { type: 'event' | 'war' | 'person'; id: 
   } else if (ref.type === 'settlement') {
     const s = settlementById(w, ref.id);
     if (s) focusOn(s.x, s.y, 3);
+  } else if (ref.type === 'label') {
+    const l = w.labels.find((q) => q.id === ref.id);
+    if (l) focusOn(l.x, l.y, l.size === 3 ? 1 : 1.6);
   } else if (ref.type === 'war' || ref.type === 'person') {
     // A war: where land changed hands, else the lands of those who fought it. A person: the country they rule.
     let targets: TargetRef[] = [];
@@ -1332,9 +1356,338 @@ export function brushEnd() {
       // Settlements that are now under water are gone too.
       w.settlements = w.settlements.filter((s) => w.map.elevation[s.cell] >= 0);
       pruneTargets(w);
+      // Drawn rivers end where the sea now begins.
+      for (const rv of w.rivers) {
+        const from = rv.cells.findIndex((c) => w.map.elevation[c] >= 0);
+        const cells = from < 0 ? [] : rv.cells.slice(from);
+        const sea = cells.findIndex((c) => w.map.elevation[c] < 0);
+        rv.cells = sea >= 0 ? cells.slice(0, sea + 1) : cells;
+      }
+      w.rivers = w.rivers.filter((rv) => rv.cells.length >= 3);
     },
     before,
   );
+}
+
+// ---------- province shapes: merge, split, repaint borders ----------
+
+/** Can these provinces become one (do they touch each other)? */
+export function canMerge(ids: number[]): boolean {
+  const r = session.renderer;
+  return !!r && ids.length >= 2 && connected(r.topo, ids);
+}
+
+export function mergeSelected(ids: number[]) {
+  const w = session.world!;
+  if (!canMerge(ids)) return toast('Only provinces that touch can be merged');
+  let kept = -1;
+  exec('merge provinces', 'geometry', () => {
+    kept = mergeProvinces(w, ids);
+    pruneTargets(w);
+  });
+  if (kept < 0) return;
+  app.tool = 'select';
+  select({ type: 'province', id: kept });
+  toast(`Merged ${ids.length} provinces into ${evalStep(provinceById(w, kept)?.name ?? [], app.year)}`, true);
+}
+
+export function splitSelected(id: number, pieces: number) {
+  const w = session.world!;
+  const m = session.mesh!;
+  let ids: number[] = [];
+  exec('split province', 'geometry', () => {
+    ids = splitProvince(w, m, id, pieces, w.nextId);
+    pruneTargets(w);
+  });
+  if (ids.length < 2) return toast('Too small to split');
+  app.tool = 'multi';
+  select({ type: 'provinces', ids });
+  toast(`Split into ${ids.length} provinces`, true);
+}
+
+let borderId = -1;
+let borderFresh: { id: number; name: string } | undefined;
+const borderCells = new Set<number>();
+
+/** Start repainting borders: the province under the finger grows, or (when armed) a brand-new one starts here. */
+export function borderStart(wx: number, wy: number): boolean {
+  const w = session.world!;
+  const m = session.mesh!;
+  const cell = m.find(wx, wy);
+  if (w.map.elevation[cell] < 0) return false; // from the sea, one finger moves the map
+  strokeBefore = snap(true);
+  strokeChanged = false;
+  borderCells.clear();
+  if (app.newProvince) {
+    const taken = new Set(w.provinces.map((p) => evalStep(p.name, app.year) ?? ''));
+    borderFresh = { id: w.nextId++, name: makeName(session.rng, styleAt(w, cell), taken) };
+    borderId = borderFresh.id;
+  } else {
+    borderFresh = undefined;
+    borderId = w.map.province[cell];
+    if (borderId < 0) {
+      strokeBefore = null;
+      toast('No province here yet. Use "New province"');
+      return false;
+    }
+  }
+  return true;
+}
+
+export function borderAt(wx: number, wy: number) {
+  if (!strokeBefore || borderId < 0) return;
+  const w = session.world!;
+  const m = session.mesh!;
+  // A fine brush still catches the cell under the finger.
+  const r2 = app.borderSize * app.borderSize;
+  const under = m.find(wx, wy);
+  let grew = false;
+  for (let i = 0; i < m.n; i++) {
+    if (w.map.elevation[i] < 0 || w.map.province[i] === borderId) continue;
+    const dx = m.px[i] - wx,
+      dy = m.py[i] - wy;
+    if (i !== under && dx * dx + dy * dy > r2) continue;
+    w.map.province[i] = borderId;
+    borderCells.add(i);
+    grew = true;
+  }
+  if (grew) {
+    strokeChanged = true;
+    session.renderer?.setPaint(borderCells);
+  }
+}
+
+export function borderEnd() {
+  const before = strokeBefore;
+  strokeBefore = null;
+  session.renderer?.setPaint(null);
+  if (!before) return;
+  const w = session.world!;
+  const m = session.mesh!;
+  if (!strokeChanged) {
+    w.nextId = before.nextId;
+    return;
+  }
+  let removed = 0;
+  const fresh = borderFresh;
+  exec(
+    fresh ? 'new province' : 'move borders',
+    'geometry',
+    () => {
+      removed = settleBorders(w, m, before.province!, fresh).removed.length;
+      pruneTargets(w);
+    },
+    before,
+  );
+  const gone = removed ? `, ${removed} province${removed === 1 ? '' : 's'} swallowed` : '';
+  if (fresh) {
+    app.newProvince = false;
+    select({ type: 'province', id: fresh.id });
+    toast(`New province: ${fresh.name}${gone}`, true);
+  } else toast(`Borders moved${gone}`, true);
+}
+
+/** Open the borders tool with the brush ready for one province. */
+export function startBorders() {
+  app.tool = 'border';
+  app.newProvince = false;
+}
+
+// ---------- rivers ----------
+
+let riverDraft: number[] | null = null;
+
+export function riverStart(wx: number, wy: number): boolean {
+  const w = session.world!;
+  const m = session.mesh!;
+  if (app.riverErase) {
+    strokeBefore = snap(false);
+    strokeChanged = false;
+    return true;
+  }
+  const cell = m.find(wx, wy);
+  if (w.map.elevation[cell] < 0) return false; // from the sea, one finger moves the map
+  riverDraft = [cell];
+  session.renderer?.setDraft(riverDraft);
+  return true;
+}
+
+/** `reach`: how close (in map units) a river must be to the finger to be rubbed out. */
+export function riverAt(wx: number, wy: number, reach: number) {
+  const w = session.world!;
+  const m = session.mesh!;
+  const r = session.renderer;
+  if (app.riverErase) {
+    if (!strokeBefore || !r) return;
+    const hit = riversNear(w, m, r.natural, wx, wy, reach);
+    if (!hit.drawn.length && !hit.natural.length) return;
+    const drawn = new Set(hit.drawn);
+    w.rivers = w.rivers.filter((rv) => !drawn.has(rv.id));
+    w.riversOff.push(...hit.natural);
+    strokeChanged = true;
+    r.refreshFeatures();
+    return;
+  }
+  if (!riverDraft) return;
+  extendPath(m, riverDraft, wx, wy);
+  // A river ends where it meets the sea.
+  const sea = riverDraft.findIndex((c) => w.map.elevation[c] < 0);
+  if (sea >= 0) riverDraft.length = sea + 1;
+  r?.setDraft(riverDraft);
+}
+
+export function riverEnd() {
+  const w = session.world!;
+  const r = session.renderer;
+  if (app.riverErase) {
+    const before = strokeBefore;
+    strokeBefore = null;
+    if (before && strokeChanged) {
+      exec('rub out rivers', 'features', () => {}, before);
+      toast('River removed', true);
+    }
+    return;
+  }
+  const cells = riverDraft;
+  riverDraft = null;
+  r?.setDraft(null);
+  if (!cells) return;
+  if (cells.length < 3) return toast('Drag along the map to draw a river');
+  exec('draw a river', 'features', () => {
+    w.rivers.push({ id: w.nextId++, cells });
+  });
+  const ends = w.map.elevation[cells[cells.length - 1]] < 0;
+  toast(ends ? 'River drawn to the sea' : 'River drawn', true);
+}
+
+/** How many natural rivers were rubbed out (and can be brought back). */
+export const riversHidden = () => session.world?.riversOff.length ?? 0;
+
+export function restoreRivers() {
+  const w = session.world!;
+  if (!w.riversOff.length) return;
+  exec('restore rivers', 'features', () => {
+    w.riversOff = [];
+  });
+  toast('The natural rivers are back', true);
+}
+
+// ---------- names on the map ----------
+
+const labelById = (w: World, id: number) => w.labels.find((l) => l.id === id);
+
+/** Write a name on the map where the finger is, made up to fit the place. */
+export function addLabel(wx: number, wy: number): number {
+  const w = session.world!;
+  const m = session.mesh!;
+  if (wx < 0 || wy < 0 || wx > w.map.width || wy > w.map.height) return -1;
+  const cell = m.find(wx, wy);
+  const kind = kindAt(w, cell);
+  let id = -1;
+  exec('add a name', 'features', () => {
+    id = w.nextId++;
+    w.labels.push({ id, x: wx, y: wy, text: labelName(kind, session.rng, styleAt(w, cell), new Set(w.labels.map((l) => l.text))), kind, size: kind === 'sea' ? 2 : 1, o: 'm' });
+  });
+  select({ type: 'label', id });
+  return id;
+}
+
+export function suggestLabel(id: number, kind?: LabelKind): string {
+  const w = session.world!;
+  const l = labelById(w, id);
+  if (!l) return '';
+  return labelName(kind ?? l.kind, session.rng, styleAt(w, session.mesh!.find(l.x, l.y)), new Set(w.labels.map((q) => q.text)));
+}
+
+export function editLabel(id: number, patch: Partial<Pick<MapLabel, 'text' | 'kind' | 'size'>>) {
+  const w = session.world!;
+  exec('edit name', 'features', () => {
+    const l = labelById(w, id);
+    if (!l) return;
+    if (patch.text !== undefined && patch.text.trim()) l.text = patch.text.trim();
+    if (patch.kind) l.kind = patch.kind;
+    if (patch.size) l.size = patch.size;
+    l.o = 'm';
+  });
+}
+
+export function moveLabel(id: number, wx: number, wy: number) {
+  const w = session.world!;
+  exec('move name', 'features', () => {
+    const l = labelById(w, id);
+    if (l) Object.assign(l, { x: Math.max(0, Math.min(w.map.width, wx)), y: Math.max(0, Math.min(w.map.height, wy)), o: 'm' });
+  });
+}
+
+export function deleteLabel(id: number) {
+  const w = session.world!;
+  const l = labelById(w, id);
+  if (!l) return;
+  exec('remove name', 'features', () => {
+    w.labels = w.labels.filter((q) => q.id !== id);
+  });
+  toast(`Removed ${l.text}`, true);
+}
+
+/** Name the seas, mountain ranges, forests, deserts, marshes and lakes that have no name yet. */
+export function nameFeatures(): number {
+  const w = session.world!;
+  const m = session.mesh!;
+  let n = 0;
+  exec('name the map', 'features', () => {
+    const made = autoLabels(w, m, session.rng, () => w.nextId++);
+    w.labels.push(...made);
+    n = made.length;
+  });
+  toast(n ? `Named ${n} place${n === 1 ? '' : 's'}` : 'Every big feature already has a name', n > 0);
+  return n;
+}
+
+export const madeUpLabels = () => session.world?.labels.filter((l) => l.o === 'g').length ?? 0;
+
+export function clearMadeUpLabels() {
+  const w = session.world!;
+  const n = madeUpLabels();
+  if (!n) return;
+  exec('remove made-up names', 'features', () => {
+    w.labels = w.labels.filter((l) => l.o !== 'g');
+  });
+  toast(`Removed ${n} made-up name${n === 1 ? '' : 's'}`, true);
+}
+
+// ---------- consistency check ----------
+
+export function applyFix(fix: Fix) {
+  const w = session.world!;
+  exec('repair', 'political', () => {
+    if (fix.kind === 'trimPopulation') {
+      const s = settlementById(w, fix.settlement);
+      if (s) s.population = s.population.filter((k) => k.y >= s.lifespan.from && (s.lifespan.to === undefined || k.y <= s.lifespan.to));
+    } else if (fix.kind === 'endCountry') {
+      const c = countryById(w, fix.country);
+      if (c) c.lifespan.to = Math.max(c.lifespan.from, fix.year);
+    } else if (fix.kind === 'foundCountry') {
+      const c = countryById(w, fix.country);
+      if (c) {
+        for (const tl of [c.name, c.government] as Timeline<string>[]) if (tl[0]?.y === c.lifespan.from) tl[0].y = fix.year;
+        c.lifespan.from = fix.year;
+      }
+    } else if (fix.kind === 'setDeath') {
+      const p = personById(w, fix.person);
+      if (p) p.died = fix.year;
+    } else if (fix.kind === 'emptyThrone') {
+      const c = countryById(w, fix.country);
+      if (c) setKey(c.ruler, key<number | null>(fix.year, null));
+    } else if (fix.kind === 'moveEvent') {
+      const e = w.events.find((x) => x.id === fix.event);
+      if (e) {
+        const length = e.end !== undefined ? e.end - e.year : undefined;
+        e.year = fix.year;
+        if (length !== undefined) e.end = fix.year + Math.max(0, length);
+      }
+    }
+  });
+  toast('Repaired', true);
 }
 
 export { GOVERNMENTS };

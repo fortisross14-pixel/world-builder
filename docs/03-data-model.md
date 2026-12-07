@@ -203,7 +203,7 @@ One JSON document per world:
 
 ## As built so far
 
-The shapes above are the target. What the app stores today (save format 5) is a subset:
+The shapes above are the target. What the app stores today (save format 6) is a subset:
 
 - **Province**: name, owner, culture, religion (one dominant value each, no percentage shares yet) and population.
 - **Country**: lifetime, name, government, colour and `capital` (a timeline of settlement ids).
@@ -220,3 +220,6 @@ The shapes above are the target. What the app stores today (save format 5) is a 
 - Deleting a war either keeps the borders (the marks come off) or removes its conquests too. Its battles stay as plain events, except the made-up ones when the conquests are undone.
 - **Person**: name, title, house, born, died, one-line summary. A country's `ruler` timeline names a person from each accession year on (`null` = nobody on the throne). A reign runs until the next keyframe, or the end of the country.
 - Wars and rulers appear in the chronicle (a war beginning and ending with who gained what, conquests "in the … War", each ruler coming to power) and in search.
+- **Name on the map** (`labels`): a position, the text, what it names (sea, lake, mountains, forest, desert, marsh, plain, other) and a size (small, medium, large). Names do not change over time.
+- **Rivers**: the natural rivers are worked out from the terrain and not stored. The world stores the rivers drawn by hand (`rivers`, each a chain of map cells) and which natural rivers were rubbed out (`riversOff`, by the cell they spring from).
+- Provinces still keep the same shape through history, but the shape itself can be edited: **merge** (the largest keeps its name, owners, culture and religion; people are added up), **split** (the largest piece keeps the name; people are shared by land), and **repaint borders** (people move with the land in proportion to area; a new province starts with the history of the province it was mostly cut from; a province left without land is removed and its events pass to the province that took most of it).

@@ -5,7 +5,7 @@
   import { evalStep, indexAt } from '../core/timeline';
   import { fullCountryName } from '../gen/names';
   import { COLORS } from '../gen/world';
-  import { addCityIn, app, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, renameMany, select, session, setYear, suggestName } from '../state.svelte';
+  import { addCityIn, app, canMerge, deleteCountry, editCountry, GOVERNMENTS, mergeSelected, removeOwnerKey, rename, renameMany, select, session, setYear, splitSelected, startBorders, suggestName } from '../state.svelte';
   import { area, compact, fmt, trend } from './format';
   import Icon from './Icon.svelte';
   import OwnerPicker from './OwnerPicker.svelte';
@@ -17,6 +17,7 @@
   import PersonPanel from './PersonPanel.svelte';
   import RulersView from './RulersView.svelte';
   import WarPanel from './WarPanel.svelte';
+  import LabelPanel from './LabelPanel.svelte';
   import WarsView from './WarsView.svelte';
   import { ageAt, personLabel, rulerAt } from '../core/people';
   import { enemiesAt, warsAt, warsOf } from '../core/wars';
@@ -45,6 +46,11 @@
       confirmDelete = false;
       collapsed = false;
     }
+  });
+
+  // While something waits for a tap on the map to be moved there, the panel gets out of the way.
+  $effect(() => {
+    if (app.moving !== null || app.movingLabel !== null) collapsed = true;
   });
 
   let panel = $state<HTMLElement>();
@@ -186,6 +192,7 @@
       cultures: mostly(provinces, 'culture', year),
       religions: mostly(provinces, 'religion', year),
       cities: citiesIn(set, year).length,
+      touching: canMerge(sel.ids),
       pop: popCard(populationOf(w, provinces, year), year - 100 >= w.meta.years[0] ? populationOf(w, provinces, year - 100) : undefined),
     };
   });
@@ -230,6 +237,8 @@
       {#key sub.id}<WarPanel id={sub.id} />{/key}
     {:else if sub?.type === 'person'}
       {#key sub.id}<PersonPanel id={sub.id} />{/key}
+    {:else if sub?.type === 'label'}
+      {#key sub.id}<LabelPanel id={sub.id} />{/key}
     {:else if sub}
       {#key sub.type + sub.id}<TraitPanel kind={sub.type as TraitKind} id={sub.id} />{/key}
     {:else if prov}
@@ -320,6 +329,17 @@
           <div class="card">
             <div class="label">Land</div>
             <div class="line strong">{BIOME_NAMES[prov.geo?.biome ?? 6]}{prov.geo ? ` · ${area(prov.geo.area)}` : ''}{prov.geo?.coastal ? ' · coastal' : ''}</div>
+          </div>
+
+          <div class="card">
+            <div class="label">Shape</div>
+            <div class="row wrap chips shape">
+              <span class="line">Split in</span>
+              {#each [2, 3, 4, 6] as n}
+                <button class="chip" disabled={(prov.geo?.cells.length ?? 0) < n * 2} onclick={() => splitSelected(prov!.p.id, n)} aria-label={`Split in ${n}`}>{n}</button>
+              {/each}
+            </div>
+            <button class="btn wide" onclick={startBorders}><Icon name="border" size={18} /> Redraw its borders</button>
           </div>
 
           {#if prov.history.length}
@@ -551,6 +571,9 @@
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'countries' })}>Make countries from them…</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'cities' })}>Add cities in them…{many.cities ? ` (${many.cities} now)` : ''}</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'provinces' })}>Re-split into named provinces…</button>
+          {#if many.count > 1}
+            <button class="btn" disabled={!many.touching} onclick={() => mergeSelected(many!.ids)}>{many.touching ? 'Merge into one province' : 'Merge (they must all touch)'}</button>
+          {/if}
           <button class="btn" onclick={() => renameMany(many!.ids)}><Icon name="dice" size={18} /> New names for all</button>
           <div class="line center">Tap provinces to add or remove them, or draw a loop around several.</div>
         {/if}
@@ -739,6 +762,14 @@
     align-items: center;
     min-height: 32px;
     width: 100%;
+  }
+  .shape {
+    align-items: center;
+    margin: 2px 0 8px;
+  }
+  .shape .chip {
+    min-width: 44px;
+    justify-content: center;
   }
   .chips {
     margin-top: 6px;

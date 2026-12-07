@@ -6,9 +6,10 @@ import { capitalsAt, ownersAt, traitAt } from '../core/political';
 import { evalNumber, evalStep } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
+import { allRivers } from '../gen/rivers';
 
 export type MapMode = 'political' | 'terrain' | 'population' | 'culture' | 'religion';
-export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion' | 'event' | 'war' | 'person'; id: number } | { type: 'provinces'; ids: number[] } | null;
+export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion' | 'event' | 'war' | 'person' | 'label'; id: number } | { type: 'provinces'; ids: number[] } | null;
 
 /** One entry of the culture / religion map key. */
 export interface TraitEntry {
@@ -96,7 +97,15 @@ export class MapRenderer {
   private cssH = 0;
   private terrain: HTMLCanvasElement;
   private TS = 2;
+  /** Every river on the map (natural and drawn). */
   rivers: RiverPath[] = [];
+  /** The rivers the terrain makes by itself, before any were rubbed out. */
+  natural: RiverPath[] = [];
+  /** Show every river clearly (while the river tool is in use). */
+  riverFocus = false;
+  private draft: number[] | null = null;
+  private paint: Set<number> | null = null;
+  private drawnLabels: { id: number; box: [number, number, number, number] }[] = [];
   /** Cultures or religions on the map in the current year, biggest first (filled in those map modes). */
   traits: TraitEntry[] = [];
   private traitFills: { path: Path2D; color: string }[] = [];
@@ -145,11 +154,31 @@ export class MapRenderer {
     const { world, mesh } = this;
     const climate = classify(mesh, world.map.elevation, world.map.seed);
     world.map.biome = climate.biome;
-    this.rivers = computeRivers(mesh, world.map.elevation, climate);
+    this.natural = computeRivers(mesh, world.map.elevation, climate);
+    this.rivers = allRivers(world, mesh, this.natural);
     this.computeShade();
     this.drawTerrainBitmap();
     this.buildRiverPaths();
     this.refreshGeometry();
+  }
+
+  /** Rivers or names on the map changed. */
+  refreshFeatures() {
+    this.rivers = allRivers(this.world, this.mesh, this.natural);
+    this.buildRiverPaths();
+    this.requestDraw();
+  }
+
+  /** A river being drawn right now (a chain of cells), shown until the finger lifts. */
+  setDraft(cells: number[] | null) {
+    this.draft = cells;
+    this.requestDraw();
+  }
+
+  /** Cells painted by the borders brush in the stroke under way. */
+  setPaint(cells: Set<number> | null) {
+    this.paint = cells;
+    this.requestDraw();
   }
 
   /** Province shapes changed. */
@@ -655,6 +684,15 @@ export class MapRenderer {
     return best;
   }
 
+  /** Name written on the map under a screen point (only names that are drawn right now), or -1. */
+  pickLabel(sx: number, sy: number, reach = 8): number {
+    for (let i = this.drawnLabels.length - 1; i >= 0; i--) {
+      const b = this.drawnLabels[i].box;
+      if (sx >= b[0] - reach && sx <= b[2] + reach && sy >= b[1] - reach && sy <= b[3] + reach) return this.drawnLabels[i].id;
+    }
+    return -1;
+  }
+
   /** Settlement marker under a screen point (only markers that are drawn right now), or -1. */
   pickSettlement(sx: number, sy: number, reach = 22): number {
     let best = -1,
@@ -754,6 +792,27 @@ export class MapRenderer {
       g.globalAlpha = 1;
     }
 
+    if (this.mode !== 'terrain') {
+      // The colours cover the rivers: draw them again on top, faintly (clearly while the river tool is in use).
+      g.globalAlpha = this.riverFocus ? 1 : 0.5;
+      g.strokeStyle = this.riverFocus ? '#2f79b5' : '#4f86ad';
+      for (let i = 0; i < 3; i++) {
+        g.lineWidth = Math.max(widths[i], px * (0.6 + i * 0.5)) * (this.riverFocus ? 1.35 : 1);
+        g.stroke(this.riverPaths[i]);
+      }
+      g.globalAlpha = 1;
+      g.fillStyle = css(LAKE);
+      g.fill(this.lakePath);
+    } else if (this.riverFocus) {
+      g.strokeStyle = '#2f79b5';
+      for (let i = 0; i < 3; i++) {
+        g.lineWidth = Math.max(widths[i], px * (0.6 + i * 0.5)) * 1.35;
+        g.stroke(this.riverPaths[i]);
+      }
+      g.fillStyle = css(LAKE);
+      g.fill(this.lakePath);
+    }
+
     g.strokeStyle = 'rgba(40,60,80,0.75)';
     g.lineWidth = Math.max(0.5, px * 1.1);
     g.stroke(this.coastPath);
@@ -788,7 +847,40 @@ export class MapRenderer {
       g.setLineDash([]);
     }
 
+    if (this.paint?.size) {
+      const { vx, vy, cellVerts } = this.mesh;
+      g.beginPath();
+      for (const c of this.paint) {
+        const vs = cellVerts[c];
+        if (!vs.length) continue;
+        g.moveTo(vx[vs[0]], vy[vs[0]]);
+        for (let i = 1; i < vs.length; i++) g.lineTo(vx[vs[i]], vy[vs[i]]);
+        g.closePath();
+      }
+      g.fillStyle = 'rgba(224,103,44,0.42)';
+      g.fill();
+    }
+    if (this.draft && this.draft.length) {
+      const { px: X, py: Y } = this.mesh;
+      g.beginPath();
+      g.moveTo(X[this.draft[0]], Y[this.draft[0]]);
+      for (let i = 1; i < this.draft.length; i++) g.lineTo(X[this.draft[i]], Y[this.draft[i]]);
+      g.strokeStyle = '#fffbe8';
+      g.lineWidth = Math.max(4, px * 6);
+      g.stroke();
+      g.strokeStyle = '#2f79b5';
+      g.lineWidth = Math.max(2, px * 3.2);
+      g.stroke();
+      g.beginPath();
+      g.arc(X[this.draft[0]], Y[this.draft[0]], Math.max(2.5, px * 5), 0, Math.PI * 2);
+      g.fillStyle = '#2f79b5';
+      g.fill();
+    }
+
     this.drawLabels(g, zoom);
+    // Labels are drawn in screen space; what follows is in map space again.
+    g.setTransform(k * dpr, 0, 0, k * dpr, x * dpr, y * dpr);
+    g.globalAlpha = 1;
 
     if (this.lasso && this.lasso.length >= 4) {
       g.beginPath();
@@ -867,6 +959,7 @@ export class MapRenderer {
 
     this.drawCities(g, zoom, boxes, place);
     this.drawPins(g, boxes);
+    this.drawMapLabels(g, zoom, boxes);
 
     const provAlpha = Math.max(0, Math.min(1, (zoom - 2.1) / 0.8)) * (this.cities.length ? 0.8 : 1);
     if (provAlpha > 0.02) {
@@ -885,6 +978,63 @@ export class MapRenderer {
       list.sort((a, b) => b.area - a.area);
       const face = this.cities.length ? 'italic 500' : '500';
       for (const l of list) place(l.text, l.sx, l.sy, size, `${face} ${size}px system-ui, -apple-system, 'Segoe UI', sans-serif`, provAlpha, 3);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** Names written on the map (seas, ranges, forests…): slanted serif, water in blue, big ones first. */
+  private drawMapLabels(g: CanvasRenderingContext2D, zoom: number, boxes: [number, number, number, number][]) {
+    const { k, x, y } = this.view;
+    this.drawnLabels = [];
+    const selected = this.selection?.type === 'label' ? this.selection.id : -1;
+    const list = [...this.world.labels].sort((a, b) => Number(b.id === selected) - Number(a.id === selected) || b.size - a.size);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const l of list) {
+      const force = l.id === selected;
+      // Small names wait until you zoom in; large ones are there from the start.
+      const from = l.size === 3 ? 0 : l.size === 2 ? 0.75 : 1.35;
+      const alpha = force ? 1 : Math.max(0, Math.min(1, (zoom - from) / 0.35 + 0.001));
+      if (alpha < 0.03) continue;
+      const sx = l.x * k + x,
+        sy = l.y * k + y;
+      if (sx < -200 || sy < -50 || sx > this.cssW + 200 || sy > this.cssH + 50) continue;
+      const base = l.size === 3 ? 19 : l.size === 2 ? 15 : 12.5;
+      const size = Math.min(base * 1.9, base * (0.85 + Math.min(zoom, 6) * 0.16));
+      const water = l.kind === 'sea' || l.kind === 'lake';
+      g.font = `italic ${l.size === 1 ? 500 : 600} ${size}px Georgia, 'Times New Roman', serif`;
+      try {
+        (g as unknown as { letterSpacing: string }).letterSpacing = `${(l.size - 1) * 1.5}px`;
+      } catch {
+        /* older browsers */
+      }
+      const w = g.measureText(l.text).width + 10;
+      const h = size + 6;
+      const box: [number, number, number, number] = [sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2];
+      if (!force && boxes.some((b) => box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1])) continue;
+      boxes.push(box);
+      this.drawnLabels.push({ id: l.id, box });
+      // On the dark sea names are light; on lakes and land they are dark with a pale edge.
+      const sea = l.kind === 'sea';
+      g.globalAlpha = alpha * (water ? 0.95 : 0.9);
+      g.strokeStyle = sea ? 'rgba(30,62,92,0.6)' : water ? 'rgba(226,240,248,0.8)' : 'rgba(250,246,232,0.85)';
+      g.lineWidth = sea ? Math.max(2.5, size * 0.16) : Math.max(3, size * 0.24);
+      g.strokeText(l.text, sx, sy);
+      g.fillStyle = sea ? '#eef6fa' : water ? '#23506f' : '#4a3b28';
+      g.fillText(l.text, sx, sy);
+      if (force) {
+        g.globalAlpha = 1;
+        g.setLineDash([5, 4]);
+        g.strokeStyle = '#e0672c';
+        g.lineWidth = 2;
+        g.strokeRect(box[0] - 3, box[1] - 2, w + 6, h + 4);
+        g.setLineDash([]);
+      }
+    }
+    try {
+      (g as unknown as { letterSpacing: string }).letterSpacing = '0px';
+    } catch {
+      /* ignore */
     }
     g.globalAlpha = 1;
   }

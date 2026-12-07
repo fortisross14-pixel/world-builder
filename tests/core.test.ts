@@ -344,7 +344,10 @@ describe('cities, cultures and religions', () => {
     for (const p of old.provinces) delete (p as Partial<typeof p>).religion;
     for (const c of old.countries) delete (c as Partial<typeof c>).capital;
     migrate3(old);
-    expect(old.version).toBe(5);
+    expect(old.version).toBe(6);
+    expect(old.labels).toEqual([]);
+    expect(old.rivers).toEqual([]);
+    expect(old.riversOff).toEqual([]);
     expect(old.wars).toEqual([]);
     expect(old.people).toEqual([]);
     expect(old.countries[0].ruler).toEqual([]);
@@ -620,5 +623,185 @@ describe('wars and rulers', () => {
     const story = chronicle(world);
     expect(story.find((e) => e.kind === 'people' && e.year === 505)!.title).toContain('King Aldric comes to power');
     expect(searchWorld(world, 'aldr', 520).some((h) => h.type === 'person' && h.id === 9001)).toBe(true);
+  });
+});
+
+import { checkWorld } from '../src/core/check';
+import { autoLabels, kindAt, labelName } from '../src/gen/labels';
+import { allRivers, extendPath, riversNear } from '../src/gen/rivers';
+import { connected, mergeProvinces, settleBorders, splitProvince, sumTimelines } from '../src/gen/shapes';
+import { classify, computeRivers } from '../src/gen/terrain';
+
+describe('drawing tools and the consistency check', () => {
+  const make = () => {
+    const made = createWorld({ name: 'W', start: 'political', years: [0, 1500], startYear: 500, gen: { ...DEFAULT_GEN, seed: 91, detail: 3000, countries: 6 } });
+    const topo = buildTopology(made.mesh, made.world.map.province, made.world.map.elevation, made.world.map.biome);
+    return { ...made, topo };
+  };
+  const people = (world: ReturnType<typeof make>['world'], year: number) => world.provinces.reduce((n, p) => n + (evalNumber(p.population, year) ?? 0), 0);
+
+  it('adds timelines up year by year', () => {
+    const sum = sumTimelines([
+      [key(100, 1000), key(300, 3000)],
+      [key(200, 500, 'g')],
+      [],
+    ]);
+    expect(sum.map((k) => [k.y, k.v])).toEqual([
+      [100, 1500],
+      [200, 2500],
+      [300, 3500],
+    ]);
+    expect(sum.map((k) => k.o)).toEqual(['m', 'g', 'm']);
+  });
+
+  it('merging provinces keeps the land, the people and the events', () => {
+    const { world, topo } = make();
+    const a = world.provinces[5];
+    const b = world.provinces.find((p) => [...topo.provinces.get(a.id)!.neighbors].includes(p.id))!;
+    const far = world.provinces.find((p) => p.id !== a.id && ![...topo.provinces.get(a.id)!.neighbors].includes(p.id))!;
+    expect(connected(topo, [a.id, b.id])).toBe(true);
+    expect(connected(topo, [a.id, far.id])).toBe(false);
+    const before = people(world, 500);
+    const cells = topo.provinces.get(a.id)!.cells.length + topo.provinces.get(b.id)!.cells.length;
+    const count = world.provinces.length;
+    world.events.push({ id: 9000, type: 'famine', title: 'F', summary: '', year: 600, targets: [{ type: 'province', id: a.id }, { type: 'province', id: b.id }], o: 'm' } as WorldEvent);
+    const kept = mergeProvinces(world, [a.id, b.id]);
+    expect([a.id, b.id]).toContain(kept);
+    expect(world.provinces.length).toBe(count - 1);
+    expect(world.map.province.filter((p) => p === kept).length).toBe(cells);
+    expect(people(world, 500)).toBeCloseTo(before, -1);
+    expect(world.events[0].targets).toEqual([{ type: 'province', id: kept }]);
+  });
+
+  it('splitting a province gives pieces that share its people and keep its owner and name', () => {
+    const { world, mesh, topo } = make();
+    const p = [...world.provinces].sort((x, y) => topo.provinces.get(y.id)!.cells.length - topo.provinces.get(x.id)!.cells.length)[0];
+    const name = evalStep(p.name, 500);
+    const owner = evalStep(p.owner, 500);
+    const before = people(world, 500);
+    const ids = splitProvince(world, mesh, p.id, 3, 7);
+    expect(ids.length).toBe(3);
+    const pieces = world.provinces.filter((q) => ids.includes(q.id));
+    expect(pieces.filter((q) => evalStep(q.name, 500) === name).length).toBe(1);
+    for (const q of pieces) expect(evalStep(q.owner, 500)).toBe(owner);
+    expect(new Set(pieces.map((q) => evalStep(q.name, 500))).size).toBe(3);
+    expect(Math.abs(people(world, 500) - before)).toBeLessThan(before * 0.001 + 5);
+    const after = buildTopology(mesh, world.map.province, world.map.elevation, world.map.biome);
+    expect(connected(after, ids)).toBe(true);
+  });
+
+  it('repainting borders moves people with the land, makes new provinces and removes swallowed ones', () => {
+    const { world, mesh, topo } = make();
+    const a = world.provinces[5];
+    const b = world.provinces.find((p) => [...topo.provinces.get(a.id)!.neighbors].includes(p.id))!;
+    const total = people(world, 500);
+    const pa = evalNumber(a.population, 500)!;
+    // a takes half of b
+    let before = world.map.province.slice();
+    const bc = topo.provinces.get(b.id)!.cells;
+    const half = bc.slice(0, Math.floor(bc.length / 2));
+    for (const c of half) world.map.province[c] = a.id;
+    let res = settleBorders(world, mesh, before);
+    expect(res).toEqual({ removed: [], created: false });
+    expect(evalNumber(a.population, 500)!).toBeGreaterThan(pa);
+    expect(Math.abs(people(world, 500) - total)).toBeLessThan(total * 0.001 + 5);
+    // a new province is cut out of a
+    before = world.map.province.slice();
+    const ac = topo.provinces.get(a.id)!.cells;
+    for (const c of ac.slice(0, Math.floor(ac.length / 3))) world.map.province[c] = 77777;
+    res = settleBorders(world, mesh, before, { id: 77777, name: 'Newland' });
+    expect(res.created).toBe(true);
+    const fresh = world.provinces.find((p) => p.id === 77777)!;
+    expect(evalStep(fresh.name, 500)).toBe('Newland');
+    expect(evalStep(fresh.owner, 500)).toBe(evalStep(a.owner, 500));
+    expect(evalNumber(fresh.population, 500)!).toBeGreaterThan(0);
+    expect(Math.abs(people(world, 500) - total)).toBeLessThan(total * 0.001 + 5);
+    // the rest of b is swallowed
+    before = world.map.province.slice();
+    world.events.push({ id: 9000, type: 'famine', title: 'F', summary: '', year: 600, targets: [{ type: 'province', id: b.id }], o: 'm' } as WorldEvent);
+    for (let i = 0; i < world.map.province.length; i++) if (world.map.province[i] === b.id) world.map.province[i] = a.id;
+    res = settleBorders(world, mesh, before);
+    expect(res.removed).toEqual([b.id]);
+    expect(world.provinces.some((p) => p.id === b.id)).toBe(false);
+    expect(world.events[0].targets).toEqual([{ type: 'province', id: a.id }]);
+    expect(Math.abs(people(world, 500) - total)).toBeLessThan(total * 0.001 + 5);
+  });
+
+  it('a drawn river is an unbroken chain of cells, and rivers can be rubbed out', () => {
+    const { world, mesh } = make();
+    const path: number[] = [];
+    extendPath(mesh, path, 300, 300);
+    extendPath(mesh, path, 500, 420);
+    extendPath(mesh, path, 640, 380);
+    expect(path.length).toBeGreaterThan(5);
+    for (let i = 1; i < path.length; i++) expect([...mesh.nbrs[path[i - 1]]]).toContain(path[i]);
+    expect(path[path.length - 1]).toBe(mesh.find(640, 380));
+    // drawing back along the line takes steps away again
+    const n = path.length;
+    extendPath(mesh, path, mesh.px[path[n - 3]], mesh.py[path[n - 3]]);
+    expect(path.length).toBe(n - 2);
+
+    const natural = computeRivers(mesh, world.map.elevation, classify(mesh, world.map.elevation, world.map.seed));
+    expect(natural.length).toBeGreaterThan(0);
+    world.rivers.push({ id: 5000, cells: path });
+    expect(allRivers(world, mesh, natural).length).toBe(natural.length + 1);
+    const drawn = allRivers(world, mesh, natural).at(-1)!;
+    expect(drawn.flux[drawn.flux.length - 1]).toBeGreaterThan(drawn.flux[0]);
+    const mid = path[Math.floor(path.length / 2)];
+    expect(riversNear(world, mesh, natural, mesh.px[mid], mesh.py[mid], 10).drawn).toEqual([5000]);
+    const first = natural[0].cells[Math.floor(natural[0].cells.length / 2)];
+    const hit = riversNear(world, mesh, natural, mesh.px[first], mesh.py[first], 4).natural;
+    expect(hit).toContain(natural[0].cells[0]);
+    world.riversOff.push(...hit);
+    expect(allRivers(world, mesh, natural).length).toBe(natural.length + 1 - hit.length);
+    expect(riversNear(world, mesh, natural, mesh.px[first], mesh.py[first], 4).natural).toEqual([]);
+  });
+
+  it('names the big features of the map once', () => {
+    const { world, mesh } = make();
+    let id = 100000;
+    const labels = autoLabels(world, mesh, mulberry32(4), () => id++);
+    expect(labels.length).toBeGreaterThanOrEqual(4);
+    expect(labels.some((l) => l.kind === 'sea')).toBe(true);
+    expect(new Set(labels.map((l) => l.text)).size).toBe(labels.length);
+    for (const l of labels) {
+      expect(l.o).toBe('g');
+      expect(kindAt(world, mesh.find(l.x, l.y))).toBe(l.kind);
+    }
+    world.labels.push(...labels);
+    expect(autoLabels(world, mesh, mulberry32(5), () => id++)).toEqual([]);
+    expect(labelName('mountains', mulberry32(1), STYLES[0].id)).toMatch(/Mountains|Range|Peaks|Teeth/);
+  });
+
+  it('a freshly generated world has nothing wrong with it', () => {
+    const { world } = make();
+    expect(checkWorld(world).filter((i) => i.level === 'problem')).toEqual([]);
+  });
+
+  it('the check finds what contradicts itself and offers the obvious repair', () => {
+    const { world } = make();
+    const s = world.settlements[0];
+    s.lifespan.from = 400;
+    s.population = [key(300, 500), key(450, 900)];
+    const c = world.countries[0];
+    c.lifespan.from = 600; // but it has held land since 500
+    const c2 = world.countries[1];
+    for (const p of world.provinces) if (evalStep(p.owner, 900, 'none') === c2.id) setKey(p.owner, key<number | null>(900, world.countries[2].id));
+    world.people.push({ id: 9001, name: 'Aldric', title: 'King', house: '', born: 700, died: 760, summary: '', o: 'm' });
+    setKey(world.countries[3].ruler, key<number | null>(690, 9001));
+    setKey(world.countries[3].ruler, key<number | null>(800, null));
+    world.wars.push({ id: 9100, name: 'The Long War', summary: '', start: 600, end: 620, attackers: [world.countries[3].id], defenders: [world.countries[4].id], o: 'm' });
+    world.events.push({ id: 9200, type: 'battle', title: 'Battle of X', summary: '', year: 650, war: 9100, targets: [{ type: 'province', id: world.provinces[0].id }], o: 'm' } as WorldEvent);
+    const found = checkWorld(world);
+    const has = (re: RegExp) => found.find((i) => re.test(i.title));
+    expect(has(/has people before it is founded/)!.fix!.do).toEqual({ kind: 'trimPopulation', settlement: s.id });
+    expect(has(/holds land before it is founded/)!.fix!.do).toEqual({ kind: 'foundCountry', country: c.id, year: 500 });
+    expect(has(/has no land after 899/)!.fix!.do).toEqual({ kind: 'endCountry', country: c2.id, year: 899 });
+    expect(has(/rules before being born/)).toBeTruthy();
+    expect(has(/rules after dying/)!.fix!.do).toEqual({ kind: 'setDeath', person: 9001, year: 800 });
+    expect(has(/falls outside its war/)!.fix!.do).toEqual({ kind: 'moveEvent', event: 9200, year: 620 });
+    // problems come first
+    const firstLook = found.findIndex((i) => i.level === 'look');
+    expect(found.slice(firstLook).every((i) => i.level === 'look')).toBe(true);
   });
 });
