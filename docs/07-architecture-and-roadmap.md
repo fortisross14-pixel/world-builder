@@ -70,13 +70,26 @@ Each milestone ends with something **usable on the tablet via GitHub Pages**.
 
 The MVP is **M0–M3**: a generated world whose borders and populations you can author across time, with bulk tools.
 
-## 6. Open questions for you
+## 6. Decisions so far
 
-1. **Name.** "World Builder" is a working title. Ideas: *Annals*, *Chronicle Atlas*, *Worldwright*, *Ages*.
-2. **Time detail.** Is "year" enough everywhere, with optional month/day on events only?
-3. **Plausibility.** Should the app warn on unrealistic numbers (a city growing 50× in 10 years), or stay out of the way?
-4. **Anchors vs events.** When you type a population for a year and an event hits near it, do you mean the number *after* the event? (Proposal in `03-data-model.md` §4.)
-5. **Map look.** Atlas/parchment, or clean modern? One style first.
-6. **Province shapes over time.** Is "split the province and give the halves different owners" enough for v1?
-7. **Sharing.** Is a read-only link for others to browse your world wanted at some point? (It would need hosting beyond static files.)
-8. **Starting point.** Is the generated map the usual start, or do you mostly want to trace or draw your own?
+| Topic | Decision |
+|---|---|
+| Name | **World Builder**. |
+| Province shapes | Fixed for all of history (Europa Universalis style). Ownership changes, shapes don't. |
+| Numbers vs events | Each number is marked *before events* or *after events*. Events added later modify the values. |
+| Starting a world | Three options: generated land · generated land + countries as of a year · blank map to paint. |
+| Publishing | Finished rounds go to `main` and are deployed to GitHub Pages. |
+
+## 7. Progress
+
+| Round | Covers | State |
+|---|---|---|
+| 1 | M0, M1, M2 and the land/sea brush from M7: worlds list, three starts, map generator, terrain + political views, time bar with playback, owners over time, countries, rename, undo/redo, autosave, export/import | **Done** |
+| 2 | M3: population over time, charts, bulk add with generated names, fill between, multi-select | Next |
+
+## 8. Open questions for you
+
+1. **Time detail.** Is "year" enough everywhere, with optional month/day on events only?
+2. **Plausibility.** Should the app warn on unrealistic numbers (a city growing 50× in 10 years), or stay out of the way?
+3. **Map look.** The first version is a soft atlas style. Keep it, or go flatter/cleaner?
+4. **Sharing.** Is a read-only link for others to browse your world wanted at some point? (It would need hosting beyond static files.)

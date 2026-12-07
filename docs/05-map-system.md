@@ -2,7 +2,7 @@
 
 ## 1. Representation
 
-The world is a mesh of **cells**: Voronoi polygons built from jittered points (see `03-data-model.md` §6). Default ~20,000 cells; the range is 5,000 (fast, chunky) to 50,000 (detailed). Each cell stores height, biome and the province it belongs to. Rivers run along cell edges.
+The world is a mesh of **cells**: Voronoi polygons built from jittered points (see `03-data-model.md` §6). Default ~20,000 cells; the range is 5,000 (fast, chunky) to 50,000 (detailed). Each cell stores height, biome and the province it belongs to. Rivers flow from cell to cell, downhill to the sea.
 
 Why cells: painting, splitting, merging and auto-partitioning all become simple set operations, borders come out of cell edges for free, and the data stays small.
 
@@ -41,7 +41,7 @@ Each stage takes the previous stage's output plus its own settings and a seed. E
 
 All drawing is one undo step per stroke. Painting while zoomed out uses a bigger effective brush so it stays useful.
 
-**Geometry vs time.** In v1 province *shapes* are timeless; history changes who **owns** provinces, not their outlines. If a border must change mid-province over time, the user splits the province and gives the halves different owners. Dated split/merge (shapes over time) is a later feature (EN-10).
+**Geometry vs time (decided).** Province *shapes* are fixed for all of history, as in Europa Universalis; history changes who **owns** provinces, not their outlines. If a border must run through a province, split it (a map edit that applies to all years) and give the halves different owners.
 
 ## 4. Rendering
 

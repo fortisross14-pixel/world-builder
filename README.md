@@ -2,7 +2,16 @@
 
 A tablet-first atlas where you **write a world's history**, not just draw its map. Countries, provinces, cities, cultures and religions all change over time; drag the year slider and the map shows that moment.
 
-Status: **design phase**. No code yet.
+Status: **round 1 is playable.** Create a world (generated land, land + countries at a year, or a blank map you paint), drag the year slider, and change who owns each province through history.
+
+## Run it
+
+```
+npm install
+npm run dev      # local preview
+npm test         # logic tests
+npm run build    # static site in dist/, deployed to GitHub Pages from main
+```
 
 ## Design documents
 

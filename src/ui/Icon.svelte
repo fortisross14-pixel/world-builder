@@ -1,0 +1,37 @@
+<script lang="ts">
+  const paths: Record<string, string> = {
+    back: 'M15 5l-7 7 7 7',
+    close: 'M6 6l12 12M18 6L6 18',
+    undo: 'M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3',
+    redo: 'M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3',
+    more: 'M5 12h.01M12 12h.01M19 12h.01',
+    select: 'M6 3l12 9-5.5 1.2L16 20l-2.6 1.2-3.4-6.6L6 18z',
+    land: 'M3 19l6-11 4 6 2.5-3.5L21 19z',
+    sea: 'M3 9c2-2 4-2 6 0s4 2 6 0 4-2 6 0M3 15c2-2 4-2 6 0s4 2 6 0 4-2 6 0',
+    play: 'M8 5l11 7-11 7z',
+    pause: 'M8 5v14M16 5v14',
+    prev: 'M18 6l-8 6 8 6zM7 6v12',
+    next: 'M6 6l8 6-8 6zM17 6v12',
+    minus: 'M6 12h12',
+    plus: 'M12 6v12M6 12h12',
+    edit: 'M4 20l4-1L19 8l-3-3L5 16zM14 7l3 3',
+    dice: 'M5 5h14v14H5zM9 9h.01M15 15h.01M15 9h.01M9 15h.01M12 12h.01',
+    fit: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+    chevron: 'M9 6l6 6-6 6',
+    down: 'M6 9l6 6 6-6',
+    up: 'M6 15l6-6 6 6',
+    trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+  };
+  let { name, size = 22 }: { name: string; size?: number } = $props();
+</script>
+
+<svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+  <path d={paths[name] ?? ''} />
+</svg>
+
+<style>
+  svg {
+    flex: none;
+    display: block;
+  }
+</style>

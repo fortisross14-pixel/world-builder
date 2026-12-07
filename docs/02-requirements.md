@@ -15,6 +15,7 @@ Each requirement has an ID so later work, commits and tests can refer to it.
 | WT-04 | Years are integers. Events may optionally carry a month and day. | M |
 | WT-05 | Custom calendar labels: era names and suffixes (e.g. "AE", "before the Founding"), with ranges. | S |
 | WT-06 | Named eras/ages ("Age of Iron", 300–780) drawn as bands on the time bar. | S |
+| WT-07 | Three ways to start a world: **generated land**; **generated land + countries as of a chosen year**; **blank sea that you paint**. | M |
 
 ## MV · Map view
 
@@ -38,7 +39,7 @@ Each requirement has an ID so later work, commits and tests can refer to it.
 | MG-01 | Generate a map from a **seed** and a few sliders: size, land %, number of landmasses, roughness, climate. Same seed + settings = same map. | M |
 | MG-02 | Presets: Continent, Archipelago, Supercontinent, Inland sea, Island. | M |
 | MG-03 | The generator produces terrain (height, biome), coastlines, lakes and rivers. | M |
-| MG-04 | Auto-partition land into provinces of a target size. Borders prefer rivers and ridges. | M |
+| MG-04 | Auto-partition land into provinces of a target size. Borders prefer ridges (rivers later). | M |
 | MG-05 | Optionally auto-create N countries from groups of provinces, with generated names. | S |
 | MG-06 | Each stage can be re-run alone, globally or only in a selected area ("regenerate rivers", "re-split these provinces"). | S |
 
@@ -68,7 +69,7 @@ Each requirement has an ID so later work, commits and tests can refer to it.
 | EN-07 | Free-text notes on any entity (rich text, folded by default). | M |
 | EN-08 | Tags on any entity, usable for filtering and bulk selection. | S |
 | EN-09 | User-defined numeric metrics (e.g. "Magic saturation", "Literacy"). | S |
-| EN-10 | Province shapes change over time (split/merge as dated events). | C |
+| EN-10 | ~~Province shapes change over time.~~ **Decided: no.** Provinces are fixed, as in Europa Universalis; history changes who owns them. | — |
 
 ## TD · Time-varying data
 
@@ -79,7 +80,8 @@ Each requirement has an ID so later work, commits and tests can refer to it.
 | TD-03 | Each keyframe records its origin: *manual*, *generated*, or *from event/war X*. Manual ones are visually distinct and never overwritten by tools. | M |
 | TD-04 | Shares (religion %, culture %) are stored as compositions that sum to 100%. | S |
 | TD-05 | Country numbers (population, etc.) are computed from their provinces at that year; province population includes its settlements. | M |
-| TD-06 | Before the first keyframe and after the last, values hold (no wild extrapolation). | M |
+| TD-06 | Before the first keyframe and after the last, values hold (no wild extrapolation). Exception: ownership is empty before its first keyframe. | M |
+| TD-07 | A number can be marked as the value **before** or **after** events. Events added later change the values around them automatically. | S |
 
 ## EV · Events
 

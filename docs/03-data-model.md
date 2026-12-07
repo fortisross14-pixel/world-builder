@@ -30,6 +30,7 @@ type Timeline<T> = Keyframe<T>[];  // sorted by year, at most one keyframe per y
 - Before the first keyframe and after the last: hold the nearest value.
 - Numbers between two keyframes follow the first keyframe's `curve` (default `linear`).
 - Categorical values (owner, name, dominant religion) always `hold`: they change exactly at a keyframe.
+- **Ownership is empty before its first keyframe** (a province is unclaimed until someone takes it), and a country only owns land during its own lifespan.
 - Random-looking series are **not** random at read time. "Random walk" fills write ordinary generated keyframes, so the world looks the same every time it is opened.
 
 **Value kinds**
@@ -63,7 +64,7 @@ interface Country {
 interface Province {
   id; lifespan;
   name: Timeline<string>;
-  cells: CellId[];                        // geometry (static in v1)
+  cells: CellId[];                        // geometry: fixed for all of history
   owner: Timeline<CountryId | null>;      // borders are computed from this
   population: Timeline<number>;           // total, INCLUDING its settlements
   culture: Timeline<CultureId> | Timeline<Composition>;
@@ -152,7 +153,7 @@ Categorical effects write keyframes with `origin: event`:
 
 War transfers are the same mechanism: each transfer is an owner keyframe whose origin is the war.
 
-> **Open design point.** When you type "Toledo had 40,000 people in 1000" and a plague hit in 990, do you mean 40,000 *after* the plague? Proposal: anchors are the **base** by default (simple, predictable); a keyframe can be marked **"actual"**, and then the base is quietly adjusted so the effective value hits that number exactly.
+> **Decided.** Each number says which moment it describes: **before events** (the default: the plain trend) or **after events** (the real figure once famines, wars and booms are counted; the trend underneath is adjusted so the result hits that number exactly). Events created later simply modify the values around them.
 
 ## 5. Derived values (never stored)
 
@@ -196,6 +197,6 @@ One JSON document per world:
   "metrics": [...], "generators": [{ "id": "g12", "tool": "fill", "seed": 88, "params": {...} }] }
 ```
 
-- IDs are short random strings, stable across saves.
+- IDs are numbers, unique within a world and stable across saves.
 - `generators` keeps the recipe of each generated batch, so its keyframes can be re-rolled or removed as a group.
 - Loading an older `version` runs migrations in order.
