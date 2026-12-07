@@ -23,9 +23,9 @@ Used by every *Add* sheet: provinces, settlements, countries, cultures, religion
 |---|---|
 | `Madrid` | one item named Madrid |
 | `Unnamed (*5)` · `Unnamed *5` · `*5` · `? x5` | 5 items with generated names |
-| `Port # (*3)` | Port 1, Port 2, Port 3 (`#` = counter) |
-| `Toledo [pop 2000@100, 40000@1000]` | Toledo with two manual population keyframes *(S)* |
-| `Kest [from 340]` | lifespan starts in 340 *(S)* |
+| `Port # (*3)` · `Fort (*2)` | Port 1, Port 2, Port 3 · Fort 1, Fort 2 (`#` = counter) |
+| `Toledo [2000@100, 40k@1000]` | Toledo with population 2,000 in year 100 and 40,000 in 1000 (`k` and `m` are allowed; no thousands commas inside the brackets) |
+| `Kest [from 340]` | lifespan starts in 340 *(later)* |
 
 - Items are separated by **commas, semicolons or new lines**. Spaces around items are trimmed; empty items ignored.
 - `*N` accepts 1–500. A whole batch is capped at 500 items.
@@ -42,9 +42,9 @@ Chips in order. Generated chips have a 🎲: tap to re-roll that one, long-press
 
 | Thing | Options |
 |---|---|
-| Provinces | **Split the selected area** (a country, a province or a lasso) into N; **Grow from points** (tap N spots, each grows to target size over unassigned land); **Leave unplaced** (they wait in an "Unplaced" tray; drag one onto the map or paint it later). |
+| Provinces | **New land**: split the land that has no provinces yet into N. **Replace selection**: re-split the selected provinces (one, many, or a whole country) into N; the new provinces keep the owners and the total population of what they replace. *(Later: grow from tapped points.)* |
 | Settlements | **Auto-place** in the selected province(s): best sites first (coast, river, fertile, spaced apart); **Tap to place** one after another; **Unplaced**. |
-| Countries | Create only, or **claim** the selected provinces (split evenly or by contiguous groups). |
+| Countries | Created from the current year; optionally the selected provinces are shared out between them in contiguous groups. |
 | Others | No placement. |
 
 New items start at the current year (editable in the sheet) and, for provinces, are owned by the selected country from that year.
@@ -72,7 +72,9 @@ Fills a numeric timeline between two anchors.
 
 Guarantees: passes **exactly** through both anchors; never negative; never touches manual keyframes inside the range (they act as extra anchors, splitting the fill into segments).
 
-**On a selection** (e.g. all 30 provinces of a kingdom), each entity gets its own variation. A slider **Together ↔ Independent** controls how alike they are (shared trend + per-entity noise). Anchors can be given as totals or per entity.
+**On a selection** (e.g. all 30 provinces of a kingdom), each entity gets its own variation. A slider **Together ↔ Independent** controls how alike they are (shared trend + per-entity noise). The two end figures are typed as **totals** and shared between the provinces (by their current sizes if known, otherwise by how fertile their land is).
+
+The three smooth shapes (Straight, Steady growth, S-curve) add no extra figures: they only set how the line travels between the two known ones.
 
 **Related tools:** *Extend* (continue the trend before/after the known range, with a chosen growth), *Copy shape* (apply one entity's curve to others, scaled to their size), *Clear generated* (per run or all).
 

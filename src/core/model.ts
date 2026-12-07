@@ -1,6 +1,6 @@
 import type { Timeline } from './timeline';
 
-export const FORMAT_VERSION = 1;
+export const FORMAT_VERSION = 2;
 
 export type StartKind = 'geography' | 'political' | 'blank';
 export type Preset = 'continent' | 'archipelago' | 'supercontinent' | 'inlandsea' | 'island';
@@ -36,6 +36,7 @@ export interface Province {
   name: Timeline<string>;
   owner: Timeline<number | null>; // country id; empty before its first keyframe
   culture: Timeline<number>;
+  population: Timeline<number>; // people living in the province (settlements included)
   notes?: string;
 }
 
@@ -111,6 +112,16 @@ export const BIOME_NAMES = [
   'Mountains',
   'High peaks',
 ];
+
+/** How well each biome feeds people, 0..1. Used to spread population over provinces. */
+export const FERTILITY = [0, 0, 0.02, 0.1, 0.3, 0.8, 1, 0.45, 0.12, 0.7, 0.6, 0.35, 0.25, 0.05];
+
+/** Bring a world saved by an older version up to date. */
+export function migrate(world: World): World {
+  if (world.version < 2) for (const p of world.provinces) p.population ??= [];
+  world.version = FORMAT_VERSION;
+  return world;
+}
 
 export function alive(l: Lifespan, y: number): boolean {
   return y >= l.from && (l.to === undefined || y <= l.to);

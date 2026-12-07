@@ -1,15 +1,17 @@
 // App state, undo/redo and every action that changes the world.
 import { buildMesh, type Mesh } from './core/mesh';
-import { type Country, type World } from './core/model';
-import { countryById, provinceById } from './core/political';
+import { migrate, type Country, type World } from './core/model';
+import { countryById, populationOf, provinceById, provincesOf } from './core/political';
 import { mulberry32, type Rng } from './core/rng';
-import { evalStep, indexAt, key, removeKey, setKey } from './core/timeline';
+import { evalNumber, evalStep, indexAt, key, removeKey, setKey, type Timeline } from './core/timeline';
+import type { BulkItem } from './gen/bulk';
+import { distribute } from './gen/fill';
 import { GOVERNMENTS, makeName, STYLES } from './gen/names';
-import { addProvincesOnFreeLand, generateCountries, pickCountryColor } from './gen/world';
+import { addNamedProvinces, addProvincesOnFreeLand, clusterProvinces, generateCountries, landWeights, pickCountryColor } from './gen/world';
 import type { MapMode, MapRenderer, Selection } from './render/renderer';
 import { saveWorld } from './store/db';
 
-export type Tool = 'select' | 'land' | 'sea';
+export type Tool = 'select' | 'multi' | 'land' | 'sea';
 type Kind = 'political' | 'geometry' | 'terrain';
 
 export const app = $state({
@@ -25,6 +27,8 @@ export const app = $state({
   canRedo: false,
   toast: null as null | { text: string; undo: boolean; id: number },
   saved: true,
+  /** Full-screen helper sheet currently open. */
+  sheet: null as null | { kind: 'fill'; ids: number[] } | { kind: 'bulk'; tab: 'provinces' | 'countries' },
 });
 
 /** The open world. Plain objects (not reactive): read them together with `app.rev`. */
@@ -38,6 +42,7 @@ export const session = {
 // ---------- open / close / save ----------
 
 export function openWorld(world: World, mesh?: Mesh) {
+  migrate(world);
   session.world = world;
   session.mesh = mesh ?? buildMesh(world.map.seed, world.map.cellCount, world.map.width, world.map.height);
   session.renderer = null;
@@ -154,6 +159,12 @@ function validateSelection() {
   const w = session.world!;
   const s = app.selection;
   if (!s) return;
+  if (s.type === 'provinces') {
+    const have = new Set(w.provinces.map((p) => p.id));
+    const ids = s.ids.filter((id) => have.has(id));
+    if (ids.length !== s.ids.length) select(ids.length ? { type: 'provinces', ids } : null);
+    return;
+  }
   const ok = s.type === 'province' ? w.provinces.some((p) => p.id === s.id) : w.countries.some((c) => c.id === s.id);
   if (!ok) select(null);
 }
@@ -216,7 +227,7 @@ export function setMode(m: MapMode) {
   const r = session.renderer;
   if (r) {
     r.mode = m;
-    r.requestDraw();
+    r.refreshPolitical();
   }
 }
 
@@ -274,7 +285,8 @@ export function removeOwnerKey(provinceId: number, year: number) {
 }
 
 /** Create a country that starts in the current year, owning the given province. */
-export function createCountry(name: string, government: string, provinceId?: number): number {
+export function createCountry(name: string, government: string, provinceIds: number[] = []): number {
+  const provinceId = provinceIds[0];
   const w = session.world!;
   const year = app.year;
   let id = -1;
@@ -299,9 +311,9 @@ export function createCountry(name: string, government: string, provinceId?: num
       culture,
     };
     w.countries.push(country);
-    if (provinceId !== undefined) assign(w, provinceId, year, id);
+    for (const pid of provinceIds) assign(w, pid, year, id);
   });
-  toast(`Created ${name} in ${year}`, true);
+  toast(`Created ${evalStep(countryById(w, id)?.name ?? [], year) ?? name} in ${year}`, true);
   return id;
 }
 
@@ -363,6 +375,194 @@ export function renameWorld(name: string) {
   w.meta.name = name;
   app.rev++;
   scheduleSave();
+}
+
+// ---------- many provinces at once ----------
+
+/** The provinces the current selection stands for (a country = what it owns in the current year). */
+export function selectedProvinceIds(): number[] {
+  const w = session.world;
+  const s = app.selection;
+  if (!w || !s) return [];
+  if (s.type === 'province') return [s.id];
+  if (s.type === 'provinces') return s.ids;
+  return provincesOf(w, s.id, app.year).map((p) => p.id);
+}
+
+export function toggleProvince(id: number) {
+  const ids = new Set(app.selection?.type === 'provinces' ? app.selection.ids : app.selection?.type === 'province' ? [app.selection.id] : []);
+  if (ids.has(id)) ids.delete(id);
+  else ids.add(id);
+  select(ids.size ? { type: 'provinces', ids: [...ids] } : null);
+}
+
+export function addToSelection(more: number[]) {
+  if (!more.length) return;
+  const ids = new Set(app.selection?.type === 'provinces' ? app.selection.ids : app.selection?.type === 'province' ? [app.selection.id] : []);
+  for (const id of more) ids.add(id);
+  select({ type: 'provinces', ids: [...ids] });
+}
+
+export function selectAllProvinces() {
+  const w = session.world!;
+  if (!w.provinces.length) return;
+  app.tool = 'multi';
+  select({ type: 'provinces', ids: w.provinces.map((p) => p.id) });
+}
+
+export function setOwnerMany(ids: number[], countryId: number | null) {
+  const w = session.world!;
+  const year = app.year;
+  exec('owner change', 'political', () => {
+    for (const id of ids) assign(w, id, year, countryId);
+  });
+  const c = countryById(w, countryId);
+  const what = ids.length === 1 ? 'it' : `${ids.length} provinces`;
+  toast(c ? `${evalStep(c.name, year)} owns ${what} from ${year}` : `${ids.length === 1 ? 'No owner' : `${ids.length} provinces unowned`} from ${year}`, true);
+}
+
+export function renameMany(ids: number[]) {
+  const w = session.world!;
+  const set = new Set(ids);
+  exec('rename provinces', 'political', () => {
+    const taken = new Set<string>();
+    for (const p of w.provinces) if (!set.has(p.id)) for (const k of p.name) taken.add(k.v);
+    for (const c of w.countries) for (const k of c.name) taken.add(k.v);
+    for (const p of w.provinces) {
+      if (!set.has(p.id)) continue;
+      const style = w.cultures.find((c) => c.id === evalStep(p.culture, app.year))?.style ?? w.cultures[0]?.style ?? STYLES[0].id;
+      const i = Math.max(0, indexAt(p.name, app.year));
+      p.name[i] = { ...p.name[i], v: makeName(session.rng, style, taken), o: 'g' };
+    }
+  });
+  toast(`New names for ${ids.length} province${ids.length === 1 ? '' : 's'}`, true);
+}
+
+// ---------- population ----------
+
+export function setPopulation(provinceId: number, year: number, value: number) {
+  const w = session.world!;
+  exec('set population', 'political', () => {
+    const p = provinceById(w, provinceId);
+    if (p) setKey(p.population, key(year, Math.max(0, Math.round(value))));
+  });
+}
+
+export function removePopulationKey(provinceId: number, year: number) {
+  const w = session.world!;
+  exec('remove population figure', 'political', () => {
+    const p = provinceById(w, provinceId);
+    if (p) removeKey(p.population, year);
+  });
+}
+
+export function clearGenerated(ids: number[]) {
+  const w = session.world!;
+  const set = new Set(ids);
+  let n = 0;
+  exec('clear generated figures', 'political', () => {
+    for (const p of w.provinces) {
+      if (!set.has(p.id)) continue;
+      const before = p.population.length;
+      p.population = p.population.filter((k) => k.o !== 'g');
+      n += before - p.population.length;
+    }
+  });
+  toast(n ? `Removed ${n} generated figure${n === 1 ? '' : 's'}` : 'Nothing generated to remove', n > 0);
+}
+
+/** Replace the population timelines of several provinces in one undo step (used by Fill between). */
+export function applyPopulation(label: string, timelines: Map<number, Timeline<number>>, message: string) {
+  const w = session.world!;
+  exec(label, 'political', () => {
+    for (const p of w.provinces) {
+      const tl = timelines.get(p.id);
+      if (tl) p.population = tl;
+    }
+  });
+  toast(message, true);
+}
+
+/** Weights for sharing a total between provinces: current shares if all are known, otherwise by land. */
+export function shareWeights(ids: number[], year: number): number[] {
+  const w = session.world!;
+  const provinces = ids.map((id) => provinceById(w, id)!);
+  const current = provinces.map((p) => evalNumber(p.population, year));
+  if (current.every((v) => v !== undefined) && current.some((v) => v! > 0)) return current as number[];
+  const land = landWeights(w, session.mesh!);
+  return ids.map((id) => Math.max(1e-6, land.get(id) ?? 0));
+}
+
+/** "These provinces together had N people this year": split N between them. */
+export function setTotalPopulation(ids: number[], total: number) {
+  const w = session.world!;
+  const year = app.year;
+  const parts = distribute(Math.max(0, Math.round(total)), shareWeights(ids, year));
+  exec('set total population', 'political', () => {
+    ids.forEach((id, i) => {
+      const p = provinceById(w, id);
+      if (p) setKey(p.population, { y: year, v: parts[i], o: ids.length === 1 ? 'm' : 'g' });
+    });
+  });
+  toast(`${Math.round(total).toLocaleString('en-US')} people in ${year}, shared over ${ids.length} province${ids.length === 1 ? '' : 's'}`, true);
+}
+
+export function totalPopulation(ids: number[], year: number): number | undefined {
+  const w = session.world!;
+  const set = new Set(ids);
+  return populationOf(w.provinces.filter((p) => set.has(p.id)), year);
+}
+
+// ---------- bulk add ----------
+
+/** Split an area into named provinces. `area`: 'free' land or the provinces to replace. */
+export function bulkProvinces(items: BulkItem[], area: 'free' | number[], cultureId?: number) {
+  const w = session.world!;
+  const m = session.mesh!;
+  let ids: number[] = [];
+  exec('add provinces', 'geometry', () => {
+    ids = addNamedProvinces(w, m, items, area, cultureId, w.nextId);
+  });
+  if (ids.length) {
+    app.tool = 'multi';
+    select({ type: 'provinces', ids });
+  }
+  toast(ids.length ? `Added ${ids.length} province${ids.length === 1 ? '' : 's'}` : 'No land there to split', ids.length > 0);
+  return ids.length;
+}
+
+/** Create several countries from the current year. If provinces are given, they are shared out between them. */
+export function bulkCountries(names: string[], government: string, provinceIds: number[]) {
+  const w = session.world!;
+  const year = app.year;
+  const r = session.renderer;
+  exec('add countries', 'political', () => {
+    const groups = r && provinceIds.length ? clusterProvinces(r.topo, provinceIds, Math.min(names.length, provinceIds.length), session.rng, 0.3) : new Map<number, number>();
+    const colors = w.countries.map((c) => c.color);
+    // Colours to stay away from: the owners around the selection, and the countries made in this batch.
+    const avoid: string[] = [];
+    if (r) {
+      const set = new Set(provinceIds);
+      for (const pid of provinceIds)
+        for (const q of r.topo.provinces.get(pid)?.neighbors ?? []) {
+          const c = set.has(q) ? undefined : countryById(w, r.owners.get(q));
+          if (c && !avoid.includes(c.color)) avoid.push(c.color);
+        }
+    }
+    const created: Country[] = names.map((name) => {
+      const color = pickCountryColor(avoid, colors, session.rng);
+      colors.push(color);
+      avoid.push(color);
+      return { id: w.nextId++, lifespan: { from: year }, name: [key(year, name)], government: [key(year, government)], color };
+    });
+    w.countries.push(...created);
+    for (const [pid, g] of groups) {
+      assign(w, pid, year, created[g].id);
+      created[g].culture ??= evalStep(provinceById(w, pid)?.culture ?? [], year);
+    }
+  });
+  setMode('political');
+  toast(`Created ${names.length} countr${names.length === 1 ? 'y' : 'ies'} in ${year}`, true);
 }
 
 // ---------- terrain brush ----------

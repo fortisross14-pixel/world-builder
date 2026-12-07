@@ -85,7 +85,8 @@ The MVP is **M0–M3**: a generated world whose borders and populations you can 
 | Round | Covers | State |
 |---|---|---|
 | 1 | M0, M1, M2 and the land/sea brush from M7: worlds list, three starts, map generator, terrain + political views, time bar with playback, owners over time, countries, rename, undo/redo, autosave, export/import | **Done** |
-| 2 | M3: population over time, charts, bulk add with generated names, fill between, multi-select | Next |
+| 2 | M3: population per province over time, charts, set a figure or a total, **fill between** (5 shapes, re-roll, many provinces at once), **bulk add** from a names line (provinces and countries), multi-select with lasso, bulk owner change, "People" map view | **Done** |
+| 3 | M4: settlements (cities), cultures and religions over time, their map views, search | Next |
 
 ## 8. Open questions for you
 

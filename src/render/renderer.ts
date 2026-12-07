@@ -2,12 +2,17 @@
 import type { Mesh } from '../core/mesh';
 import { Biome, type World } from '../core/model';
 import { ownersAt } from '../core/political';
-import { evalStep } from '../core/timeline';
+import { evalNumber, evalStep } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
 
-export type MapMode = 'political' | 'terrain';
-export type Selection = { type: 'province' | 'country'; id: number } | null;
+export type MapMode = 'political' | 'terrain' | 'population';
+export type Selection = { type: 'province' | 'country'; id: number } | { type: 'provinces'; ids: number[] } | null;
+
+/** Population density steps (people per km²) and their colours, light to dark. */
+export const DENSITY_STEPS = [1, 3, 8, 20, 50, 120];
+export const DENSITY_COLORS = ['#fff7d6', '#fde3a0', '#fbc56a', '#f29b44', '#dc6b2c', '#b8431f', '#7f2a14'];
+export const KM2_PER_UNIT = 4; // one map unit is 2 km
 
 type RGB = [number, number, number];
 const hex = (h: string): RGB => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
@@ -58,6 +63,8 @@ export class MapRenderer {
   mode: MapMode = 'political';
   selection: Selection = null;
   brush: { x: number; y: number; r: number } | null = null;
+  /** Lasso being drawn, as flat world coordinates. */
+  lasso: number[] | null = null;
   /** Screen pixels covered by panels on the right / bottom, so "fit" centres on the visible map. */
   inset = { right: 0, bottom: 0, top: 0, left: 0 };
 
@@ -78,6 +85,7 @@ export class MapRenderer {
   private provBorderPath = new Path2D();
   private countryFills: { id: number; path: Path2D; color: string }[] = [];
   private countryBorderPath = new Path2D();
+  private densityFills: Path2D[] = [];
   private countryLabels: Label[] = [];
   private selPath: Path2D | null = null;
   private frame = 0;
@@ -211,6 +219,21 @@ export class MapRenderer {
       cb.lineTo(vx[bd[i + 1]], vy[bd[i + 1]]);
     }
     this.countryBorderPath = cb;
+    this.densityFills = [];
+    if (this.mode === 'population') {
+      const fills = DENSITY_COLORS.map(() => new Path2D());
+      for (const p of world.provinces) {
+        const g = topo.provinces.get(p.id);
+        const pp = this.provPaths.get(p.id);
+        const pop = evalNumber(p.population, this.year);
+        if (!g || !pp || pop === undefined) continue;
+        const density = pop / (g.area * KM2_PER_UNIT);
+        let b = 0;
+        while (b < DENSITY_STEPS.length && density >= DENSITY_STEPS[b]) b++;
+        fills[b].addPath(pp);
+      }
+      this.densityFills = fills;
+    }
     this.refreshSelection();
   }
 
@@ -230,7 +253,10 @@ export class MapRenderer {
         }
       };
       if (sel.type === 'province') addEdges(sel.id, () => false);
-      else for (const [pid, cid] of this.owners) if (cid === sel.id) addEdges(pid, (q) => q >= 0 && this.owners.get(q) === sel.id);
+      else if (sel.type === 'provinces') {
+        const set = new Set(sel.ids);
+        for (const pid of set) addEdges(pid, (q) => set.has(q));
+      } else for (const [pid, cid] of this.owners) if (cid === sel.id) addEdges(pid, (q) => q >= 0 && this.owners.get(q) === sel.id);
       this.selPath = path;
     }
     this.requestDraw();
@@ -462,6 +488,25 @@ export class MapRenderer {
     return this.world.map.province[cell];
   }
 
+  /** Provinces whose label point lies inside a polygon given as flat world coordinates. */
+  provincesInside(poly: number[]): number[] {
+    const out: number[] = [];
+    const n = poly.length / 2;
+    if (n < 3) return out;
+    for (const g of this.topo.provinces.values()) {
+      let inside = false;
+      for (let i = 0, j = n - 1; i < n; j = i++) {
+        const xi = poly[i * 2],
+          yi = poly[i * 2 + 1],
+          xj = poly[j * 2],
+          yj = poly[j * 2 + 1];
+        if (yi > g.cy !== yj > g.cy && g.cx < ((xj - xi) * (g.cy - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      if (inside) out.push(g.id);
+    }
+    return out;
+  }
+
   centerOn(wx: number, wy: number) {
     const availW = this.cssW - this.inset.left - this.inset.right;
     const availH = this.cssH - this.inset.top - this.inset.bottom;
@@ -521,6 +566,15 @@ export class MapRenderer {
         g.fill(f.path);
       }
       g.globalAlpha = 1;
+    } else if (this.mode === 'population') {
+      g.fillStyle = 'rgba(236,232,222,0.8)';
+      g.fill(this.landPath);
+      g.globalAlpha = 0.9;
+      this.densityFills.forEach((path, i) => {
+        g.fillStyle = DENSITY_COLORS[i];
+        g.fill(path);
+      });
+      g.globalAlpha = 1;
     }
 
     g.strokeStyle = 'rgba(40,60,80,0.75)';
@@ -533,7 +587,7 @@ export class MapRenderer {
     g.lineWidth = px * (zoom > 2.5 ? 1.2 : 0.8);
     g.stroke(this.provBorderPath);
 
-    g.strokeStyle = this.mode === 'political' ? 'rgba(30,28,25,0.9)' : 'rgba(30,28,25,0.55)';
+    g.strokeStyle = this.mode === 'political' ? 'rgba(30,28,25,0.9)' : 'rgba(30,28,25,0.6)';
     g.lineWidth = px * (this.mode === 'political' ? 2.2 : 1.6);
     g.stroke(this.countryBorderPath);
 
@@ -552,6 +606,23 @@ export class MapRenderer {
     }
 
     this.drawLabels(g, zoom);
+
+    if (this.lasso && this.lasso.length >= 4) {
+      g.beginPath();
+      g.moveTo(this.lasso[0], this.lasso[1]);
+      for (let i = 2; i < this.lasso.length; i += 2) g.lineTo(this.lasso[i], this.lasso[i + 1]);
+      g.closePath();
+      g.fillStyle = 'rgba(224,103,44,0.16)';
+      g.fill();
+      g.setLineDash([px * 7, px * 5]);
+      g.strokeStyle = '#fffbe8';
+      g.lineWidth = px * 3.5;
+      g.stroke();
+      g.strokeStyle = '#c8642a';
+      g.lineWidth = px * 2;
+      g.stroke();
+      g.setLineDash([]);
+    }
 
     if (this.brush) {
       g.beginPath();
@@ -590,7 +661,7 @@ export class MapRenderer {
       g.fillText(text, sx, sy);
     };
 
-    const countryAlpha = this.mode === 'political' ? Math.max(0, Math.min(1, (5.5 - zoom) / 1.5)) : Math.max(0, Math.min(0.85, (4 - zoom) / 1.5));
+    const countryAlpha = this.mode === 'political' ? Math.max(0, Math.min(1, (5.5 - zoom) / 1.5)) : Math.max(0, Math.min(0.8, (4 - zoom) / 1.5));
     if (countryAlpha > 0.02) {
       for (const l of this.countryLabels) {
         const size = Math.min(40, l.size * k);

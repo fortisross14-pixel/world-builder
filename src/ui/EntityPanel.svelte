@@ -1,33 +1,29 @@
 <script lang="ts">
   import { alive, BIOME_NAMES } from '../core/model';
-  import { countryById, ownerAt, provinceById } from '../core/political';
-  import { evalStep, indexAt } from '../core/timeline';
+  import { countryById, ownerAt, populationOf, provinceById, provincesOf } from '../core/political';
+  import { evalNumber, evalStep, indexAt } from '../core/timeline';
   import { fullCountryName } from '../gen/names';
   import { COLORS } from '../gen/world';
-  import { app, createCountry, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, select, session, setOwner, setYear, suggestName } from '../state.svelte';
+  import { app, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, renameMany, select, session, setYear, suggestName } from '../state.svelte';
+  import { area, fmt, trend } from './format';
   import Icon from './Icon.svelte';
+  import OwnerPicker from './OwnerPicker.svelte';
+  import PopulationView from './PopulationView.svelte';
 
-  const KM2 = 4; // one map unit is 2 km
-  const fmt = (n: number) => Math.round(n).toLocaleString('en-US');
-  const area = (a: number) => {
-    const km = a * KM2;
-    return km >= 1e6 ? `${(km / 1e6).toFixed(2)} M km²` : `${fmt(Math.round(km / 100) * 100)} km²`;
-  };
-
-  type Mode = null | 'name' | 'owner' | 'newCountry' | 'colour' | 'dates';
+  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop';
   let mode = $state<Mode>(null);
   let draft = $state('');
-  let government = $state('Kingdom');
   let fromDraft = $state('');
   let toDraft = $state('');
   let collapsed = $state(false);
   let showProvinces = $state(false);
   let confirmDelete = $state(false);
 
-  // Close editors when the selection changes.
+  // Close editors when the selection changes (but stay in the population view while adding to a multi-selection).
   let lastKey = '';
   $effect(() => {
-    const k = app.selection ? `${app.selection.type}${app.selection.id}` : '';
+    const sel = app.selection;
+    const k = !sel ? '' : sel.type === 'provinces' ? 'many' : `${sel.type}${sel.id}`;
     if (k !== lastKey) {
       lastKey = k;
       mode = null;
@@ -35,6 +31,11 @@
       confirmDelete = false;
       collapsed = false;
     }
+  });
+
+  const popCard = (now: number | undefined, before: number | undefined) => ({
+    headline: now !== undefined ? fmt(now) : 'Not set',
+    line: now !== undefined ? trend(now, before, 100) || 'tap for the chart' : 'tap to add figures',
   });
 
   const prov = $derived.by(() => {
@@ -58,6 +59,7 @@
       since: oi >= 0 ? Math.max(p.owner[oi].y, owner?.lifespan.from ?? p.owner[oi].y) : null,
       geo,
       culture,
+      pop: popCard(evalNumber(p.population, year), year - 100 >= w.meta.years[0] ? evalNumber(p.population, year - 100) : undefined),
       history: p.owner.map((k) => {
         const c = countryById(w, k.v);
         return { y: k.y, name: c ? (evalStep(c.name, k.y) ?? '') : 'No owner', color: c?.color };
@@ -74,29 +76,46 @@
     if (!w || !sel || sel.type !== 'country') return null;
     const c = countryById(w, sel.id);
     if (!c) return null;
-    const provinces: { id: number; name: string }[] = [];
+    const owned = provincesOf(w, c.id, year);
+    const provinces = owned.map((p) => ({ id: p.id, name: evalStep(p.name, year) ?? '' })).sort((a, b) => a.name.localeCompare(b.name));
     let total = 0;
-    if (r)
-      for (const [pid, cid] of r.owners) {
-        if (cid !== c.id) continue;
-        const p = provinceById(w, pid);
-        if (p) provinces.push({ id: pid, name: evalStep(p.name, year) ?? '' });
-        total += r.topo.provinces.get(pid)?.area ?? 0;
-      }
-    provinces.sort((a, b) => a.name.localeCompare(b.name));
+    if (r) for (const p of owned) total += r.topo.provinces.get(p.id)?.area ?? 0;
     const gov = evalStep(c.government, year) ?? '';
     const name = evalStep(c.name, year) ?? '';
-    return { c, name, gov, full: fullCountryName(name, gov), alive: alive(c.lifespan, year), provinces, total, culture: w.cultures.find((x) => x.id === c.culture) };
+    const past = year - 100 >= w.meta.years[0] ? populationOf(provincesOf(w, c.id, year - 100), year - 100) : undefined;
+    return {
+      c,
+      name,
+      gov,
+      full: fullCountryName(name, gov),
+      alive: alive(c.lifespan, year),
+      provinces,
+      total,
+      culture: w.cultures.find((x) => x.id === c.culture),
+      pop: popCard(populationOf(owned, year), past),
+    };
   });
 
-  const countries = $derived.by(() => {
+  const many = $derived.by(() => {
     app.rev;
     const year = app.year;
     const w = session.world;
-    if (!w) return [];
-    return w.countries
-      .map((c) => ({ id: c.id, name: evalStep(c.name, year) ?? '', color: c.color, alive: alive(c.lifespan, year), from: c.lifespan.from }))
-      .sort((a, b) => Number(b.alive) - Number(a.alive) || a.name.localeCompare(b.name));
+    const sel = app.selection;
+    const r = session.renderer;
+    if (!w || !sel || sel.type !== 'provinces') return null;
+    const set = new Set(sel.ids);
+    const provinces = w.provinces.filter((p) => set.has(p.id));
+    let total = 0;
+    if (r) for (const p of provinces) total += r.topo.provinces.get(p.id)?.area ?? 0;
+    const owners = new Set(provinces.map((p) => ownerAt(w, p, year)?.id ?? -1));
+    const only = owners.size === 1 ? countryById(w, [...owners][0]) : undefined;
+    return {
+      ids: sel.ids,
+      count: provinces.length,
+      total,
+      owners: owners.size === 1 ? (only ? (evalStep(only.name, year) ?? '') : 'No owner') : `${owners.size} different owners`,
+      pop: popCard(populationOf(provinces, year), year - 100 >= w.meta.years[0] ? populationOf(provinces, year - 100) : undefined),
+    };
   });
 
   function startRename(current: string) {
@@ -104,21 +123,8 @@
     mode = 'name';
   }
   function commitRename(how: 'fix' | 'from') {
-    if (app.selection) rename(app.selection, draft, how);
-    mode = null;
-  }
-  function startNewCountry() {
-    draft = suggestName(prov?.culture?.id);
-    government = 'Kingdom';
-    mode = 'newCountry';
-  }
-  function commitNewCountry() {
-    if (!prov) return;
-    createCountry(draft.trim() || suggestName(prov.culture?.id), government, prov.p.id);
-    mode = null;
-  }
-  function chooseOwner(id: number | null) {
-    if (prov) setOwner(prov.p.id, id);
+    const sel = app.selection;
+    if (sel && sel.type !== 'provinces') rename(sel, draft, how);
     mode = null;
   }
   function startDates() {
@@ -134,9 +140,13 @@
     editCountry(country.c.id, { from: Number.isFinite(from) ? from : undefined, to: to === null || Number.isFinite(to) ? to : undefined });
     mode = null;
   }
+  function selectProvincesOf(ids: number[]) {
+    app.tool = 'multi';
+    select({ type: 'provinces', ids });
+  }
 </script>
 
-{#if prov || country}
+{#if prov || country || many}
   <aside class="panel" class:collapsed>
     <button class="grab" onclick={() => (collapsed = !collapsed)} aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}><span></span></button>
 
@@ -174,36 +184,9 @@
             </div>
           </div>
         {:else if mode === 'owner'}
-          <div class="editor">
-            <div class="label">Owner from {app.year}</div>
-            <div class="list">
-              <button class="item strong" onclick={startNewCountry}><Icon name="plus" size={18} /> New country</button>
-              <button class="item" onclick={() => chooseOwner(null)}><span class="dot" style="background:#eee"></span> No owner</button>
-              {#each countries as c (c.id)}
-                <button class="item" class:current={prov.owner?.id === c.id} onclick={() => chooseOwner(c.id)}>
-                  <span class="dot" style="background:{c.color}"></span>
-                  <span class="grow">{c.name}</span>
-                  {#if !c.alive}<span class="muted small">from {c.from}</span>{/if}
-                </button>
-              {/each}
-            </div>
-            <button class="btn ghost" onclick={() => (mode = null)}>Cancel</button>
-          </div>
-        {:else if mode === 'newCountry'}
-          <div class="editor">
-            <div class="label">New country, founded {app.year}</div>
-            <div class="row">
-              <input class="field" bind:value={draft} maxlength="40" aria-label="Country name" />
-              <button class="btn" onclick={() => (draft = suggestName(prov!.culture?.id))} aria-label="Random name"><Icon name="dice" /></button>
-            </div>
-            <select class="field" bind:value={government} aria-label="Government">
-              {#each GOVERNMENTS as g}<option value={g}>{g}</option>{/each}
-            </select>
-            <div class="row">
-              <button class="btn primary grow" onclick={commitNewCountry}>Create, owning {prov.name}</button>
-              <button class="btn ghost" onclick={() => (mode = 'owner')}>Back</button>
-            </div>
-          </div>
+          <OwnerPicker ids={[prov.p.id]} current={prov.owner?.id} onclose={() => (mode = null)} />
+        {:else if mode === 'pop'}
+          <PopulationView onclose={() => (mode = null)} />
         {:else}
           <div class="card">
             <div class="label">Owner in {app.year}</div>
@@ -218,6 +201,12 @@
             {/if}
             <button class="btn primary wide" onclick={() => (mode = 'owner')}>Change owner from {app.year}</button>
           </div>
+
+          <button class="card tap" onclick={() => (mode = 'pop')}>
+            <div class="label">People in {app.year}</div>
+            <div class="headline num">{prov.pop.headline}</div>
+            <div class="line">{prov.pop.line}</div>
+          </button>
 
           <div class="two">
             <div class="card">
@@ -278,6 +267,8 @@
               <button class="btn ghost" onclick={() => (mode = null)}>Cancel</button>
             </div>
           </div>
+        {:else if mode === 'pop'}
+          <PopulationView countryId={country.c.id} onclose={() => (mode = null)} />
         {:else if mode === 'dates'}
           <div class="editor">
             <div class="two">
@@ -326,6 +317,11 @@
               <div class="line">{country.c.lifespan.to === undefined ? 'still standing · edit' : 'edit dates'}</div>
             </button>
           </div>
+          <button class="card tap" onclick={() => (mode = 'pop')} disabled={!country.alive}>
+            <div class="label">People in {app.year}</div>
+            <div class="headline num">{country.alive ? country.pop.headline : '—'}</div>
+            <div class="line">{country.alive ? country.pop.line : 'no land this year'}</div>
+          </button>
           <div class="two">
             <div class="card">
               <div class="label">Culture</div>
@@ -346,6 +342,7 @@
                 <Icon name={showProvinces ? 'up' : 'down'} size={18} />
               </button>
               {#if showProvinces}
+                <button class="btn small" style="align-self:flex-start;margin-top:6px" onclick={() => selectProvincesOf(country!.provinces.map((p) => p.id))}>Select all {country.provinces.length} on the map</button>
                 <div class="row wrap chips">
                   {#each country.provinces as p (p.id)}
                     <button class="chip" onclick={() => select({ type: 'province', id: p.id })}>{p.name}</button>
@@ -363,6 +360,40 @@
           {:else}
             <button class="btn ghost danger" onclick={() => (confirmDelete = true)}><Icon name="trash" size={18} /> Delete country</button>
           {/if}
+        {/if}
+      </div>
+    {:else if many}
+      <div class="head">
+        <div class="grow">
+          <div class="crumbs"><span class="label">Selection</span></div>
+          <div class="title"><h2>{many.count} province{many.count === 1 ? '' : 's'}</h2></div>
+        </div>
+        <button class="btn ghost" onclick={() => select(null)} aria-label="Clear selection"><Icon name="close" /></button>
+      </div>
+      <div class="body">
+        {#if mode === 'owner'}
+          <OwnerPicker ids={many.ids} onclose={() => (mode = null)} />
+        {:else if mode === 'pop'}
+          <PopulationView onclose={() => (mode = null)} />
+        {:else}
+          <div class="two">
+            <div class="card">
+              <div class="label">Owner in {app.year}</div>
+              <div class="headline">{many.owners}</div>
+              <div class="line">{area(many.total)}</div>
+            </div>
+            <button class="card tap" onclick={() => (mode = 'pop')}>
+              <div class="label">People in {app.year}</div>
+              <div class="headline num">{many.pop.headline}</div>
+              <div class="line">{many.pop.line}</div>
+            </button>
+          </div>
+          <button class="btn primary" onclick={() => (mode = 'owner')}>Set owner from {app.year}</button>
+          <button class="btn" onclick={() => (mode = 'pop')}>Population: set total or fill…</button>
+          <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'countries' })}>Make countries from them…</button>
+          <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'provinces' })}>Re-split into named provinces…</button>
+          <button class="btn" onclick={() => renameMany(many!.ids)}><Icon name="dice" size={18} /> New names for all</button>
+          <div class="line center">Tap provinces to add or remove them, or draw a loop around several.</div>
         {/if}
       </div>
     {/if}
@@ -464,6 +495,16 @@
   .headline.link {
     color: var(--accent-2);
   }
+  .headline.num {
+    font-variant-numeric: tabular-nums;
+  }
+  .line.center {
+    text-align: center;
+    white-space: normal;
+  }
+  .card:disabled {
+    opacity: 0.6;
+  }
   .line {
     font-size: 13px;
     color: var(--muted);
@@ -488,32 +529,6 @@
     display: flex;
     flex-direction: column;
     gap: 10px;
-  }
-  .list {
-    display: flex;
-    flex-direction: column;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: #fff;
-    overflow: auto;
-    max-height: 46vh;
-  }
-  .item {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 46px;
-    padding: 0 12px;
-    text-align: left;
-    border-bottom: 1px solid var(--paper-2);
-  }
-  .item.strong {
-    font-weight: 700;
-    color: var(--accent);
-  }
-  .item.current {
-    background: #e6f0f3;
-    font-weight: 700;
   }
   .small {
     font-size: 12px;

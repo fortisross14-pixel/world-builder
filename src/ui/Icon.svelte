@@ -21,6 +21,8 @@
     down: 'M6 9l6 6 6-6',
     up: 'M6 15l6-6 6 6',
     trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
+    multi: 'M12 4c5 0 9 2.600 9 6.2S17 16 12 16c-1.200 0-2.300-.1-3.300-.4L5 19l1-4.300C4.200 13.600 3 12 3 10.200 3 6.600 7 4 12 4z',
+    addmany: 'M4 6h10M4 12h10M4 18h6M17 14v6M14 17h6',
   };
   let { name, size = 22 }: { name: string; size?: number } = $props();
 </script>

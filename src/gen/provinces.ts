@@ -155,3 +155,68 @@ export function partitionCells(mesh: Mesh, elevation: Float32Array, eligible: Ui
   }
   return { group, count: final };
 }
+
+/**
+ * Partition the eligible cells into exactly `n` groups (fewer only if there are fewer cells than groups).
+ * Seeds are spread as far from each other as possible, then regions grow outward from them.
+ */
+export function partitionInto(mesh: Mesh, elevation: Float32Array, eligible: Uint8Array, n: number, rng: Rng): Partition {
+  const group = new Int32Array(mesh.n).fill(-1);
+  const cells: number[] = [];
+  for (let i = 0; i < mesh.n; i++) if (eligible[i]) cells.push(i);
+  const count = Math.min(n, cells.length);
+  if (count <= 0) return { group, count: 0 };
+  const seeds: number[] = [cells[Math.floor(rng() * cells.length)]];
+  const dmin = new Float32Array(cells.length).fill(Infinity);
+  while (seeds.length < count) {
+    const last = seeds[seeds.length - 1];
+    let best = 0,
+      bestD = -1;
+    for (let k = 0; k < cells.length; k++) {
+      const c = cells[k];
+      const d = Math.min(dmin[k], Math.hypot(mesh.px[c] - mesh.px[last], mesh.py[c] - mesh.py[last]));
+      dmin[k] = d;
+      if (d > bestD) {
+        bestD = d;
+        best = k;
+      }
+    }
+    seeds.push(cells[best]);
+  }
+  const cost = new Float32Array(mesh.n).fill(Infinity);
+  const heap = new MinHeap();
+  seeds.forEach((s, g) => {
+    group[s] = g;
+    cost[s] = 0;
+    heap.push(0, s);
+  });
+  while (heap.size) {
+    const c = heap.pop();
+    const cc = heap.topPriority;
+    if (cc > cost[c]) continue;
+    for (const j of mesh.nbrs[c]) {
+      if (!eligible[j]) continue;
+      const d = Math.hypot(mesh.px[j] - mesh.px[c], mesh.py[j] - mesh.py[c]);
+      const nc = cc + d * (1 + Math.abs(elevation[j] - elevation[c]) * 10);
+      if (nc < cost[j]) {
+        cost[j] = nc;
+        group[j] = group[c];
+        heap.push(nc, j);
+      }
+    }
+  }
+  // Pieces of land with no seed of their own join the nearest group.
+  for (const c of cells) {
+    if (group[c] >= 0) continue;
+    let bd = Infinity;
+    for (let g = 0; g < seeds.length; g++) {
+      const s = seeds[g];
+      const d = Math.hypot(mesh.px[s] - mesh.px[c], mesh.py[s] - mesh.py[c]);
+      if (d < bd) {
+        bd = d;
+        group[c] = g;
+      }
+    }
+  }
+  return { group, count };
+}

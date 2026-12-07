@@ -1,12 +1,13 @@
 // Putting the generators together: create a world, add provinces to new land, make countries.
 import { buildMesh, type Mesh } from '../core/mesh';
-import { Biome, FORMAT_VERSION, type Country, type Culture, type GenOptions, type Province, type StartKind, type World } from '../core/model';
+import { Biome, FERTILITY, FORMAT_VERSION, type Country, type Culture, type GenOptions, type Province, type StartKind, type World } from '../core/model';
 import { MinHeap } from '../core/heap';
 import { pick, randRange, shuffle, stageRng, type Rng } from '../core/rng';
-import { key } from '../core/timeline';
+import { evalNumber, key } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { GOVERNMENTS, makeName, STYLES } from './names';
-import { partitionCells } from './provinces';
+import { partitionCells, partitionInto } from './provinces';
+import type { BulkItem } from './bulk';
 import { blankElevation, classify, generateElevation } from './terrain';
 
 export const MAP_W = 1600;
@@ -83,7 +84,10 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     return { world, mesh };
   }
   addProvincesOnFreeLand(world, mesh);
-  if (o.start === 'political') generateCountries(world, mesh, gen.countries, o.startYear);
+  if (o.start === 'political') {
+    generateCountries(world, mesh, gen.countries, o.startYear);
+    seedPopulation(world, mesh, o.startYear);
+  }
   return { world, mesh };
 }
 
@@ -94,7 +98,7 @@ function newCulture(world: World, rng: Rng, style: string, index: number): Cultu
 }
 
 /** Group provinces into `k` contiguous clusters over the neighbour graph. Returns province id → cluster. */
-function clusterProvinces(topo: Topology, ids: number[], k: number, rng: Rng, variance: number): Map<number, number> {
+export function clusterProvinces(topo: Topology, ids: number[], k: number, rng: Rng, variance: number): Map<number, number> {
   const out = new Map<number, number>();
   if (ids.length === 0 || k <= 0) return out;
   const idSet = new Set(ids);
@@ -214,7 +218,7 @@ export function addProvincesOnFreeLand(world: World, mesh: Mesh, runSeed = 0): n
   for (const id of ids) {
     const cid = cultureOf.get(id)!;
     const style = world.cultures.find((c) => c.id === cid)?.style ?? STYLES[0].id;
-    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')] };
+    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')], population: [] };
     world.provinces.push(prov);
   }
   return ids;
@@ -224,11 +228,16 @@ export function addProvincesOnFreeLand(world: World, mesh: Mesh, runSeed = 0): n
 export function pickCountryColor(usedNearby: string[], usedAll: string[], rng: Rng): string {
   const count = new Map<string, number>();
   for (const c of usedAll) count.set(c, (count.get(c) ?? 0) + 1);
-  const near = new Set(usedNearby);
+  const rgb = (h: string) => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+  const near = usedNearby.filter((c) => /^#[0-9a-f]{6}$/i.test(c)).map(rgb);
   let best = COLORS[0],
     bestScore = Infinity;
   for (const c of COLORS) {
-    const score = (near.has(c) ? 100 : 0) + (count.get(c) ?? 0) * 3 + rng();
+    const [r, g, b] = rgb(c);
+    // Penalise colours that look like a neighbour's, not only identical ones.
+    let clash = 0;
+    for (const n of near) clash += Math.max(0, 110 - Math.hypot(r - n[0], g - n[1], b - n[2]));
+    const score = clash + (count.get(c) ?? 0) * 3 + rng();
     if (score < bestScore) {
       bestScore = score;
       best = c;
@@ -301,6 +310,112 @@ export function generateCountries(world: World, mesh: Mesh, count: number, year:
   }
   world.countries.push(...countries);
   return countries;
+}
+
+/** How many people a province's land can feed, as a weight (area × fertility of each cell). */
+export function landWeights(world: World, mesh: Mesh): Map<number, number> {
+  const w = new Map<number, number>();
+  const { province, biome } = world.map;
+  for (let i = 0; i < mesh.n; i++) {
+    const p = province[i];
+    if (p >= 0) w.set(p, (w.get(p) ?? 0) + mesh.area[i] * FERTILITY[biome[i]]);
+  }
+  return w;
+}
+
+/** Give every province a plausible starting population at `year` (as generated keyframes). */
+export function seedPopulation(world: World, mesh: Mesh, year: number) {
+  const rng = stageRng(world.meta.gen.seed, 'population');
+  const weights = landWeights(world, mesh);
+  const topo = buildTopology(mesh, world.map.province, world.map.elevation, world.map.biome);
+  for (const p of world.provinces) {
+    if (p.population.length) continue;
+    const coastal = topo.provinces.get(p.id)?.coastal ? 1.25 : 1;
+    // About 14 people per km² on the best land (one map unit is 2 km).
+    const people = (weights.get(p.id) ?? 0) * 4 * 14 * coastal * randRange(rng, 0.55, 1.6);
+    p.population.push(key(year, Math.max(50, Math.round(people / 10) * 10), 'g'));
+  }
+}
+
+/**
+ * Bulk add: split an area into exactly as many provinces as there are items.
+ * `area` is 'free' (land without a province) or a list of existing provinces to replace.
+ * New provinces inherit owner, culture and (scaled) population from the province they mostly replace.
+ */
+export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], area: 'free' | number[], styleCulture: number | undefined, seed: number): number[] {
+  const map = world.map;
+  const rng = stageRng(seed, 'bulk-provinces');
+  const eligible = new Uint8Array(mesh.n);
+  const replaced = area === 'free' ? null : new Set(area);
+  for (let i = 0; i < mesh.n; i++) {
+    if (map.elevation[i] < 0) continue;
+    if (replaced ? replaced.has(map.province[i]) : map.province[i] < 0) eligible[i] = 1;
+  }
+  const part = partitionInto(mesh, map.elevation, eligible, items.length, rng);
+  if (part.count === 0) return [];
+  const oldArea = new Map<number, number>();
+  if (replaced) for (let i = 0; i < mesh.n; i++) if (eligible[i]) oldArea.set(map.province[i], (oldArea.get(map.province[i]) ?? 0) + mesh.area[i]);
+
+  // For each new piece: its area and which old province it mostly covers.
+  const pieceArea = new Float64Array(part.count);
+  const overlap: Map<number, number>[] = Array.from({ length: part.count }, () => new Map());
+  for (let i = 0; i < mesh.n; i++) {
+    const g = part.group[i];
+    if (g < 0) continue;
+    pieceArea[g] += mesh.area[i];
+    if (replaced) overlap[g].set(map.province[i], (overlap[g].get(map.province[i]) ?? 0) + mesh.area[i]);
+  }
+  const byId = new Map(world.provinces.map((p) => [p.id, p]));
+  const taken = new Set<string>();
+  for (const p of world.provinces) if (!replaced?.has(p.id)) for (const k of p.name) taken.add(k.v);
+  for (const it of items) if (it.name) taken.add(it.name);
+  const year0 = world.meta.years[0];
+  const fallbackCulture = styleCulture ?? world.cultures[0]?.id;
+  const ids: number[] = [];
+  const created: Province[] = [];
+  for (let g = 0; g < part.count; g++) {
+    const item = items[g];
+    let parent: Province | undefined;
+    let best = 0;
+    for (const [pid, a] of overlap[g])
+      if (a > best) {
+        best = a;
+        parent = byId.get(pid);
+      }
+    const cultureId = styleCulture ?? parent?.culture[0]?.v ?? fallbackCulture;
+    const style = world.cultures.find((c) => c.id === cultureId)?.style ?? STYLES[0].id;
+    const id = world.nextId++;
+    ids.push(id);
+    const scale = parent ? pieceArea[g] / (oldArea.get(parent.id) || pieceArea[g]) : 1;
+    const population = item.pop.length
+      ? item.pop.map(([v, y]) => key(y, v)).sort((a, b) => a.y - b.y)
+      : parent
+        ? parent.population.map((k) => ({ ...k, v: Math.round(k.v * scale) }))
+        : [];
+    created.push({
+      id,
+      name: [item.name ? key(year0, item.name) : key(year0, makeName(rng, style, taken), 'g')],
+      owner: parent ? parent.owner.map((k) => ({ ...k })) : [],
+      culture: parent ? parent.culture.map((k) => ({ ...k })) : cultureId !== undefined ? [key(year0, cultureId, 'g')] : [],
+      population,
+    });
+  }
+  for (let i = 0; i < mesh.n; i++) if (part.group[i] >= 0) map.province[i] = ids[part.group[i]];
+  if (replaced) {
+    // Keep the total number of people the same as before the re-split.
+    const olds = world.provinces.filter((p) => replaced.has(p.id) && p.population.length);
+    const heirs = created.filter((p, g) => p.population.length && !items[g].pop.length);
+    const refYear = olds[0]?.population[0].y;
+    if (refYear !== undefined && heirs.length) {
+      const sum = (list: Province[]) => list.reduce((n, p) => n + (evalNumber(p.population, refYear) ?? 0), 0);
+      const before = sum(olds),
+        after = sum(heirs);
+      if (before > 0 && after > 0) for (const p of heirs) for (const k of p.population) k.v = Math.round((k.v * before) / after);
+    }
+    world.provinces = world.provinces.filter((p) => !replaced.has(p.id));
+  }
+  world.provinces.push(...created);
+  return ids;
 }
 
 export { randRange };

@@ -1,6 +1,6 @@
 // "Who owns what at year Y" and friends.
 import { alive, type Country, type Province, type World } from './model';
-import { evalStep } from './timeline';
+import { evalNumber, evalStep } from './timeline';
 
 export function countryById(world: World, id: number | null | undefined): Country | undefined {
   if (id == null) return undefined;
@@ -30,12 +30,36 @@ export function ownersAt(world: World, year: number): Map<number, number> {
   return out;
 }
 
+/** Sum of the known populations of some provinces at a year, or undefined if none has a figure. */
+export function populationOf(provinces: Province[], year: number): number | undefined {
+  let sum = 0,
+    any = false;
+  for (const p of provinces) {
+    const v = evalNumber(p.population, year);
+    if (v !== undefined) {
+      sum += v;
+      any = true;
+    }
+  }
+  return any ? sum : undefined;
+}
+
+/** Provinces a country owns at a year. */
+export function provincesOf(world: World, countryId: number, year: number): Province[] {
+  const c = countryById(world, countryId);
+  if (!c || !alive(c.lifespan, year)) return [];
+  return world.provinces.filter((p) => evalStep(p.owner, year, 'none') === countryId);
+}
+
 export const nameAt = (e: { name: { y: number; v: string }[] }, year: number): string => evalStep(e.name as never, year) ?? '—';
 
 /** All years at which something political changes (for the time bar ticks). */
 export function changeYears(world: World): number[] {
   const set = new Set<number>();
-  for (const p of world.provinces) for (const k of p.owner) set.add(k.y);
+  for (const p of world.provinces) {
+    for (const k of p.owner) set.add(k.y);
+    for (const k of p.population) if (k.o === 'm') set.add(k.y);
+  }
   for (const c of world.countries) {
     set.add(c.lifespan.from);
     if (c.lifespan.to !== undefined) set.add(c.lifespan.to);

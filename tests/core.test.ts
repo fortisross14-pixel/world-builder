@@ -129,3 +129,118 @@ describe('provinces', () => {
     expect(partitionCells(buildMesh(1, 500, 1600, 1000), new Float32Array(600), new Uint8Array(600), 20, () => 0.5).count).toBe(0);
   });
 });
+
+import { parseBulk } from '../src/gen/bulk';
+import { distribute, fillMany, fillTimeline } from '../src/gen/fill';
+import { addNamedProvinces, seedPopulation } from '../src/gen/world';
+import { migrate } from '../src/core/model';
+
+describe('names line', () => {
+  it('reads the example from the brief', () => {
+    const items = parseBulk('Madrid, Toledo, Rennes, Missouri, Unnamed (*5)');
+    expect(items.length).toBe(9);
+    expect(items.slice(0, 4).map((i) => i.name)).toEqual(['Madrid', 'Toledo', 'Rennes', 'Missouri']);
+    expect(items.slice(4).every((i) => i.name === undefined)).toBe(true);
+  });
+  it('understands the other spellings', () => {
+    expect(parseBulk('*3').length).toBe(3);
+    expect(parseBulk('? x4').length).toBe(4);
+    expect(parseBulk('Unnamed *2; Unnamed\nAlba').map((i) => i.name)).toEqual([undefined, undefined, undefined, 'Alba']);
+    expect(parseBulk('Port # (*3)').map((i) => i.name)).toEqual(['Port 1', 'Port 2', 'Port 3']);
+    expect(parseBulk('Fort (*2)').map((i) => i.name)).toEqual(['Fort 1', 'Fort 2']);
+    expect(parseBulk('  ,, Alba ,  ').map((i) => i.name)).toEqual(['Alba']);
+    expect(parseBulk('Alex, Max').map((i) => i.name)).toEqual(['Alex', 'Max']);
+    expect(parseBulk('*9999').length).toBe(500);
+  });
+  it('reads population in brackets', () => {
+    const [t, m] = parseBulk('Toledo [pop 2000@100, 40k@1000], Madrid [1.5m@-50]');
+    expect(t).toEqual({ name: 'Toledo', pop: [[2000, 100], [40000, 1000]] });
+    expect(m).toEqual({ name: 'Madrid', pop: [[1500000, -50]] });
+  });
+});
+
+describe('fill between', () => {
+  const base = { from: 100, to: 1000, step: 25, variation: 0.3, seed: 5, together: 0.5, run: 1 };
+  const tl: Timeline<number> = [key(100, 2000), key(1000, 40000)];
+  it('random walk hits both anchors exactly, stays positive and adds 35 figures', () => {
+    const out = fillTimeline(tl, { ...base, shape: 'wander' }, 1);
+    expect(out[0]).toMatchObject({ y: 100, v: 2000, o: 'm' });
+    expect(out[out.length - 1]).toMatchObject({ y: 1000, v: 40000, o: 'm' });
+    const gen = out.filter((k) => k.o === 'g');
+    expect(gen.length).toBe(35);
+    expect(gen.every((k) => k.v > 0 && k.y > 100 && k.y < 1000 && k.y % 25 === 0)).toBe(true);
+    expect(fillTimeline(tl, { ...base, shape: 'wander' }, 1)).toEqual(out);
+    expect(fillTimeline(tl, { ...base, shape: 'wander', seed: 6 }, 1)).not.toEqual(out);
+  });
+  it('never touches figures typed by hand and replaces earlier generated ones', () => {
+    const first = fillTimeline(tl, { ...base, shape: 'wander' }, 1);
+    const withManual = [...first, key(500, 9000)].sort((a, b) => a.y - b.y).filter((k, i, arr) => !(k.o === 'g' && arr.some((m) => m.o === 'm' && m.y === k.y)));
+    const again = fillTimeline(withManual, { ...base, shape: 'boom', seed: 9 }, 1);
+    expect(again.find((k) => k.y === 500)).toMatchObject({ v: 9000, o: 'm' });
+    expect(again.filter((k) => k.o === 'm').length).toBe(3);
+    expect(again.filter((k) => k.o === 'g').length).toBe(34);
+    expect(tl.length).toBe(2); // input untouched
+  });
+  it('simple shapes set a curve instead of adding figures', () => {
+    const out = fillTimeline(tl, { ...base, shape: 'growth' }, 1);
+    expect(out.length).toBe(2);
+    expect(out[0].c).toBe('growth');
+    expect(evalNumber(out, 550)!).toBeCloseTo(Math.sqrt(2000 * 40000), 0);
+  });
+  it('fills many provinces from totals', () => {
+    const timelines = new Map<number, Timeline<number>>([[1, []], [2, []], [3, [key(100, 500)]]]);
+    const from = distribute(6000, [1, 2, 3]);
+    const to = distribute(60000, [1, 2, 3]);
+    expect(from.reduce((a, b) => a + b)).toBe(6000);
+    const ends = new Map([1, 2, 3].map((id, i) => [id, { id, from: from[i], to: to[i] }]));
+    const out = fillMany(timelines, ends, { ...base, shape: 'wander' }, false);
+    expect(out.size).toBe(3);
+    let a = 0, b = 0;
+    for (const t of out.values()) {
+      a += evalNumber(t, 100)!;
+      b += evalNumber(t, 1000)!;
+    }
+    expect(a).toBe(6000);
+    expect(b).toBe(60000);
+    expect(distribute(10, [0, 0, 0])).toEqual([4, 3, 3]);
+  });
+});
+
+describe('bulk provinces and population', () => {
+  const opts = { name: 'B', start: 'political' as const, years: [0, 1000] as [number, number], startYear: 300, gen: { ...DEFAULT_GEN, seed: 12, detail: 3000 } };
+  it('seeds a population for every province at the start year', () => {
+    const { world } = createWorld(opts);
+    expect(world.provinces.every((p) => p.population.length === 1 && p.population[0].y === 300 && p.population[0].v > 0)).toBe(true);
+  });
+  it('re-splits a country into exactly the named provinces, keeping owner and people', () => {
+    const { world, mesh } = createWorld(opts);
+    const country = world.countries[0];
+    const old = world.provinces.filter((p) => p.owner[0]?.v === country.id);
+    const oldPop = old.reduce((n, p) => n + p.population[0].v, 0);
+    const others = world.provinces.length - old.length;
+    const items = parseBulk('Madrid, Toledo, Rennes, Missouri, Unnamed (*5)');
+    const ids = addNamedProvinces(world, mesh, items, old.map((p) => p.id), undefined, 1);
+    expect(ids.length).toBe(9);
+    expect(world.provinces.length).toBe(others + 9);
+    const made = world.provinces.filter((p) => ids.includes(p.id));
+    expect(made.slice(0, 4).map((p) => p.name[0].v)).toEqual(['Madrid', 'Toledo', 'Rennes', 'Missouri']);
+    expect(new Set(made.map((p) => p.name[0].v)).size).toBe(9);
+    expect(made.every((p) => p.owner[0]?.v === country.id)).toBe(true);
+    const newPop = made.reduce((n, p) => n + (p.population[0]?.v ?? 0), 0);
+    expect(Math.abs(newPop - oldPop) / oldPop).toBeLessThan(0.01);
+    const cells = new Set(ids);
+    let covered = 0;
+    for (const p of world.map.province) if (cells.has(p)) covered++;
+    expect(covered).toBeGreaterThan(0);
+    for (const o of old) expect(world.map.province.includes(o.id)).toBe(false);
+  });
+  it('old saves get an empty population', () => {
+    const { world, mesh } = createWorld({ ...opts, start: 'geography' });
+    for (const p of world.provinces) delete (p as { population?: unknown }).population;
+    world.version = 1;
+    migrate(world);
+    expect(world.provinces.every((p) => Array.isArray(p.population))).toBe(true);
+    seedPopulation(world, mesh, 0);
+    expect(world.provinces.every((p) => p.population.length === 1)).toBe(true);
+  });
+});
