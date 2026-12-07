@@ -43,7 +43,7 @@ Chips in order. Generated chips have a 🎲: tap to re-roll that one, long-press
 | Thing | Options |
 |---|---|
 | Provinces | **New land**: split the land that has no provinces yet into N. **Replace selection**: re-split the selected provinces (one, many, or a whole country) into N; the new provinces keep the owners and the total population of what they replace. *(Later: grow from tapped points.)* |
-| Settlements | **Auto-place** in the selected province(s): best sites first (coast, river, fertile, spaced apart); **Tap to place** one after another; **Unplaced**. |
+| Settlements | **Auto-place** in the selected province(s) or anywhere: best sites first (coast, river, fertile, spaced apart). They are founded in the current year and can be moved afterwards. To place by hand, use the **City** tool and tap the map. |
 | Countries | Created from the current year; optionally the selected provinces are shared out between them in contiguous groups. |
 | Others | No placement. |
 
@@ -89,7 +89,7 @@ Written as generated keyframes at that year. Combined with Fill between, a whole
 
 ## 5. Bulk set (categorical)
 
-On a multi-selection: set **owner**, **culture**, **religion**, **name style**, **tag** from a year. For culture/religion shares, optionally a **gradual shift** over N years (writes ramp keyframes).
+On a multi-selection: set **owner**, **culture** or **religion** from the current year. For culture and religion you can choose **Spreads over 50 / 100 / 200 years**: each province gets its own year of change, starting next to where that culture or religion already is and moving outwards. *(Later: tags, and percentage shares that shift gradually.)*
 
 ## 6. Bulk and scattered events
 

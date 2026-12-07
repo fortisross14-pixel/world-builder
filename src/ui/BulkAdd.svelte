@@ -3,10 +3,10 @@
   import { evalStep } from '../core/timeline';
   import { parseBulk, type BulkItem } from '../gen/bulk';
   import { makeName, STYLES } from '../gen/names';
-  import { app, bulkCountries, bulkProvinces, GOVERNMENTS, selectedProvinceIds, session } from '../state.svelte';
+  import { app, bulkCountries, bulkProvinces, bulkSettlements, GOVERNMENTS, selectedProvinceIds, session } from '../state.svelte';
   import { compact } from './format';
 
-  let { tab: startTab, onclose }: { tab: 'provinces' | 'countries'; onclose: () => void } = $props();
+  let { tab: startTab, onclose }: { tab: 'provinces' | 'countries' | 'cities'; onclose: () => void } = $props();
 
   const w = session.world!;
   const selected = selectedProvinceIds();
@@ -18,6 +18,7 @@
   let cultureId = $state<number | undefined>(firstCulture ?? w.cultures[0]?.id);
   let area = $state<'free' | 'selected'>(selected.length && !freeLand ? 'selected' : 'free');
   let share = $state(selected.length > 0);
+  let cityArea = $state<'selected' | 'any'>(selected.length ? 'selected' : 'any');
   let government = $state('Kingdom');
   /** Invented names by position; kept while typing so they don't flicker, replaced by the dice. */
   let invented = $state<string[]>([]);
@@ -30,7 +31,8 @@
 
   function existingNames(): Set<string> {
     const taken = new Set<string>();
-    for (const p of w.provinces) for (const k of p.name) taken.add(k.v);
+    if (tab === 'cities') for (const s of w.settlements) for (const k of s.name) taken.add(k.v);
+    else for (const p of w.provinces) for (const k of p.name) taken.add(k.v);
     for (const c of w.countries) for (const k of c.name) taken.add(k.v);
     return taken;
   }
@@ -83,14 +85,16 @@
     return dup;
   });
   const named = $derived(items.filter((it) => it.name).length);
-  const noun = $derived(tab === 'provinces' ? (chips.length === 1 ? 'province' : 'provinces') : chips.length === 1 ? 'country' : 'countries');
-  const canPlace = $derived(tab === 'countries' || (area === 'free' ? freeLand > 0 : selected.length > 0));
+  const noun = $derived(tab === 'provinces' ? (chips.length === 1 ? 'province' : 'provinces') : tab === 'cities' ? (chips.length === 1 ? 'city' : 'cities') : chips.length === 1 ? 'country' : 'countries');
+  const canPlace = $derived(tab === 'countries' || (tab === 'cities' ? (cityArea === 'selected' ? selected.length > 0 : w.provinces.length > 0) : area === 'free' ? freeLand > 0 : selected.length > 0));
 
   function confirm() {
     if (!chips.length) return;
     if (tab === 'provinces') {
       const final: BulkItem[] = chips.map((c) => ({ name: c.name, pop: c.pop }));
       bulkProvinces(final, area === 'free' ? 'free' : selected, cultureId);
+    } else if (tab === 'cities') {
+      bulkSettlements(chips.map((c) => ({ name: c.name, pop: c.pop })), cityArea === 'selected' ? selected : null);
     } else {
       bulkCountries(chips.map((c) => c.name), government, share ? selected : []);
     }
@@ -108,6 +112,7 @@
     <div class="seg" role="group">
       <button class:on={tab === 'provinces'} onclick={() => (tab = 'provinces')}>Provinces</button>
       <button class:on={tab === 'countries'} onclick={() => (tab = 'countries')}>Countries</button>
+      <button class:on={tab === 'cities'} onclick={() => (tab = 'cities')}>Cities</button>
     </div>
 
     <div>
@@ -115,7 +120,7 @@
       <!-- svelte-ignore a11y_autofocus -->
       <textarea class="field area" rows="2" bind:value={text} autofocus placeholder="Madrid, Toledo, Rennes, Unnamed (*5)" aria-label="Names"></textarea>
       <div class="hint muted">
-        <code>Unnamed (*5)</code> or <code>*5</code> invents five names · <code>Port # (*3)</code> numbers them{#if tab === 'provinces'}
+        <code>Unnamed (*5)</code> or <code>*5</code> invents five names · <code>Port # (*3)</code> numbers them{#if tab !== 'countries'}
           · <code>Toledo [2000@100, 40k@1000]</code> adds population by year{/if}
       </div>
     </div>
@@ -185,6 +190,21 @@
             <span>{selected.length ? `Re-split the ${selected.length} selected province${selected.length === 1 ? '' : 's'}; owners are kept` : 'Select provinces on the map first'}</span>
           </button>
         </div>
+      </div>
+    {:else if tab === 'cities'}
+      <div>
+        <div class="label">Where do they go?</div>
+        <div class="places">
+          <button class="place" class:on={cityArea === 'selected'} disabled={!selected.length} onclick={() => (cityArea = 'selected')}>
+            <strong>In the selection</strong>
+            <span>{selected.length ? `Good spots inside the ${selected.length} selected province${selected.length === 1 ? '' : 's'}` : 'Select provinces on the map first'}</span>
+          </button>
+          <button class="place" class:on={cityArea === 'any'} disabled={!w.provinces.length} onclick={() => (cityArea = 'any')}>
+            <strong>Anywhere</strong>
+            <span>Good spots across the whole map, by coasts and rivers</span>
+          </button>
+        </div>
+        <div class="hint muted">Founded in {app.year}. You can move each one afterwards.</div>
       </div>
     {:else}
       <label class="check">

@@ -10,6 +10,8 @@
     brushStart,
     closeWorld,
     createProvincesOnNewLand,
+    moveSettlement,
+    placeSettlement,
     redo,
     renameWorld,
     scheduleSave,
@@ -21,7 +23,10 @@
     undo,
     type Tool,
   } from '../state.svelte';
+  import { settlementById } from '../core/political';
+  import { evalStep } from '../core/timeline';
   import BulkAdd from './BulkAdd.svelte';
+  import SearchSheet from './SearchSheet.svelte';
   import FillSheet from './FillSheet.svelte';
   import { downloadWorld } from '../store/file';
   import EntityPanel from './EntityPanel.svelte';
@@ -35,6 +40,7 @@
   let askCountries = $state(false);
   let countryCount = $state(8);
   let painting = $state(false);
+  let modeMenu = $state(false);
 
   const worldName = $derived.by(() => {
     app.rev;
@@ -53,13 +59,28 @@
     { id: 'political', label: 'Political' },
     { id: 'terrain', label: 'Terrain' },
     { id: 'population', label: 'People' },
+    { id: 'culture', label: 'Culture' },
+    { id: 'religion', label: 'Religion' },
   ];
-  const nextMode = () => setMode(modes[(modes.findIndex((m) => m.id === app.mode) + 1) % modes.length].id);
+  /** The key for the culture / religion views: what is on the map this year, biggest first. */
+  const traitKey = $derived.by(() => {
+    app.rev;
+    app.year;
+    if (app.mode !== 'culture' && app.mode !== 'religion') return null;
+    const list = session.renderer?.traits ?? [];
+    return { kind: app.mode, top: list.slice(0, 7), more: Math.max(0, list.length - 7) };
+  });
+  const movingName = $derived.by(() => {
+    app.rev;
+    const s = session.world && app.moving !== null ? settlementById(session.world, app.moving) : undefined;
+    return s ? (evalStep(s.name, app.year) ?? '') : null;
+  });
   const isBrush = (t: Tool) => t === 'land' || t === 'sea';
 
   const tools: { id: Tool; icon: string; label: string }[] = [
     { id: 'select', icon: 'select', label: 'Select' },
     { id: 'multi', icon: 'multi', label: 'Many' },
+    { id: 'city', icon: 'city', label: 'City' },
     { id: 'land', icon: 'land', label: 'Land' },
     { id: 'sea', icon: 'sea', label: 'Sea' },
   ];
@@ -138,8 +159,9 @@
     const p = pos(e);
     pointers.set(e.pointerId, p);
     menuOpen = false;
+    modeMenu = false;
     if (pointers.size === 1) {
-      gesture = app.tool === 'select' ? 'pan' : app.tool === 'multi' ? 'lasso' : 'brush';
+      gesture = app.tool === 'select' || app.tool === 'city' || app.moving !== null ? 'pan' : app.tool === 'multi' ? 'lasso' : 'brush';
       lassoPts = [];
       moved = false;
       downAt = performance.now();
@@ -247,6 +269,21 @@
     lastTapAt = now;
     lastTapX = x;
     lastTapY = y;
+    if (app.moving !== null) {
+      const [wx, wy] = r.toWorld(x, y);
+      if (moveSettlement(app.moving, wx, wy)) app.moving = null;
+      return;
+    }
+    const sid = r.pickSettlement(x, y);
+    if (sid >= 0) {
+      select({ type: 'settlement', id: sid });
+      return keepVisible(x, y);
+    }
+    if (app.tool === 'city') {
+      const [wx, wy] = r.toWorld(x, y);
+      placeSettlement(wx, wy);
+      return;
+    }
     const pid = r.pick(x, y);
     if (pid < 0) return select(null);
     const sel = app.selection;
@@ -254,10 +291,20 @@
     // Tapping the selected province again steps up to its country.
     if (sel?.type === 'province' && sel.id === pid && owner !== undefined) select({ type: 'country', id: owner });
     else select({ type: 'province', id: pid });
-    // In the wide layout the panel covers the right edge: slide the map so the tapped place stays visible.
+    keepVisible(x, y);
+  }
+
+  /** The panel covers the right edge (wide screens) or the lower half (tall screens): slide the map so the tapped place stays in view. */
+  function keepVisible(x: number, y: number) {
+    const r = session.renderer!;
     const wide = window.innerWidth > 900 && window.innerWidth > window.innerHeight;
-    const limit = canvas.clientWidth - 400;
-    if (wide && x > limit) r.panBy(limit - 40 - x, 0);
+    if (wide) {
+      const limit = canvas.clientWidth - 400;
+      if (x > limit) r.panBy(limit - 40 - x, 0);
+    } else {
+      const limit = canvas.clientHeight * 0.52 - 60;
+      if (y > limit - 30) r.panBy(0, limit - 90 - y);
+    }
   }
 
   function onWheel(e: WheelEvent) {
@@ -268,6 +315,7 @@
 
   function chooseTool(t: Tool) {
     app.tool = t;
+    app.moving = null;
     if (isBrush(t)) select(null);
     setBrushCursor(null);
   }
@@ -308,6 +356,7 @@
       </button>
     {/if}
     <div class="grow"></div>
+    <button class="btn ghost ic" onclick={() => (app.sheet = { kind: 'search' })} aria-label="Search"><Icon name="search" /></button>
     <button class="btn ghost ic" disabled={!app.canUndo} onclick={undo} aria-label="Undo"><Icon name="undo" /></button>
     <button class="btn ghost ic" disabled={!app.canRedo} onclick={redo} aria-label="Redo"><Icon name="redo" /></button>
     <div class="seg" role="group" aria-label="Map mode">
@@ -315,11 +364,27 @@
         <button class:on={app.mode === m.id} onclick={() => setMode(m.id)}>{m.label}</button>
       {/each}
     </div>
-    <button class="btn modetoggle" onclick={nextMode} aria-label="Switch map mode">
+    <button class="btn modetoggle" onclick={() => ((modeMenu = !modeMenu), (menuOpen = false))} aria-label="Choose map view" aria-expanded={modeMenu}>
+      <Icon name="layers" size={18} />
       {modes.find((m) => m.id === app.mode)?.label}
     </button>
     <button class="btn ghost ic" onclick={() => (menuOpen = !menuOpen)} aria-label="More"><Icon name="more" /></button>
   </div>
+
+  {#if modeMenu}
+    <div class="menu modes">
+      {#each modes as m}
+        <button
+          class="btn ghost"
+          class:on={app.mode === m.id}
+          onclick={() => {
+            setMode(m.id);
+            modeMenu = false;
+          }}>{m.label}</button
+        >
+      {/each}
+    </div>
+  {/if}
 
   {#if menuOpen}
     <div class="menu">
@@ -388,6 +453,31 @@
     </div>
   {/if}
 
+  {#if traitKey}
+    <div class="legend traits" aria-label={traitKey.kind === 'culture' ? 'Cultures' : 'Religions'}>
+      <span class="label">{traitKey.kind === 'culture' ? 'Cultures' : 'Religions'} in {app.year}</span>
+      {#each traitKey.top as t (t.id)}
+        <button class="trait" onclick={() => select({ type: traitKey!.kind, id: t.id })}>
+          <span class="dot" style="background:{t.color}"></span><span class="tn">{t.name}</span>
+        </button>
+      {/each}
+      {#if traitKey.more}<span class="muted more">+{traitKey.more} smaller</span>{/if}
+      {#if !traitKey.top.length}<span class="muted more">None yet. Select provinces, then set one.</span>{/if}
+    </div>
+  {/if}
+
+  {#if app.moving !== null && movingName !== null}
+    <div class="brushbar hintbar">
+      <span>Tap the new place for <strong>{movingName}</strong></span>
+      <button class="btn small" onclick={() => (app.moving = null)}>Cancel</button>
+    </div>
+  {:else if app.tool === 'city'}
+    <div class="brushbar hintbar">
+      <span>Tap the map to found a city in <strong>{app.year}</strong></span>
+      <button class="btn small" onclick={() => chooseTool('select')}>Done</button>
+    </div>
+  {/if}
+
   {#if isBrush(app.tool)}
     <div class="brushbar">
       <span class="label">Brush</span>
@@ -406,9 +496,11 @@
   {#if !isBrush(app.tool)}<EntityPanel />{/if}
 
   {#if app.sheet?.kind === 'fill'}
-    <FillSheet ids={app.sheet.ids} onclose={() => (app.sheet = null)} />
+    <FillSheet ids={app.sheet.ids} of={app.sheet.of} onclose={() => (app.sheet = null)} />
   {:else if app.sheet?.kind === 'bulk'}
     <BulkAdd tab={app.sheet.tab} onclose={() => (app.sheet = null)} />
+  {:else if app.sheet?.kind === 'search'}
+    <SearchSheet onclose={() => (app.sheet = null)} />
   {/if}
   <TimeBar />
 
@@ -542,6 +634,45 @@
   }
   .menu .btn {
     justify-content: flex-start;
+  }
+  .menu.modes {
+    right: 56px;
+    min-width: 160px;
+  }
+  .menu.modes .on {
+    background: var(--accent);
+    color: #fff;
+  }
+  .legend.traits {
+    display: flex;
+    flex-direction: column;
+    gap: 0;
+    max-width: 230px;
+  }
+  .trait {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 30px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .tn {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .more {
+    font-size: 12px;
+    padding: 4px 0 2px;
+  }
+  .hintbar {
+    width: auto;
+    max-width: calc(100vw - 96px);
+    font-size: 14px;
+    padding: 4px 6px 4px 14px;
+    min-height: 46px;
   }
   .rail {
     position: absolute;
@@ -695,13 +826,27 @@
     padding: 0 12px;
     font-size: 14px;
   }
-  @media (max-width: 640px) {
+  @media (max-width: 940px) {
     .seg {
       display: none;
     }
     .modetoggle {
       display: inline-flex;
     }
+  }
+  @media (max-width: 640px), (max-height: 700px) {
+    /* Small screens: a shorter tool rail that slides under an open panel instead of covering it. */
+    .rail {
+      gap: 3px;
+      padding: 4px;
+      z-index: 7;
+    }
+    .tool {
+      height: 45px;
+      font-size: 9px;
+    }
+  }
+  @media (max-width: 640px) {
     .worldname span {
       display: none;
     }

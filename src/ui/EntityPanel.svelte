@@ -1,22 +1,26 @@
 <script lang="ts">
   import { alive, BIOME_NAMES } from '../core/model';
-  import { countryById, ownerAt, populationOf, provinceById, provincesOf } from '../core/political';
+  import { capitalsAt, countryById, ownerAt, populationOf, provinceById, provincesOf, settlementsAt, traitAt, type TraitKind } from '../core/political';
   import { evalNumber, evalStep, indexAt } from '../core/timeline';
   import { fullCountryName } from '../gen/names';
   import { COLORS } from '../gen/world';
-  import { app, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, renameMany, select, session, setYear, suggestName } from '../state.svelte';
-  import { area, fmt, trend } from './format';
+  import { addCityIn, app, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, renameMany, select, session, setYear, suggestName } from '../state.svelte';
+  import { area, compact, fmt, trend } from './format';
   import Icon from './Icon.svelte';
   import OwnerPicker from './OwnerPicker.svelte';
   import PopulationView from './PopulationView.svelte';
+  import SettlementPanel from './SettlementPanel.svelte';
+  import TraitPanel from './TraitPanel.svelte';
+  import TraitPicker from './TraitPicker.svelte';
 
-  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop';
+  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion';
   let mode = $state<Mode>(null);
   let draft = $state('');
   let fromDraft = $state('');
   let toDraft = $state('');
   let collapsed = $state(false);
   let showProvinces = $state(false);
+  let showCities = $state(false);
   let confirmDelete = $state(false);
 
   // Close editors when the selection changes (but stay in the population view while adding to a multi-selection).
@@ -28,14 +32,53 @@
       lastKey = k;
       mode = null;
       showProvinces = false;
+      showCities = false;
       confirmDelete = false;
       collapsed = false;
     }
   });
 
+  let panel = $state<HTMLElement>();
+  $effect(() => {
+    mode;
+    panel?.querySelectorAll('.body').forEach((b) => (b.scrollTop = 0));
+  });
+
   const popCard = (now: number | undefined, before: number | undefined) => ({
     headline: now !== undefined ? fmt(now) : 'Not set',
     line: now !== undefined ? trend(now, before, 100) || 'tap for the chart' : 'tap to add figures',
+  });
+
+  /** Cities standing in some provinces this year, biggest first. */
+  function citiesIn(ids: Set<number>, year: number) {
+    const w = session.world!;
+    return settlementsAt(w, year, ids)
+      .map((s) => ({ id: s.id, name: evalStep(s.name, year) ?? '', pop: evalNumber(s.population, year) }))
+      .sort((a, b) => (b.pop ?? -1) - (a.pop ?? -1) || a.name.localeCompare(b.name));
+  }
+  /** The most common culture / religion among some provinces, and how many others there are. */
+  function mostly(provinces: { id: number }[], kind: TraitKind, year: number) {
+    const w = session.world!;
+    const count = new Map<number, number>();
+    for (const p of provinces) {
+      const t = traitAt(p as never, kind, year);
+      if (t !== undefined) count.set(t, (count.get(t) ?? 0) + 1);
+    }
+    let best: number | undefined,
+      n = 0;
+    for (const [t, c] of count)
+      if (c > n) {
+        n = c;
+        best = t;
+      }
+    const def = (kind === 'culture' ? w.cultures : w.religions).find((x) => x.id === best);
+    return { def, others: Math.max(0, count.size - 1), share: provinces.length ? n / provinces.length : 0 };
+  }
+  const traitLine = (m: { def?: unknown; others: number }, none: string) => (!m.def ? none : m.others ? `and ${m.others} other${m.others === 1 ? '' : 's'}` : 'everywhere');
+
+  const sub = $derived.by(() => {
+    const sel = app.selection;
+    return sel && (sel.type === 'settlement' || sel.type === 'culture' || sel.type === 'religion') ? sel : null;
   });
 
   const prov = $derived.by(() => {
@@ -50,8 +93,11 @@
     const oi = indexAt(p.owner, year);
     const geo = session.renderer?.topo.provinces.get(p.id);
     const culture = w.cultures.find((c) => c.id === evalStep(p.culture, year));
+    const religion = w.religions.find((c) => c.id === traitAt(p, 'religion', year));
     return {
       p,
+      religion,
+      cities: citiesIn(new Set([p.id]), year),
       name: evalStep(p.name, year) ?? '',
       renamed: p.name.length > 1,
       owner,
@@ -83,8 +129,15 @@
     const gov = evalStep(c.government, year) ?? '';
     const name = evalStep(c.name, year) ?? '';
     const past = year - 100 >= w.meta.years[0] ? populationOf(provincesOf(w, c.id, year - 100), year - 100) : undefined;
+    const cities = citiesIn(new Set(owned.map((p) => p.id)), year);
+    let capital: (typeof cities)[number] | undefined;
+    for (const [sid, cid] of capitalsAt(w, year)) if (cid === c.id) capital = cities.find((s) => s.id === sid);
     return {
       c,
+      cities,
+      capital,
+      cultures: mostly(owned, 'culture', year),
+      religions: mostly(owned, 'religion', year),
       name,
       gov,
       full: fullCountryName(name, gov),
@@ -114,6 +167,9 @@
       count: provinces.length,
       total,
       owners: owners.size === 1 ? (only ? (evalStep(only.name, year) ?? '') : 'No owner') : `${owners.size} different owners`,
+      cultures: mostly(provinces, 'culture', year),
+      religions: mostly(provinces, 'religion', year),
+      cities: citiesIn(set, year).length,
       pop: popCard(populationOf(provinces, year), year - 100 >= w.meta.years[0] ? populationOf(provinces, year - 100) : undefined),
     };
   });
@@ -124,7 +180,7 @@
   }
   function commitRename(how: 'fix' | 'from') {
     const sel = app.selection;
-    if (sel && sel.type !== 'provinces') rename(sel, draft, how);
+    if (sel && (sel.type === 'province' || sel.type === 'country')) rename({ type: sel.type, id: sel.id }, draft, how);
     mode = null;
   }
   function startDates() {
@@ -146,11 +202,15 @@
   }
 </script>
 
-{#if prov || country || many}
-  <aside class="panel" class:collapsed>
+{#if prov || country || many || sub}
+  <aside class="panel" class:collapsed bind:this={panel}>
     <button class="grab" onclick={() => (collapsed = !collapsed)} aria-label={collapsed ? 'Expand panel' : 'Collapse panel'}><span></span></button>
 
-    {#if prov}
+    {#if sub?.type === 'settlement'}
+      {#key sub.id}<SettlementPanel id={sub.id} />{/key}
+    {:else if sub}
+      {#key sub.type + sub.id}<TraitPanel kind={sub.type as TraitKind} id={sub.id} />{/key}
+    {:else if prov}
       <div class="head">
         <div class="grow">
           <div class="crumbs">
@@ -187,6 +247,8 @@
           <OwnerPicker ids={[prov.p.id]} current={prov.owner?.id} onclose={() => (mode = null)} />
         {:else if mode === 'pop'}
           <PopulationView onclose={() => (mode = null)} />
+        {:else if mode === 'culture' || mode === 'religion'}
+          <TraitPicker kind={mode} ids={[prov.p.id]} onclose={() => (mode = null)} />
         {:else}
           <div class="card">
             <div class="label">Owner in {app.year}</div>
@@ -209,16 +271,31 @@
           </button>
 
           <div class="two">
-            <div class="card">
-              <div class="label">Land</div>
-              <div class="headline">{BIOME_NAMES[prov.geo?.biome ?? 6]}</div>
-              <div class="line">{prov.geo ? area(prov.geo.area) : ''}{prov.geo?.coastal ? ' · coastal' : ''}</div>
-            </div>
-            <div class="card">
+            <button class="card tap" onclick={() => (mode = 'culture')}>
               <div class="label">Culture</div>
-              <div class="headline">{prov.culture?.name ?? '—'}</div>
-              <div class="line">{prov.renamed ? `${prov.p.name.length} names over time` : 'in ' + app.year}</div>
+              <div class="headline sm">{#if prov.culture}<span class="dot" style="background:{prov.culture.color}"></span>{/if}<span class="clip">{prov.culture?.name ?? '—'}</span></div>
+              <div class="line">tap to change</div>
+            </button>
+            <button class="card tap" onclick={() => (mode = 'religion')}>
+              <div class="label">Religion</div>
+              <div class="headline sm">{#if prov.religion}<span class="dot" style="background:{prov.religion.color}"></span>{/if}<span class="clip">{prov.religion?.name ?? 'None'}</span></div>
+              <div class="line">tap to change</div>
+            </button>
+          </div>
+
+          <div class="card">
+            <div class="label">Cities in {app.year}</div>
+            <div class="row wrap chips">
+              {#each prov.cities as s (s.id)}
+                <button class="chip" onclick={() => select({ type: 'settlement', id: s.id })}>{s.name}{#if s.pop !== undefined}<small>{compact(s.pop)}</small>{/if}</button>
+              {/each}
+              <button class="chip add" onclick={() => addCityIn(prov!.p.id)}><Icon name="plus" size={16} /> Add a city</button>
             </div>
+          </div>
+
+          <div class="card">
+            <div class="label">Land</div>
+            <div class="line strong">{BIOME_NAMES[prov.geo?.biome ?? 6]}{prov.geo ? ` · ${area(prov.geo.area)}` : ''}{prov.geo?.coastal ? ' · coastal' : ''}</div>
           </div>
 
           {#if prov.history.length}
@@ -323,17 +400,45 @@
             <div class="line">{country.alive ? country.pop.line : 'no land this year'}</div>
           </button>
           <div class="two">
-            <div class="card">
+            <button class="card tap" disabled={!country.cultures.def} onclick={() => select({ type: 'culture', id: country!.cultures.def!.id })}>
               <div class="label">Culture</div>
-              <div class="headline">{country.culture?.name ?? '—'}</div>
-              <div class="line">{country.gov}</div>
-            </div>
+              <div class="headline sm">{#if country.cultures.def}<span class="dot" style="background:{country.cultures.def.color}"></span>{/if}<span class="clip">{country.cultures.def?.name ?? '—'}</span></div>
+              <div class="line">{traitLine(country.cultures, 'no land this year')}</div>
+            </button>
+            <button class="card tap" disabled={!country.religions.def} onclick={() => select({ type: 'religion', id: country!.religions.def!.id })}>
+              <div class="label">Religion</div>
+              <div class="headline sm">{#if country.religions.def}<span class="dot" style="background:{country.religions.def.color}"></span>{/if}<span class="clip">{country.religions.def?.name ?? 'None'}</span></div>
+              <div class="line">{traitLine(country.religions, 'none set')}</div>
+            </button>
+          </div>
+          <div class="two">
+            <button class="card tap" disabled={!country.capital} onclick={() => select({ type: 'settlement', id: country!.capital!.id })}>
+              <div class="label">Capital</div>
+              <div class="headline sm"><span class="clip">{country.capital?.name ?? 'None'}</span></div>
+              <div class="line">{country.capital ? (country.capital.pop !== undefined ? `${compact(country.capital.pop)} people` : 'tap to open') : 'set one from a city'}</div>
+            </button>
             <button class="card tap" onclick={() => (mode = 'colour')}>
               <div class="label">Map colour</div>
               <div class="headline"><span class="dot big" style="background:{country.c.color}"></span></div>
               <div class="line">tap to change</div>
             </button>
           </div>
+
+          {#if country.cities.length}
+            <div class="card">
+              <button class="fold" onclick={() => (showCities = !showCities)}>
+                <span class="label">{country.cities.length} cit{country.cities.length === 1 ? 'y' : 'ies'} in {app.year}</span>
+                <Icon name={showCities ? 'up' : 'down'} size={18} />
+              </button>
+              {#if showCities}
+                <div class="row wrap chips">
+                  {#each country.cities as s (s.id)}
+                    <button class="chip" onclick={() => select({ type: 'settlement', id: s.id })}>{s.name}{#if s.pop !== undefined}<small>{compact(s.pop)}</small>{/if}</button>
+                  {/each}
+                </div>
+              {/if}
+            </div>
+          {/if}
 
           {#if country.provinces.length}
             <div class="card">
@@ -375,22 +480,34 @@
           <OwnerPicker ids={many.ids} onclose={() => (mode = null)} />
         {:else if mode === 'pop'}
           <PopulationView onclose={() => (mode = null)} />
+        {:else if mode === 'culture' || mode === 'religion'}
+          <TraitPicker kind={mode} ids={many.ids} onclose={() => (mode = null)} />
         {:else}
           <div class="two">
-            <div class="card">
+            <button class="card tap" onclick={() => (mode = 'owner')}>
               <div class="label">Owner in {app.year}</div>
-              <div class="headline">{many.owners}</div>
+              <div class="headline sm"><span class="clip">{many.owners}</span></div>
               <div class="line">{area(many.total)}</div>
-            </div>
+            </button>
             <button class="card tap" onclick={() => (mode = 'pop')}>
               <div class="label">People in {app.year}</div>
               <div class="headline num">{many.pop.headline}</div>
               <div class="line">{many.pop.line}</div>
             </button>
+            <button class="card tap" onclick={() => (mode = 'culture')}>
+              <div class="label">Culture</div>
+              <div class="headline sm">{#if many.cultures.def}<span class="dot" style="background:{many.cultures.def.color}"></span>{/if}<span class="clip">{many.cultures.def?.name ?? '—'}</span></div>
+              <div class="line">{traitLine(many.cultures, 'tap to set')}</div>
+            </button>
+            <button class="card tap" onclick={() => (mode = 'religion')}>
+              <div class="label">Religion</div>
+              <div class="headline sm">{#if many.religions.def}<span class="dot" style="background:{many.religions.def.color}"></span>{/if}<span class="clip">{many.religions.def?.name ?? 'None'}</span></div>
+              <div class="line">{traitLine(many.religions, 'tap to set')}</div>
+            </button>
           </div>
           <button class="btn primary" onclick={() => (mode = 'owner')}>Set owner from {app.year}</button>
-          <button class="btn" onclick={() => (mode = 'pop')}>Population: set total or fill…</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'countries' })}>Make countries from them…</button>
+          <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'cities' })}>Add cities in them…{many.cities ? ` (${many.cities} now)` : ''}</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'provinces' })}>Re-split into named provinces…</button>
           <button class="btn" onclick={() => renameMany(many!.ids)}><Icon name="dice" size={18} /> New names for all</button>
           <div class="line center">Tap provinces to add or remove them, or draw a loop around several.</div>
@@ -495,6 +612,28 @@
   .headline.link {
     color: var(--accent-2);
   }
+  .headline.sm {
+    font-size: 17px;
+  }
+  .clip {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    min-width: 0;
+  }
+  .line.strong {
+    color: var(--ink);
+    font-size: 14px;
+  }
+  .chip small {
+    font-weight: 500;
+    color: var(--muted);
+    font-size: 12px;
+  }
+  .chip.add {
+    color: var(--accent);
+    border-style: dashed;
+  }
   .headline.num {
     font-variant-numeric: tabular-nums;
   }
@@ -589,11 +728,16 @@
       border-radius: 18px 18px 0 0;
       border-bottom: none;
     }
-    .panel.collapsed .body {
+    .panel.collapsed .body,
+    .panel.collapsed :global(.pb .body) {
       display: none;
     }
-    .panel.collapsed .head {
+    .panel.collapsed .head,
+    .panel.collapsed :global(.pb .head) {
       border-bottom: none;
+    }
+    .panel :global(.pb .head) {
+      padding-top: 0;
     }
     .grab {
       display: flex;

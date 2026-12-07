@@ -244,3 +244,109 @@ describe('bulk provinces and population', () => {
     expect(world.provinces.every((p) => p.population.length === 1)).toBe(true);
   });
 });
+
+import { capitalsAt, provinceOfSettlement, settlementsAt, traitAt } from '../src/core/political';
+import { searchWorld } from '../src/core/search';
+import { traitSeries } from '../src/core/series';
+import { addSettlements, pickSites } from '../src/gen/settlements';
+import { spreadYears } from '../src/gen/spread';
+import { migrate as migrate3 } from '../src/core/model';
+
+describe('cities, cultures and religions', () => {
+  const make = () => createWorld({ name: 'T', start: 'political', years: [0, 1500], startYear: 500, gen: { ...DEFAULT_GEN, seed: 77, detail: 3000, countries: 6 } });
+
+  it('a generated world has religions, cities and a capital in every country', () => {
+    const { world } = make();
+    expect(world.religions.length).toBeGreaterThanOrEqual(2);
+    expect(world.provinces.filter((p) => traitAt(p, 'religion', 500) !== undefined).length).toBeGreaterThan(world.provinces.length * 0.8);
+    expect(world.settlements.length).toBeGreaterThan(world.countries.length);
+    const capitals = capitalsAt(world, 500);
+    expect(capitals.size).toBe(world.countries.length);
+    for (const s of world.settlements) {
+      expect(world.map.elevation[s.cell]).toBeGreaterThanOrEqual(0);
+      const p = provinceOfSettlement(world, s)!;
+      expect(p).toBeDefined();
+      // A city never holds more people than its province.
+      const city = evalNumber(s.population, 500) ?? 0;
+      expect(city).toBeLessThanOrEqual(evalNumber(p.population, 500)!);
+    }
+    // Cities exist from the start of history, so scrubbing back keeps them on the map.
+    expect(settlementsAt(world, 0).length).toBe(world.settlements.length);
+  });
+
+  it('bulk-added cities land inside the chosen provinces, apart from each other', () => {
+    const { world, mesh } = make();
+    const owned = world.provinces.slice(0, 12).map((p) => p.id);
+    const before = world.settlements.length;
+    const items = parseBulk('Madrid, Toledo [3000@400], *4');
+    const made = addSettlements(world, mesh, items, new Set(owned), 700, undefined, mulberry32(5));
+    expect(made.length).toBe(6);
+    expect(world.settlements.length).toBe(before + 6);
+    expect(made.map((s) => s.name[0].v).slice(0, 2)).toEqual(['Madrid', 'Toledo']);
+    expect(made[1].lifespan.from).toBe(400); // founded no later than its first population figure
+    expect(new Set(made.map((s) => s.cell)).size).toBe(6);
+    for (const s of made) expect(owned).toContain(world.map.province[s.cell]);
+    expect(pickSites(world, mesh, { count: 3, provinces: new Set([-99]), rng: mulberry32(1) })).toEqual([]);
+  });
+
+  it('a change can spread outwards over the years', () => {
+    const { world, mesh } = make();
+    const topo = buildTopology(mesh, world.map.province, world.map.elevation, world.map.biome);
+    const ids = world.provinces.slice(0, 30).map((p) => p.id);
+    const origin = world.provinces[40].id;
+    const when = spreadYears(topo, ids, [origin], 600, 200, mulberry32(3));
+    expect(when.size).toBe(30);
+    for (const y of when.values()) {
+      expect(y).toBeGreaterThanOrEqual(600);
+      expect(y).toBeLessThanOrEqual(800);
+    }
+    expect(new Set(when.values()).size).toBeGreaterThan(8);
+    // Near the origin it arrives earlier than far away, on the whole.
+    const g0 = topo.provinces.get(origin)!;
+    const byDist = ids.map((id) => ({ d: Math.hypot(topo.provinces.get(id)!.cx - g0.cx, topo.provinces.get(id)!.cy - g0.cy), y: when.get(id)! })).sort((a, b) => a.d - b.d);
+    const mean = (l: { y: number }[]) => l.reduce((n, e) => n + e.y, 0) / l.length;
+    expect(mean(byDist.slice(0, 10))).toBeLessThan(mean(byDist.slice(20)));
+  });
+
+  it('search finds current and former names', () => {
+    const { world } = make();
+    const s = world.settlements[0];
+    s.name = [key(0, 'Oldhaven'), key(900, 'Newhaven')];
+    world.countries[0].name = [key(500, 'Érdania')];
+    const hit = searchWorld(world, 'oldh', 1000).find((h) => h.type === 'settlement');
+    expect(hit?.id).toBe(s.id);
+    expect(hit?.name).toBe('Newhaven');
+    expect(hit?.note).toContain('Oldhaven');
+    expect(searchWorld(world, 'erdan', 1000)[0]).toMatchObject({ type: 'country', id: world.countries[0].id });
+    expect(searchWorld(world, world.religions[0].name.slice(0, 6), 1000).some((h) => h.type === 'religion')).toBe(true);
+    expect(searchWorld(world, '   ', 1000)).toEqual([]);
+  });
+
+  it('followers of a religion follow the provinces that hold it', () => {
+    const { world } = make();
+    const r = world.religions[0];
+    const before = traitSeries(world, 'religion', r.id, [500])[0][1];
+    const convert = world.provinces.find((p) => traitAt(p, 'religion', 500) !== r.id && p.population.length)!;
+    convert.religion.push(key<number | null>(800, r.id));
+    const after = traitSeries(world, 'religion', r.id, [900])[0][1];
+    expect(after).toBe(before + evalNumber(convert.population, 900)!);
+    expect(traitAt(convert, 'religion', 799)).not.toBe(r.id);
+  });
+
+  it('older saves gain the new fields', () => {
+    const { world } = make();
+    const old = JSON.parse(JSON.stringify({ ...world, map: undefined })) as typeof world;
+    old.map = world.map;
+    old.version = 2;
+    delete (old as Partial<typeof world>).religions;
+    delete (old as Partial<typeof world>).settlements;
+    for (const p of old.provinces) delete (p as Partial<typeof p>).religion;
+    for (const c of old.countries) delete (c as Partial<typeof c>).capital;
+    migrate3(old);
+    expect(old.version).toBe(3);
+    expect(old.settlements).toEqual([]);
+    expect(old.religions).toEqual([]);
+    expect(old.provinces[0].religion).toEqual([]);
+    expect(old.countries[0].capital).toEqual([]);
+  });
+});

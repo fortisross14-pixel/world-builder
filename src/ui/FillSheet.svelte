@@ -1,18 +1,29 @@
 <script lang="ts">
-  import { provinceById } from '../core/political';
   import { randomSeed } from '../core/rng';
   import { sampleYears, sumSeries } from '../core/series';
   import { evalNumber, type Timeline } from '../core/timeline';
   import { parseAmount } from '../gen/bulk';
   import { distribute, fillMany, type EndValue, type Shape } from '../gen/fill';
-  import { app, applyPopulation, session, shareWeights, totalPopulation } from '../state.svelte';
+  import { app, applyPopulation, popHolder, session, shareWeights, type PopType } from '../state.svelte';
   import Chart from './Chart.svelte';
   import { fmt } from './format';
 
-  let { ids, onclose }: { ids: number[]; onclose: () => void } = $props();
+  let { ids, of = 'province', onclose }: { ids: number[]; of?: PopType; onclose: () => void } = $props();
 
   const w = session.world!;
-  const provinces = ids.map((id) => provinceById(w, id)).filter((p) => !!p);
+  const provinces = ids.map((id) => popHolder(of, id)).filter((p) => !!p);
+  const totalPopulation = (_: number[], y: number) => {
+    let sum = 0,
+      any = false;
+    for (const p of provinces) {
+      const v = evalNumber(p.population, y);
+      if (v !== undefined) {
+        sum += v;
+        any = true;
+      }
+    }
+    return any ? sum : undefined;
+  };
   const single = provinces.length === 1;
   const range = w.meta.years;
 
@@ -73,7 +84,7 @@
       const current = totalPopulation(ids, year);
       const allKnown = provinces.every((p) => evalNumber(p.population, year) !== undefined);
       if (allKnown && current !== undefined && Math.round(current) === total) return; // unchanged: keep each province's own figure
-      const parts = distribute(total, shareWeights(ids, year));
+      const parts = single ? [total] : distribute(total, shareWeights(ids, year));
       ids.forEach((id, i) => (ends.get(id)![side] = parts[i]));
     };
     typed(a, fv, 'from');
@@ -88,7 +99,7 @@
 
   function accept() {
     if (!plan) return;
-    applyPopulation('fill between', plan.out, `Filled ${plan.a}–${plan.b}${single ? '' : ` for ${plan.out.size} provinces`}`);
+    applyPopulation('fill between', plan.out, `Filled ${plan.a}–${plan.b}${single ? '' : ` for ${plan.out.size} provinces`}`, of);
     onclose();
   }
 </script>

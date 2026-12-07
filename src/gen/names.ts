@@ -158,6 +158,20 @@ function toRoman(n: number): string {
   return s;
 }
 
+/** A name for a faith, built on an invented word in the given style. */
+export function religionName(rng: Rng, styleId: string, taken?: Set<string>): string {
+  for (let attempt = 0; attempt < 30; attempt++) {
+    const n = makeName(rng, styleId);
+    const stem = n.replace(/[aeiou]+$/i, '');
+    const forms = [`Faith of ${n}`, `The ${n} Way`, `${stem}ism`, `Cult of ${n}`, `Church of ${n}`, `Children of ${n}`, `The ${n} Rite`, `Order of ${n}`, `${stem}ite Creed`];
+    const name = forms[Math.floor(rng() * forms.length)];
+    if (taken?.has(name)) continue;
+    taken?.add(name);
+    return name;
+  }
+  return `Faith ${Math.floor(rng() * 900 + 100)}`;
+}
+
 export const GOVERNMENTS = ['Kingdom', 'Duchy', 'Republic', 'Empire', 'Principality', 'League', 'Khanate', 'Free Cities', 'Theocracy', 'Tribes'];
 
 export function fullCountryName(name: string, government: string): string {

@@ -1,17 +1,20 @@
 // App state, undo/redo and every action that changes the world.
 import { buildMesh, type Mesh } from './core/mesh';
 import { migrate, type Country, type World } from './core/model';
-import { countryById, populationOf, provinceById, provincesOf } from './core/political';
+import { countryById, ownerAt, populationOf, provinceById, provinceOfSettlement, provincesOf, settlementById, traitAt, type TraitKind } from './core/political';
 import { mulberry32, type Rng } from './core/rng';
 import { evalNumber, evalStep, indexAt, key, removeKey, setKey, type Timeline } from './core/timeline';
 import type { BulkItem } from './gen/bulk';
 import { distribute } from './gen/fill';
-import { GOVERNMENTS, makeName, STYLES } from './gen/names';
-import { addNamedProvinces, addProvincesOnFreeLand, clusterProvinces, generateCountries, landWeights, pickCountryColor } from './gen/world';
+import { GOVERNMENTS, makeName, religionName, STYLES } from './gen/names';
+import { addSettlements, makeSettlement, pickSites, riverCells, settlementNames } from './gen/settlements';
+import { spreadYears } from './gen/spread';
+import { addNamedProvinces, addProvincesOnFreeLand, clusterProvinces, generateCountries, landWeights, pickCountryColor, pickTraitColor } from './gen/world';
 import type { MapMode, MapRenderer, Selection } from './render/renderer';
 import { saveWorld } from './store/db';
 
-export type Tool = 'select' | 'multi' | 'land' | 'sea';
+export type Tool = 'select' | 'multi' | 'city' | 'land' | 'sea';
+export type PopType = 'province' | 'settlement';
 type Kind = 'political' | 'geometry' | 'terrain';
 
 export const app = $state({
@@ -28,7 +31,9 @@ export const app = $state({
   toast: null as null | { text: string; undo: boolean; id: number },
   saved: true,
   /** Full-screen helper sheet currently open. */
-  sheet: null as null | { kind: 'fill'; ids: number[] } | { kind: 'bulk'; tab: 'provinces' | 'countries' },
+  sheet: null as null | { kind: 'fill'; ids: number[]; of?: PopType } | { kind: 'bulk'; tab: 'provinces' | 'countries' | 'cities' } | { kind: 'search' },
+  /** A settlement waiting for a tap on the map to say where it moves to. */
+  moving: null as number | null,
 });
 
 /** The open world. Plain objects (not reactive): read them together with `app.rev`. */
@@ -52,6 +57,8 @@ export function openWorld(world: World, mesh?: Mesh) {
   app.mode = world.countries.length ? 'political' : 'terrain';
   app.tool = world.meta.start === 'blank' && world.provinces.length === 0 ? 'land' : 'select';
   app.selection = null;
+  app.moving = null;
+  app.sheet = null;
   app.canUndo = app.canRedo = false;
   app.rev++;
   app.screen = 'map';
@@ -106,6 +113,8 @@ interface Snap {
   provinces: string;
   countries: string;
   cultures: string;
+  religions: string;
+  settlements: string;
   nextId: number;
   elevation?: Float32Array;
   province?: Int32Array;
@@ -125,6 +134,8 @@ function snap(withMap: boolean): Snap {
     provinces: JSON.stringify(w.provinces),
     countries: JSON.stringify(w.countries),
     cultures: JSON.stringify(w.cultures),
+    religions: JSON.stringify(w.religions),
+    settlements: JSON.stringify(w.settlements),
     nextId: w.nextId,
     elevation: withMap ? w.map.elevation.slice() : undefined,
     province: withMap ? w.map.province.slice() : undefined,
@@ -136,6 +147,8 @@ function restore(s: Snap) {
   w.provinces = JSON.parse(s.provinces);
   w.countries = JSON.parse(s.countries);
   w.cultures = JSON.parse(s.cultures);
+  w.religions = JSON.parse(s.religions);
+  w.settlements = JSON.parse(s.settlements);
   w.nextId = s.nextId;
   if (s.elevation) w.map.elevation = s.elevation.slice();
   if (s.province) w.map.province = s.province.slice();
@@ -165,8 +178,9 @@ function validateSelection() {
     if (ids.length !== s.ids.length) select(ids.length ? { type: 'provinces', ids } : null);
     return;
   }
-  const ok = s.type === 'province' ? w.provinces.some((p) => p.id === s.id) : w.countries.some((c) => c.id === s.id);
-  if (!ok) select(null);
+  const list = s.type === 'province' ? w.provinces : s.type === 'country' ? w.countries : s.type === 'settlement' ? w.settlements : s.type === 'culture' ? w.cultures : w.religions;
+  if (!list.some((e) => e.id === s.id)) select(null);
+  if (app.moving !== null && !w.settlements.some((e) => e.id === app.moving)) app.moving = null;
 }
 
 /** Run a change as one undoable step. */
@@ -204,9 +218,20 @@ export function select(sel: Selection) {
   app.selection = sel;
   const r = session.renderer;
   if (r) {
+    r.highlight.clear();
     r.selection = sel;
     r.refreshSelection();
   }
+}
+
+/** Bring a place into view on the part of the map that the open panel does not cover. */
+export function focusOn(wx: number, wy: number, minZoom = 1) {
+  const r = session.renderer;
+  if (!r) return;
+  r.focus(wx, wy, minZoom);
+  if (typeof window === 'undefined') return;
+  if (window.matchMedia('(max-width: 900px), (orientation: portrait)').matches) r.panBy(0, -window.innerHeight * 0.2);
+  else r.panBy(-185, 0);
 }
 
 export function setYear(y: number) {
@@ -239,16 +264,17 @@ export function suggestName(cultureId?: number): string {
   const taken = new Set<string>();
   for (const c of w.countries) for (const k of c.name) taken.add(k.v);
   for (const p of w.provinces) for (const k of p.name) taken.add(k.v);
+  for (const s of w.settlements) for (const k of s.name) taken.add(k.v);
   return makeName(session.rng, style, new Set(taken));
 }
 
 /** Rename. `mode` 'fix' corrects the name in effect at this year; 'from' records a renaming in this year. */
-export function rename(target: { type: 'province' | 'country'; id: number }, name: string, mode: 'fix' | 'from') {
+export function rename(target: { type: 'province' | 'country' | 'settlement'; id: number }, name: string, mode: 'fix' | 'from') {
   const w = session.world!;
   name = name.trim();
   if (!name) return;
   exec('rename', 'political', () => {
-    const e = target.type === 'province' ? provinceById(w, target.id) : countryById(w, target.id);
+    const e = target.type === 'province' ? provinceById(w, target.id) : target.type === 'settlement' ? settlementById(w, target.id) : countryById(w, target.id);
     if (!e) return;
     const i = indexAt(e.name, app.year);
     if (mode === 'from' && !(i >= 0 && e.name[i].y === app.year)) setKey(e.name, key(app.year, name));
@@ -309,6 +335,7 @@ export function createCountry(name: string, government: string, provinceIds: num
       government: [key(year, government)],
       color: pickCountryColor(nearby, w.countries.map((c) => c.color), session.rng),
       culture,
+      capital: [],
     };
     w.countries.push(country);
     for (const pid of provinceIds) assign(w, pid, year, id);
@@ -386,7 +413,12 @@ export function selectedProvinceIds(): number[] {
   if (!w || !s) return [];
   if (s.type === 'province') return [s.id];
   if (s.type === 'provinces') return s.ids;
-  return provincesOf(w, s.id, app.year).map((p) => p.id);
+  if (s.type === 'country') return provincesOf(w, s.id, app.year).map((p) => p.id);
+  if (s.type === 'culture' || s.type === 'religion') {
+    const kind = s.type;
+    return w.provinces.filter((p) => traitAt(p, kind, app.year) === s.id).map((p) => p.id);
+  }
+  return [];
 }
 
 export function toggleProvince(id: number) {
@@ -440,28 +472,32 @@ export function renameMany(ids: number[]) {
 
 // ---------- population ----------
 
-export function setPopulation(provinceId: number, year: number, value: number) {
+/** The thing that carries a population: a province or a settlement. */
+export function popHolder(of: PopType, id: number) {
   const w = session.world!;
+  return of === 'province' ? provinceById(w, id) : settlementById(w, id);
+}
+
+export function setPopulation(id: number, year: number, value: number, of: PopType = 'province') {
   exec('set population', 'political', () => {
-    const p = provinceById(w, provinceId);
+    const p = popHolder(of, id);
     if (p) setKey(p.population, key(year, Math.max(0, Math.round(value))));
   });
 }
 
-export function removePopulationKey(provinceId: number, year: number) {
-  const w = session.world!;
+export function removePopulationKey(id: number, year: number, of: PopType = 'province') {
   exec('remove population figure', 'political', () => {
-    const p = provinceById(w, provinceId);
+    const p = popHolder(of, id);
     if (p) removeKey(p.population, year);
   });
 }
 
-export function clearGenerated(ids: number[]) {
+export function clearGenerated(ids: number[], of: PopType = 'province') {
   const w = session.world!;
   const set = new Set(ids);
   let n = 0;
   exec('clear generated figures', 'political', () => {
-    for (const p of w.provinces) {
+    for (const p of of === 'province' ? w.provinces : w.settlements) {
       if (!set.has(p.id)) continue;
       const before = p.population.length;
       p.population = p.population.filter((k) => k.o !== 'g');
@@ -472,10 +508,10 @@ export function clearGenerated(ids: number[]) {
 }
 
 /** Replace the population timelines of several provinces in one undo step (used by Fill between). */
-export function applyPopulation(label: string, timelines: Map<number, Timeline<number>>, message: string) {
+export function applyPopulation(label: string, timelines: Map<number, Timeline<number>>, message: string, of: PopType = 'province') {
   const w = session.world!;
   exec(label, 'political', () => {
-    for (const p of w.provinces) {
+    for (const p of of === 'province' ? w.provinces : w.settlements) {
       const tl = timelines.get(p.id);
       if (tl) p.population = tl;
     }
@@ -553,7 +589,7 @@ export function bulkCountries(names: string[], government: string, provinceIds: 
       const color = pickCountryColor(avoid, colors, session.rng);
       colors.push(color);
       avoid.push(color);
-      return { id: w.nextId++, lifespan: { from: year }, name: [key(year, name)], government: [key(year, government)], color };
+      return { id: w.nextId++, lifespan: { from: year }, name: [key(year, name)], government: [key(year, government)], color, capital: [] };
     });
     w.countries.push(...created);
     for (const [pid, g] of groups) {
@@ -563,6 +599,216 @@ export function bulkCountries(names: string[], government: string, provinceIds: 
   });
   setMode('political');
   toast(`Created ${names.length} countr${names.length === 1 ? 'y' : 'ies'} in ${year}`, true);
+}
+
+// ---------- settlements ----------
+
+function rivers() {
+  const r = session.renderer;
+  return r ? riverCells(r.rivers) : undefined;
+}
+
+/** Found a settlement at a point on the map, in the current year. Returns its id, or -1 on water. */
+export function placeSettlement(wx: number, wy: number): number {
+  const w = session.world!;
+  const m = session.mesh!;
+  if (wx < 0 || wy < 0 || wx > w.map.width || wy > w.map.height) return -1;
+  const cell = m.find(wx, wy);
+  if (w.map.elevation[cell] < 0) {
+    toast('Cities need land under them');
+    return -1;
+  }
+  let id = -1;
+  exec('found a city', 'political', () => {
+    id = makeSettlement(w, m, cell, app.year, session.rng, settlementNames(w), undefined, [], [wx, wy]).id;
+  });
+  select({ type: 'settlement', id });
+  toast(`Founded ${evalStep(settlementById(w, id)?.name ?? [], app.year)} in ${app.year}`, true);
+  return id;
+}
+
+/** Found a settlement on the best free site of a province. */
+export function addCityIn(provinceId: number) {
+  const w = session.world!;
+  const m = session.mesh!;
+  const [cell] = pickSites(w, m, { count: 1, provinces: new Set([provinceId]), rivers: rivers(), rng: session.rng });
+  if (cell === undefined) return toast('No room for a city here');
+  let id = -1;
+  exec('found a city', 'political', () => {
+    id = makeSettlement(w, m, cell, app.year, session.rng, settlementNames(w)).id;
+  });
+  select({ type: 'settlement', id });
+  toast(`Founded ${evalStep(settlementById(w, id)?.name ?? [], app.year)} in ${app.year}`, true);
+}
+
+export function moveSettlement(id: number, wx: number, wy: number): boolean {
+  const w = session.world!;
+  const m = session.mesh!;
+  const cell = m.find(wx, wy);
+  if (wx < 0 || wy < 0 || wx > w.map.width || wy > w.map.height || w.map.elevation[cell] < 0) {
+    toast('Cities need land under them');
+    return false;
+  }
+  exec('move city', 'political', () => {
+    const s = settlementById(w, id);
+    if (s) Object.assign(s, { x: wx, y: wy, cell });
+  });
+  return true;
+}
+
+export function editSettlement(id: number, patch: { from?: number; to?: number | null }) {
+  const w = session.world!;
+  exec('edit city', 'political', () => {
+    const s = settlementById(w, id);
+    if (!s) return;
+    if (patch.from !== undefined && Number.isFinite(patch.from)) s.lifespan.from = Math.round(patch.from);
+    if (patch.to !== undefined) s.lifespan.to = patch.to === null || !Number.isFinite(patch.to) ? undefined : Math.round(patch.to);
+    if (s.lifespan.to !== undefined && s.lifespan.to < s.lifespan.from) s.lifespan.to = s.lifespan.from;
+  });
+}
+
+export function deleteSettlement(id: number) {
+  const w = session.world!;
+  const s = settlementById(w, id);
+  if (!s) return;
+  const label = evalStep(s.name, app.year) ?? 'city';
+  exec('delete city', 'political', () => {
+    w.settlements = w.settlements.filter((x) => x.id !== id);
+    for (const c of w.countries) c.capital = c.capital.filter((k) => k.v !== id);
+  });
+  toast(`Deleted ${label}`, true);
+}
+
+/** From the current year, this settlement is (or stops being) the capital of the country that holds it. */
+export function setCapital(id: number, on: boolean) {
+  const w = session.world!;
+  const year = app.year;
+  const s = settlementById(w, id);
+  const p = s && provinceOfSettlement(w, s);
+  const c = p && ownerAt(w, p, year);
+  if (!s || !c) return;
+  exec(on ? 'make capital' : 'remove capital', 'political', () => {
+    setKey(c.capital, key<number | null>(year, on ? id : null));
+  });
+  toast(on ? `Capital of ${evalStep(c.name, year)} from ${year}` : `No longer the capital from ${year}`, true);
+}
+
+/** Bulk add: found one settlement per item on good sites, inside the given provinces or anywhere. */
+export function bulkSettlements(items: BulkItem[], provinceIds: number[] | null) {
+  const w = session.world!;
+  const m = session.mesh!;
+  let n = 0;
+  let ids: number[] = [];
+  exec('add cities', 'political', () => {
+    ids = addSettlements(w, m, items, provinceIds ? new Set(provinceIds) : undefined, app.year, rivers(), session.rng).map((s) => s.id);
+    n = ids.length;
+  });
+  if (session.renderer) {
+    session.renderer.highlight = new Set(ids);
+    session.renderer.requestDraw();
+  }
+  toast(n ? `Founded ${n} cit${n === 1 ? 'y' : 'ies'}${n < items.length ? ` (no room for ${items.length - n})` : ''}` : 'No land there for cities', n > 0);
+  return n;
+}
+
+// ---------- cultures and religions ----------
+
+const traitList = (kind: TraitKind) => (kind === 'culture' ? session.world!.cultures : session.world!.religions);
+
+export function suggestTraitName(kind: TraitKind, style?: string): string {
+  const w = session.world!;
+  const st = style ?? w.cultures[0]?.style ?? STYLES[0].id;
+  const taken = new Set(traitList(kind).map((t) => t.name));
+  return kind === 'culture' ? makeName(session.rng, st, taken) : religionName(session.rng, st, taken);
+}
+
+export function createTrait(kind: TraitKind, name: string, style?: string): number {
+  const w = session.world!;
+  let id = -1;
+  exec(kind === 'culture' ? 'new culture' : 'new religion', 'political', () => {
+    id = w.nextId++;
+    const color = pickTraitColor(traitList(kind).map((t) => t.color), session.rng);
+    const nm = name.trim() || suggestTraitName(kind, style);
+    if (kind === 'culture') w.cultures.push({ id, name: nm, color, style: style ?? w.cultures[0]?.style ?? STYLES[0].id });
+    else w.religions.push({ id, name: nm, color });
+  });
+  return id;
+}
+
+export function editTrait(kind: TraitKind, id: number, patch: { name?: string; color?: string; style?: string }) {
+  const w = session.world!;
+  exec(kind === 'culture' ? 'edit culture' : 'edit religion', 'political', () => {
+    const t = traitList(kind).find((x) => x.id === id);
+    if (!t) return;
+    if (patch.name?.trim()) t.name = patch.name.trim();
+    if (patch.color) t.color = patch.color;
+    if (patch.style && kind === 'culture') (t as (typeof w.cultures)[number]).style = patch.style;
+  });
+}
+
+export function deleteTrait(kind: TraitKind, id: number) {
+  const w = session.world!;
+  const t = traitList(kind).find((x) => x.id === id);
+  if (!t) return;
+  if (kind === 'culture' && w.cultures.length <= 1) return toast('A world needs at least one culture for its names');
+  exec(kind === 'culture' ? 'delete culture' : 'delete religion', 'political', () => {
+    if (kind === 'culture') {
+      w.cultures = w.cultures.filter((x) => x.id !== id);
+      for (const p of w.provinces) p.culture = p.culture.filter((k) => k.v !== id);
+      for (const c of w.countries) if (c.culture === id) c.culture = undefined;
+    } else {
+      w.religions = w.religions.filter((x) => x.id !== id);
+      for (const p of w.provinces) p.religion = p.religion.filter((k) => k.v !== id);
+    }
+  });
+  toast(`Deleted ${t.name}`, true);
+}
+
+/**
+ * From the current year these provinces have this culture / religion (null = no religion).
+ * With `span` > 0 the change spreads over that many years, starting next to where it already is.
+ */
+export function setTrait(kind: TraitKind, ids: number[], value: number | null, span = 0) {
+  const w = session.world!;
+  const year = app.year;
+  const r = session.renderer;
+  if (kind === 'culture' && value === null) return;
+  exec(kind === 'culture' ? 'culture change' : 'religion change', 'political', () => {
+    let when = new Map<number, number>();
+    if (span > 0 && r && ids.length > 1) {
+      const set = new Set(ids);
+      const origins = value === null ? [] : w.provinces.filter((p) => !set.has(p.id) && traitAt(p, kind, year) === value).map((p) => p.id);
+      when = spreadYears(r.topo, ids, origins, year, Math.min(span, w.meta.years[1] - year), session.rng);
+    }
+    for (const id of ids) {
+      const p = provinceById(w, id);
+      if (!p) continue;
+      const y = when.get(id) ?? year;
+      const o = when.size ? 'g' : 'm';
+      if (kind === 'culture') {
+        // Later changes inside the spreading window would undo it: drop them.
+        if (when.size) p.culture = p.culture.filter((k) => k.y < year || k.y > year + span);
+        setKey(p.culture, key(y, value as number, o));
+      } else {
+        if (when.size) p.religion = p.religion.filter((k) => k.y < year || k.y > year + span);
+        setKey(p.religion, key<number | null>(y, value, o));
+      }
+    }
+  });
+  const name = value === null ? 'No religion' : (traitList(kind).find((t) => t.id === value)?.name ?? '');
+  const what = ids.length === 1 ? '' : ` in ${ids.length} provinces`;
+  toast(span > 0 && ids.length > 1 ? `${name} spreads${what}, ${year}–${year + span}` : `${name}${what} from ${year}`, true);
+}
+
+export function removeTraitKey(kind: TraitKind, provinceId: number, year: number) {
+  const w = session.world!;
+  exec('remove change', 'political', () => {
+    const p = provinceById(w, provinceId);
+    if (!p) return;
+    if (kind === 'culture') {
+      if (p.culture.length > 1) removeKey(p.culture, year);
+    } else removeKey(p.religion, year);
+  });
 }
 
 // ---------- terrain brush ----------
@@ -628,6 +874,8 @@ export function brushEnd() {
       const alive = new Set<number>();
       for (const p of w.map.province) if (p >= 0) alive.add(p);
       w.provinces = w.provinces.filter((p) => alive.has(p.id));
+      // Settlements that are now under water are gone too.
+      w.settlements = w.settlements.filter((s) => w.map.elevation[s.cell] >= 0);
     },
     before,
   );

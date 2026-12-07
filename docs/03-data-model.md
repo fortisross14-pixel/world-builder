@@ -200,3 +200,14 @@ One JSON document per world:
 - IDs are numbers, unique within a world and stable across saves.
 - `generators` keeps the recipe of each generated batch, so its keyframes can be re-rolled or removed as a group.
 - Loading an older `version` runs migrations in order.
+
+## As built so far
+
+The shapes above are the target. What the app stores today (save format 3) is a subset:
+
+- **Province**: name, owner, culture, religion (one dominant value each, no percentage shares yet) and population.
+- **Country**: lifetime, name, government, colour and `capital` (a timeline of settlement ids).
+- **Settlement**: position on the map (`x`, `y` and the map cell under it), lifetime, name and population. Its size word (village, town, city, great city) comes from its population. Its province, owner, culture and religion are those of the land it stands on.
+- **Culture**: name, colour, naming style. **Religion**: name, colour.
+- Religion is empty before its first keyframe; culture holds back to the start of history.
+- "Spreads over N years" writes one generated keyframe per province, earlier near where the culture or religion already is.

@@ -1,5 +1,5 @@
 // "Who owns what at year Y" and friends.
-import { alive, type Country, type Province, type World } from './model';
+import { alive, type Country, type Province, type Settlement, type World } from './model';
 import { evalNumber, evalStep } from './timeline';
 
 export function countryById(world: World, id: number | null | undefined): Country | undefined {
@@ -53,16 +53,58 @@ export function provincesOf(world: World, countryId: number, year: number): Prov
 
 export const nameAt = (e: { name: { y: number; v: string }[] }, year: number): string => evalStep(e.name as never, year) ?? '—';
 
-/** All years at which something political changes (for the time bar ticks). */
+export type TraitKind = 'culture' | 'religion';
+
+/** Culture or religion of a province at a year. Culture holds back to the start; religion starts at its first keyframe. */
+export function traitAt(p: Province, kind: TraitKind, year: number): number | undefined {
+  const v = kind === 'culture' ? evalStep(p.culture, year) : evalStep(p.religion, year, 'none');
+  return v ?? undefined;
+}
+
+export function settlementById(world: World, id: number | null | undefined): Settlement | undefined {
+  if (id == null) return undefined;
+  return world.settlements.find((s) => s.id === id);
+}
+
+/** The province a settlement stands in (provinces can be re-split, so this is looked up, not stored). */
+export function provinceOfSettlement(world: World, s: Settlement): Province | undefined {
+  const pid = world.map.province[s.cell];
+  return pid >= 0 ? provinceById(world, pid) : undefined;
+}
+
+/** Settlements that exist at a year, optionally only those inside some provinces. */
+export function settlementsAt(world: World, year: number, provinceIds?: Set<number>): Settlement[] {
+  return world.settlements.filter((s) => alive(s.lifespan, year) && (!provinceIds || provinceIds.has(world.map.province[s.cell])));
+}
+
+/** Capital cities at a year: settlement id → country id. A capital counts only while its country holds it. */
+export function capitalsAt(world: World, year: number, owners?: Map<number, number>): Map<number, number> {
+  const out = new Map<number, number>();
+  const own = owners ?? ownersAt(world, year);
+  for (const c of world.countries) {
+    if (!alive(c.lifespan, year)) continue;
+    const s = settlementById(world, evalStep(c.capital, year, 'none'));
+    if (s && alive(s.lifespan, year) && own.get(world.map.province[s.cell]) === c.id) out.set(s.id, c.id);
+  }
+  return out;
+}
+
+/** All years at which something changes (for the time bar ticks). */
 export function changeYears(world: World): number[] {
   const set = new Set<number>();
   for (const p of world.provinces) {
     for (const k of p.owner) set.add(k.y);
     for (const k of p.population) if (k.o === 'm') set.add(k.y);
+    for (const k of p.religion) set.add(k.y);
+    for (let i = 1; i < p.culture.length; i++) set.add(p.culture[i].y);
   }
   for (const c of world.countries) {
     set.add(c.lifespan.from);
     if (c.lifespan.to !== undefined) set.add(c.lifespan.to);
+  }
+  for (const s of world.settlements) {
+    set.add(s.lifespan.from);
+    if (s.lifespan.to !== undefined) set.add(s.lifespan.to);
   }
   return [...set].sort((a, b) => a - b);
 }

@@ -216,3 +216,157 @@ input[type='range']::-moz-range-thumb {
   border: 3px solid #fff;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4);
 }
+
+/* Shared look of an entity panel's contents (:where keeps these easy to override in components). */
+.pb {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+}
+:where(.pb) .head {
+  display: flex;
+  align-items: flex-start;
+  padding: 12px 6px 8px 16px;
+  gap: 4px;
+  border-bottom: 1px solid var(--line);
+}
+:where(.pb) .crumbs {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  flex-wrap: wrap;
+}
+:where(.pb) .crumb {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+  min-height: 30px;
+}
+:where(.pb) .title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  color: var(--ink);
+  min-height: 40px;
+  max-width: 100%;
+}
+:where(.pb) .title h2 {
+  font-size: 23px;
+  line-height: 1.15;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:where(.pb) .title svg {
+  color: var(--muted);
+}
+:where(.pb) .body {
+  padding: 12px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+:where(.pb) .card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+:where(.pb) .card.tap:active {
+  background: var(--paper-2);
+}
+:where(.pb) .headline {
+  font-family: var(--serif);
+  font-size: 20px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  text-align: left;
+  line-height: 1.2;
+  min-height: 26px;
+}
+:where(.pb) .headline.num {
+  font-variant-numeric: tabular-nums;
+}
+:where(.pb) .line {
+  font-size: 13px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+:where(.pb) .two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+:where(.pb) .dot.big {
+  width: 20px;
+  height: 20px;
+}
+:where(.pb) .editor {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+:where(.pb) .editor label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+:where(.pb) .swatches {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+:where(.pb) .swatch {
+  aspect-ratio: 1;
+  border-radius: 10px;
+  border: 2px solid rgba(0, 0, 0, 0.2);
+  min-height: 40px;
+}
+:where(.pb) .swatch.on {
+  outline: 3px solid var(--ink);
+  outline-offset: 2px;
+}
+/* A scrolling list of things to pick from. */
+.picklist {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  overflow: auto;
+  max-height: 42vh;
+}
+.picklist .item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 0 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--paper-2);
+  flex: none;
+}
+.picklist .item.strong {
+  font-weight: 700;
+  color: var(--accent);
+}
+.picklist .item.current {
+  background: #e6f0f3;
+  font-weight: 700;
+}

@@ -1,13 +1,32 @@
 // Canvas map renderer. Terrain is cached as a bitmap; everything else is drawn as vectors each frame.
 import type { Mesh } from '../core/mesh';
-import { Biome, type World } from '../core/model';
-import { ownersAt } from '../core/political';
+import { alive, Biome, settlementTier, type World } from '../core/model';
+import { capitalsAt, ownersAt, traitAt } from '../core/political';
 import { evalNumber, evalStep } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
 
-export type MapMode = 'political' | 'terrain' | 'population';
-export type Selection = { type: 'province' | 'country'; id: number } | { type: 'provinces'; ids: number[] } | null;
+export type MapMode = 'political' | 'terrain' | 'population' | 'culture' | 'religion';
+export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion'; id: number } | { type: 'provinces'; ids: number[] } | null;
+
+/** One entry of the culture / religion map key. */
+export interface TraitEntry {
+  id: number;
+  name: string;
+  color: string;
+  provinces: number;
+  area: number;
+}
+
+interface CityMark {
+  id: number;
+  x: number;
+  y: number;
+  name: string;
+  pop: number;
+  tier: number;
+  capital: boolean;
+}
 
 /** Population density steps (people per km²) and their colours, light to dark. */
 export const DENSITY_STEPS = [1, 3, 8, 20, 50, 120];
@@ -76,7 +95,15 @@ export class MapRenderer {
   private cssH = 0;
   private terrain: HTMLCanvasElement;
   private TS = 2;
-  private rivers: RiverPath[] = [];
+  rivers: RiverPath[] = [];
+  /** Cultures or religions on the map in the current year, biggest first (filled in those map modes). */
+  traits: TraitEntry[] = [];
+  private traitFills: { path: Path2D; color: string }[] = [];
+  private traitBorderPath = new Path2D();
+  private cities: CityMark[] = [];
+  /** Settlements to show no matter what (the ones just added), with a ring around them. */
+  highlight = new Set<number>();
+  private drawn: { id: number; sx: number; sy: number }[] = [];
   private riverPaths: Path2D[] = [];
   private lakePath = new Path2D();
   private landPath = new Path2D();
@@ -234,6 +261,51 @@ export class MapRenderer {
       }
       this.densityFills = fills;
     }
+    this.traits = [];
+    this.traitFills = [];
+    this.traitBorderPath = new Path2D();
+    if (this.mode === 'culture' || this.mode === 'religion') {
+      const kind = this.mode;
+      const of = new Map<number, number>();
+      const groups = new Map<number, { path: Path2D; provinces: number; area: number }>();
+      for (const p of world.provinces) {
+        const g = topo.provinces.get(p.id);
+        const pp = this.provPaths.get(p.id);
+        const t = traitAt(p, kind, this.year);
+        if (!g || !pp || t === undefined) continue;
+        of.set(p.id, t);
+        let e = groups.get(t);
+        if (!e) groups.set(t, (e = { path: new Path2D(), provinces: 0, area: 0 }));
+        e.path.addPath(pp);
+        e.provinces++;
+        e.area += g.area;
+      }
+      for (const def of kind === 'culture' ? world.cultures : world.religions) {
+        const e = groups.get(def.id);
+        if (!e) continue;
+        this.traits.push({ id: def.id, name: def.name, color: def.color, provinces: e.provinces, area: e.area });
+        this.traitFills.push({ path: e.path, color: def.color });
+      }
+      this.traits.sort((a, b) => b.area - a.area);
+      const tb = new Path2D();
+      for (let i = 0; i < bd.length; i += 4) {
+        if (of.get(bd[i + 2]) === of.get(bd[i + 3])) continue;
+        tb.moveTo(vx[bd[i]], vy[bd[i]]);
+        tb.lineTo(vx[bd[i + 1]], vy[bd[i + 1]]);
+      }
+      this.traitBorderPath = tb;
+    }
+    // Settlements that exist this year, most important first.
+    const capitals = capitalsAt(world, this.year, this.owners);
+    this.cities = [];
+    for (const s of world.settlements) {
+      if (!alive(s.lifespan, this.year)) continue;
+      const pop = evalNumber(s.population, this.year);
+      this.cities.push({ id: s.id, x: s.x, y: s.y, name: evalStep(s.name, this.year) ?? '', pop: pop ?? -1, tier: settlementTier(pop), capital: capitals.has(s.id) });
+    }
+    // A place without a figure yet ranks like a small town, so new cities are not buried under villages.
+    const rank = (c: CityMark) => (c.pop < 0 ? 5000 : c.pop);
+    this.cities.sort((a, b) => Number(b.capital) - Number(a.capital) || rank(b) - rank(a));
     this.refreshSelection();
   }
 
@@ -256,7 +328,13 @@ export class MapRenderer {
       else if (sel.type === 'provinces') {
         const set = new Set(sel.ids);
         for (const pid of set) addEdges(pid, (q) => set.has(q));
-      } else for (const [pid, cid] of this.owners) if (cid === sel.id) addEdges(pid, (q) => q >= 0 && this.owners.get(q) === sel.id);
+      } else if (sel.type === 'country') {
+        for (const [pid, cid] of this.owners) if (cid === sel.id) addEdges(pid, (q) => q >= 0 && this.owners.get(q) === sel.id);
+      } else if (sel.type === 'culture' || sel.type === 'religion') {
+        const has = new Set<number>();
+        for (const p of this.world.provinces) if (traitAt(p, sel.type, this.year) === sel.id) has.add(p.id);
+        for (const pid of has) addEdges(pid, (q) => has.has(q));
+      }
       this.selPath = path;
     }
     this.requestDraw();
@@ -507,6 +585,26 @@ export class MapRenderer {
     return out;
   }
 
+  /** Settlement marker under a screen point (only markers that are drawn right now), or -1. */
+  pickSettlement(sx: number, sy: number, reach = 22): number {
+    let best = -1,
+      bd = reach * reach;
+    for (const m of this.drawn) {
+      const d = (m.sx - sx) ** 2 + (m.sy - sy) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = m.id;
+      }
+    }
+    return best;
+  }
+
+  /** Bring a place to the middle of the visible map, zooming in if the view is further out than `minZoom`. */
+  focus(wx: number, wy: number, minZoom = 1) {
+    this.view.k = Math.max(this.view.k, this.fitK * minZoom);
+    this.centerOn(wx, wy);
+  }
+
   centerOn(wx: number, wy: number) {
     const availW = this.cssW - this.inset.left - this.inset.right;
     const availH = this.cssH - this.inset.top - this.inset.bottom;
@@ -575,6 +673,15 @@ export class MapRenderer {
         g.fill(path);
       });
       g.globalAlpha = 1;
+    } else if (this.mode === 'culture' || this.mode === 'religion') {
+      g.fillStyle = 'rgba(236,232,222,0.8)';
+      g.fill(this.landPath);
+      g.globalAlpha = 0.8;
+      for (const f of this.traitFills) {
+        g.fillStyle = f.color;
+        g.fill(f.path);
+      }
+      g.globalAlpha = 1;
     }
 
     g.strokeStyle = 'rgba(40,60,80,0.75)';
@@ -587,8 +694,14 @@ export class MapRenderer {
     g.lineWidth = px * (zoom > 2.5 ? 1.2 : 0.8);
     g.stroke(this.provBorderPath);
 
-    g.strokeStyle = this.mode === 'political' ? 'rgba(30,28,25,0.9)' : 'rgba(30,28,25,0.6)';
-    g.lineWidth = px * (this.mode === 'political' ? 2.2 : 1.6);
+    const traitMode = this.mode === 'culture' || this.mode === 'religion';
+    if (traitMode) {
+      g.strokeStyle = 'rgba(250,246,232,0.95)';
+      g.lineWidth = px * 2.6;
+      g.stroke(this.traitBorderPath);
+    }
+    g.strokeStyle = this.mode === 'political' ? 'rgba(30,28,25,0.9)' : traitMode ? 'rgba(30,28,25,0.75)' : 'rgba(30,28,25,0.6)';
+    g.lineWidth = px * (this.mode === 'political' ? 2.2 : traitMode ? 1.3 : 1.6);
     g.stroke(this.countryBorderPath);
 
     if (this.selPath) {
@@ -645,13 +758,13 @@ export class MapRenderer {
     g.textBaseline = 'middle';
     g.lineJoin = 'round';
     const boxes: [number, number, number, number][] = [];
-    const place = (text: string, sx: number, sy: number, size: number, font: string, alpha: number, halo: number) => {
-      if (sx < -200 || sy < -50 || sx > this.cssW + 200 || sy > this.cssH + 50) return;
+    const place = (text: string, sx: number, sy: number, size: number, font: string, alpha: number, halo: number, force = false): boolean => {
+      if (sx < -200 || sy < -50 || sx > this.cssW + 200 || sy > this.cssH + 50) return false;
       g.font = font;
       const w = g.measureText(text).width + 8;
       const h = size + 6;
       const box: [number, number, number, number] = [sx - w / 2, sy - h / 2, sx + w / 2, sy + h / 2];
-      for (const b of boxes) if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return;
+      if (!force) for (const b of boxes) if (box[0] < b[2] && box[2] > b[0] && box[1] < b[3] && box[3] > b[1]) return false;
       boxes.push(box);
       g.globalAlpha = alpha;
       g.strokeStyle = 'rgba(250,246,232,0.9)';
@@ -659,6 +772,7 @@ export class MapRenderer {
       g.strokeText(text, sx, sy);
       g.fillStyle = INK;
       g.fillText(text, sx, sy);
+      return true;
     };
 
     const countryAlpha = this.mode === 'political' ? Math.max(0, Math.min(1, (5.5 - zoom) / 1.5)) : Math.max(0, Math.min(0.8, (4 - zoom) / 1.5));
@@ -681,7 +795,9 @@ export class MapRenderer {
       }
     }
 
-    const provAlpha = Math.max(0, Math.min(1, (zoom - 2.1) / 0.8));
+    this.drawCities(g, zoom, boxes, place);
+
+    const provAlpha = Math.max(0, Math.min(1, (zoom - 2.1) / 0.8)) * (this.cities.length ? 0.8 : 1);
     if (provAlpha > 0.02) {
       const year = this.year;
       const x0 = -x / k,
@@ -696,7 +812,89 @@ export class MapRenderer {
         list.push({ text: evalStep(p.name, year) ?? '', sx: geo.cx * k + x, sy: geo.cy * k + y, area: geo.area });
       }
       list.sort((a, b) => b.area - a.area);
-      for (const l of list) place(l.text, l.sx, l.sy, size, `500 ${size}px system-ui, -apple-system, 'Segoe UI', sans-serif`, provAlpha, 3);
+      const face = this.cities.length ? 'italic 500' : '500';
+      for (const l of list) place(l.text, l.sx, l.sy, size, `${face} ${size}px system-ui, -apple-system, 'Segoe UI', sans-serif`, provAlpha, 3);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** Settlement markers and their names. Big places win when markers would overlap. */
+  private drawCities(
+    g: CanvasRenderingContext2D,
+    zoom: number,
+    boxes: [number, number, number, number][],
+    place: (text: string, sx: number, sy: number, size: number, font: string, alpha: number, halo: number, force?: boolean) => boolean,
+  ) {
+    const { k, x, y } = this.view;
+    this.drawn = [];
+    if (!this.cities.length) return;
+    const selected = this.selection?.type === 'settlement' ? this.selection.id : -1;
+    // How many markers fit depends on how big the map is on this screen: a phone shows fewer than a tablet.
+    const budget = Math.max(12, Math.round((k * k * this.world.map.width * this.world.map.height) / 22000));
+    const labels: { c: CityMark; sx: number; sy: number; r: number; must: boolean }[] = [];
+    let shown = 0;
+    const first = (c: CityMark) => (c.id === selected ? 2 : this.highlight.has(c.id) ? 1 : 0);
+    const order = selected >= 0 || this.highlight.size ? [...this.cities].sort((a, b) => first(b) - first(a)) : this.cities;
+    for (const c of order) {
+      const sx = c.x * k + x,
+        sy = c.y * k + y;
+      if (sx < -20 || sy < -20 || sx > this.cssW + 20 || sy > this.cssH + 20) continue;
+      const isSel = c.id === selected;
+      const lit = !isSel && this.highlight.has(c.id);
+      if (!isSel && !lit && shown >= budget) break;
+      const r = [3.2, 4.2, 5.4, 6.8][c.tier] + (c.capital ? 1 : 0);
+      let clash = false;
+      if (!isSel && !lit)
+        for (const m of this.drawn)
+          if ((m.sx - sx) ** 2 + (m.sy - sy) ** 2 < 13 * 13) {
+            clash = true;
+            break;
+          }
+      if (clash) continue;
+      shown++;
+      this.drawn.push({ id: c.id, sx, sy });
+      boxes.push([sx - r - 2, sy - r - 2, sx + r + 2, sy + r + 2]);
+      g.globalAlpha = 1;
+      if (isSel || lit) {
+        g.beginPath();
+        g.arc(sx, sy, r + (isSel ? 7 : 5), 0, Math.PI * 2);
+        g.strokeStyle = '#fffbe8';
+        g.lineWidth = isSel ? 5 : 4;
+        g.stroke();
+        g.strokeStyle = '#e0672c';
+        g.lineWidth = isSel ? 3 : 2;
+        g.stroke();
+      }
+      g.beginPath();
+      if (c.capital) {
+        // A star for capitals.
+        for (let i = 0; i < 10; i++) {
+          const a = -Math.PI / 2 + (i * Math.PI) / 5;
+          const rr = i % 2 ? (r + 3) * 0.48 : r + 3;
+          g.lineTo(sx + Math.cos(a) * rr, sy + Math.sin(a) * rr);
+        }
+        g.closePath();
+      } else g.arc(sx, sy, r, 0, Math.PI * 2);
+      g.fillStyle = c.capital ? '#ffd76a' : '#fffdf5';
+      g.strokeStyle = INK;
+      g.lineWidth = c.tier >= 2 ? 2 : 1.5;
+      g.fill();
+      g.stroke();
+      if (!c.capital && c.tier >= 2) {
+        g.beginPath();
+        g.arc(sx, sy, r * 0.42, 0, Math.PI * 2);
+        g.fillStyle = INK;
+        g.fill();
+      }
+      const need = c.capital || c.tier === 3 ? 0 : [2.6, 1.9, 1.3][c.tier];
+      if (isSel || lit || zoom >= need || this.cities.length <= 12) labels.push({ c, sx, sy, r: r + (isSel ? 6 : lit ? 4 : 0), must: isSel });
+    }
+    for (const l of labels) {
+      const size = l.c.capital || l.c.tier >= 2 ? 13.5 : 12;
+      const font = `${l.c.capital || l.c.tier >= 2 ? 700 : 600} ${size}px system-ui, -apple-system, 'Segoe UI', sans-serif`;
+      const off = l.r + size * 0.5 + 5;
+      // Above the marker if there is room, otherwise below; the selected one always gets its name.
+      if (!place(l.c.name, l.sx, l.sy - off, size, font, 1, 3.5) && !place(l.c.name, l.sx, l.sy + off, size, font, 1, 3.5) && l.must) place(l.c.name, l.sx, l.sy - off, size, font, 1, 3.5, true);
     }
     g.globalAlpha = 1;
   }

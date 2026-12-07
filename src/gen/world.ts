@@ -1,14 +1,15 @@
 // Putting the generators together: create a world, add provinces to new land, make countries.
 import { buildMesh, type Mesh } from '../core/mesh';
-import { Biome, FERTILITY, FORMAT_VERSION, type Country, type Culture, type GenOptions, type Province, type StartKind, type World } from '../core/model';
+import { Biome, FERTILITY, FORMAT_VERSION, type Country, type Culture, type GenOptions, type Province, type Religion, type StartKind, type World } from '../core/model';
 import { MinHeap } from '../core/heap';
 import { pick, randRange, shuffle, stageRng, type Rng } from '../core/rng';
 import { evalNumber, key } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
-import { GOVERNMENTS, makeName, STYLES } from './names';
+import { GOVERNMENTS, makeName, religionName, STYLES } from './names';
 import { partitionCells, partitionInto } from './provinces';
 import type { BulkItem } from './bulk';
-import { blankElevation, classify, generateElevation } from './terrain';
+import { generateSettlements, riverCells } from './settlements';
+import { blankElevation, classify, computeRivers, generateElevation } from './terrain';
 
 export const MAP_W = 1600;
 export const MAP_H = 1000;
@@ -57,7 +58,8 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
   const gen = o.gen;
   const mesh = buildMesh(gen.seed, gen.detail, MAP_W, MAP_H);
   const elevation = o.start === 'blank' ? blankElevation(mesh) : generateElevation(mesh, gen);
-  const { biome } = classify(mesh, elevation, gen.seed);
+  const climate = classify(mesh, elevation, gen.seed);
+  const biome = climate.biome;
   const now = Date.now();
   const world: World = {
     format: 'world-builder',
@@ -77,6 +79,8 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     provinces: [],
     countries: [],
     cultures: [],
+    religions: [],
+    settlements: [],
   };
   if (o.start === 'blank') {
     const rng = stageRng(gen.seed, 'cultures');
@@ -87,6 +91,8 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
   if (o.start === 'political') {
     generateCountries(world, mesh, gen.countries, o.startYear);
     seedPopulation(world, mesh, o.startYear);
+    generateReligions(world, mesh, o.years[0]);
+    generateSettlements(world, mesh, o.startYear, riverCells(computeRivers(mesh, elevation, climate)));
   }
   return { world, mesh };
 }
@@ -218,7 +224,7 @@ export function addProvincesOnFreeLand(world: World, mesh: Mesh, runSeed = 0): n
   for (const id of ids) {
     const cid = cultureOf.get(id)!;
     const style = world.cultures.find((c) => c.id === cid)?.style ?? STYLES[0].id;
-    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')], population: [] };
+    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')], religion: [], population: [] };
     world.provinces.push(prov);
   }
   return ids;
@@ -304,12 +310,50 @@ export function generateCountries(world: World, mesh: Mesh, count: number, year:
       government: [key(year, government, 'g')],
       color,
       culture,
+      capital: [],
     };
     countries.push(country);
     for (const id of members[i]) byProvince.get(id)!.owner.push(key<number | null>(year, country.id, 'g'));
   }
   world.countries.push(...countries);
   return countries;
+}
+
+/** A colour for a new culture or religion that the others of its kind are not using yet. */
+export function pickTraitColor(used: string[], rng: Rng): string {
+  return pickCountryColor(used, used, rng);
+}
+
+/** Invent a few religions, each holding a region of neighbouring provinces from `year`. */
+export function generateReligions(world: World, mesh: Mesh, year: number): Religion[] {
+  const map = world.map;
+  const rng = stageRng(world.meta.gen.seed, 'religions');
+  const topo = buildTopology(mesh, map.province, map.elevation, map.biome);
+  const ids = world.provinces.filter((p) => p.religion.length === 0 && topo.provinces.get(p.id)?.biome !== Biome.Ice).map((p) => p.id);
+  if (!ids.length) return [];
+  const k = Math.max(2, Math.min(6, Math.round(ids.length / 40)));
+  const clusters = clusterProvinces(topo, ids, Math.min(k, ids.length), rng, 0.7);
+  const byId = new Map(world.provinces.map((p) => [p.id, p]));
+  const taken = new Set(world.religions.map((r) => r.name));
+  const created: Religion[] = [];
+  const colors = world.religions.map((r) => r.color);
+  const of = new Map<number, Religion>();
+  for (const id of ids) {
+    const cl = clusters.get(id) ?? 0;
+    let r = of.get(cl);
+    if (!r) {
+      const cu = byId.get(id)!.culture[0]?.v;
+      const style = world.cultures.find((c) => c.id === cu)?.style ?? STYLES[0].id;
+      const color = pickTraitColor(colors, rng);
+      colors.push(color);
+      r = { id: world.nextId++, name: religionName(rng, style, taken), color };
+      of.set(cl, r);
+      created.push(r);
+    }
+    byId.get(id)!.religion.push(key<number | null>(year, r.id, 'g'));
+  }
+  world.religions.push(...created);
+  return created;
 }
 
 /** How many people a province's land can feed, as a weight (area × fertility of each cell). */
@@ -397,6 +441,7 @@ export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], a
       name: [item.name ? key(year0, item.name) : key(year0, makeName(rng, style, taken), 'g')],
       owner: parent ? parent.owner.map((k) => ({ ...k })) : [],
       culture: parent ? parent.culture.map((k) => ({ ...k })) : cultureId !== undefined ? [key(year0, cultureId, 'g')] : [],
+      religion: parent ? parent.religion.map((k) => ({ ...k })) : [],
       population,
     });
   }

@@ -1,6 +1,6 @@
 // Turning timelines into lines for charts.
 import type { World } from './model';
-import { provincesOf } from './political';
+import { provincesOf, traitAt, type TraitKind } from './political';
 import { evalNumber, type Timeline } from './timeline';
 
 /** Evenly spaced years over a range, plus the given years of interest, sorted. */
@@ -39,6 +39,25 @@ export function countrySeries(world: World, countryId: number, years: number[]):
     let sum = 0,
       any = false;
     for (const p of provinces) {
+      const v = evalNumber(p.population, y);
+      if (v !== undefined) {
+        sum += v;
+        any = true;
+      }
+    }
+    if (any) out.push([y, sum]);
+  }
+  return out;
+}
+
+/** People living in the provinces of one culture or religion, year by year. */
+export function traitSeries(world: World, kind: TraitKind, id: number, years: number[]): [number, number][] {
+  const out: [number, number][] = [];
+  for (const y of years) {
+    let sum = 0,
+      any = false;
+    for (const p of world.provinces) {
+      if (traitAt(p, kind, y) !== id) continue;
       const v = evalNumber(p.population, y);
       if (v !== undefined) {
         sum += v;

@@ -1,15 +1,15 @@
 <script lang="ts">
-  import { provinceById } from '../core/political';
   import { countrySeries, sampleYears, sumSeries } from '../core/series';
   import { evalNumber } from '../core/timeline';
-  import { app, clearGenerated, removePopulationKey, selectedProvinceIds, session, setPopulation, setTotalPopulation, setYear } from '../state.svelte';
+  import { app, clearGenerated, popHolder, removePopulationKey, selectedProvinceIds, session, setPopulation, setTotalPopulation, setYear, type PopType } from '../state.svelte';
   import Chart, { type Dot } from './Chart.svelte';
   import { compact, fmt, trend } from './format';
   import Icon from './Icon.svelte';
   import { parseAmount } from '../gen/bulk';
 
-  /** `countryId` set: follow that country's changing territory. Otherwise: the selected provinces. */
-  let { countryId, onclose }: { countryId?: number; onclose: () => void } = $props();
+  /** `settlementId`: that city. `countryId`: follow that country's changing territory. Otherwise: the selected provinces. */
+  let { countryId, settlementId, onclose }: { countryId?: number; settlementId?: number; onclose: () => void } = $props();
+  const of: PopType = $derived(settlementId !== undefined ? 'settlement' : 'province');
 
   let editing = $state(false);
   let draft = $state('');
@@ -20,8 +20,8 @@
     const year = app.year;
     const w = session.world;
     if (!w) return null;
-    const ids = selectedProvinceIds();
-    const provinces = ids.map((id) => provinceById(w, id)).filter((p) => !!p);
+    const ids = settlementId !== undefined ? [settlementId] : selectedProvinceIds();
+    const provinces = ids.map((id) => popHolder(of, id)).filter((p) => !!p);
     const single = countryId === undefined && provinces.length === 1 ? provinces[0] : null;
     const keyYears = provinces.flatMap((p) => p.population.map((k) => k.y));
     const years = sampleYears(w.meta.years, keyYears, single ? 90 : 70);
@@ -62,7 +62,7 @@
   function save() {
     const v = parseAmount(draft.replace(/,/g, ''));
     if (v === undefined || v < 0 || !data) return;
-    if (data.single) setPopulation(data.single.id, app.year, v);
+    if (data.single) setPopulation(data.single.id, app.year, v, of);
     else setTotalPopulation(data.ids, v);
     editing = false;
   }
@@ -99,7 +99,7 @@
             <button
               class="btn ghost danger small"
               onclick={() => {
-                removePopulationKey(data!.single!.id, app.year);
+                removePopulationKey(data!.single!.id, app.year, of);
                 editing = false;
               }}>Remove this figure</button
             >
@@ -112,7 +112,7 @@
     {:else}
       <div class="row wrap">
         <button class="btn primary grow" onclick={startEdit} disabled={data.ids.length === 0}>{data.single ? 'Set figure' : 'Set total'} for {app.year}</button>
-        <button class="btn grow" onclick={() => (app.sheet = { kind: 'fill', ids: data!.ids })} disabled={data.ids.length === 0}>Fill between…</button>
+        <button class="btn grow" onclick={() => (app.sheet = { kind: 'fill', ids: data!.ids, of })} disabled={data.ids.length === 0}>Fill between…</button>
       </div>
     {/if}
 
@@ -130,7 +130,7 @@
                 <span class="grow tl">{fmt(k.v)}</span>
                 <span class="tag" class:gen={k.o !== 'm'}>{k.o === 'm' ? 'typed' : 'generated'}</span>
               </button>
-              <button class="btn ghost small" onclick={() => removePopulationKey(data!.single!.id, k.y)} aria-label={`Remove the figure for ${k.y}`}><Icon name="close" size={16} /></button>
+              <button class="btn ghost small" onclick={() => removePopulationKey(data!.single!.id, k.y, of)} aria-label={`Remove the figure for ${k.y}`}><Icon name="close" size={16} /></button>
             </div>
           {/each}
         {/if}
@@ -138,7 +138,7 @@
     {/if}
 
     {#if data.generated > 0}
-      <button class="btn ghost small" onclick={() => clearGenerated(data!.ids)}>Clear {compact(data.generated)} generated figure{data.generated === 1 ? '' : 's'}</button>
+      <button class="btn ghost small" onclick={() => clearGenerated(data!.ids, of)}>Clear {compact(data.generated)} generated figure{data.generated === 1 ? '' : 's'}</button>
     {/if}
   </div>
 {/if}
