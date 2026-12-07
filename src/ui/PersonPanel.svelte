@@ -1,12 +1,16 @@
 <script lang="ts">
-  import { ageAt, personById, personLabel, reignsOf, reignsOfPerson } from '../core/people';
+  import { eventKind, PERSON_KINDS, type EventType, type PersonKind } from '../core/model';
+  import { ageAt, countryNameAt, countryOfPerson, eventsOfPerson, kindInfo, kindOf, personById, personLabel, primeOf, reignsOf, reignsOfPerson } from '../core/people';
   import { evalStep } from '../core/timeline';
-  import { app, deletePerson, editPerson, jumpTo, select, session, setYear, suggestHouse } from '../state.svelte';
+  import { app, deletePerson, editPerson, jumpTo, nameOfTarget, select, session, setYear, suggestHouse, suggestSummary } from '../state.svelte';
   import Icon from './Icon.svelte';
 
   let { id }: { id: number } = $props();
   let mode = $state<null | 'edit' | 'delete'>(null);
-  let draft = $state({ name: '', title: '', house: '', born: '' as number | string, died: '' as number | string, summary: '' });
+  let draft = $state({ name: '', title: '', house: '', born: '' as number | string, died: '' as number | string, summary: '', kind: 'other' as PersonKind });
+
+  /** The kind of event each kind of person is most often part of. */
+  const EVENT_FOR: Record<PersonKind, EventType> = { ruler: 'person', general: 'battle', prophet: 'religion', scholar: 'person', artist: 'person', explorer: 'migration', merchant: 'boom', builder: 'construction', rebel: 'rebellion', other: 'person' };
 
   const d = $derived.by(() => {
     app.rev;
@@ -27,8 +31,17 @@
     });
     const age = ageAt(p, year);
     const dead = p.died !== undefined && year > p.died;
+    const prime = primeOf(p, year);
+    const kind = kindOf(w, p);
+    const cid = p.home && p.home.type !== 'country' ? countryOfPerson(w, p, year) : undefined;
+    const land = w.countries.find((c) => c.id === cid);
     return {
       p,
+      kind,
+      info: kindInfo(kind),
+      prime,
+      home: p.home ? { ref: p.home, name: nameOfTarget(p.home, prime), line: p.home.type === 'country' ? 'their country' : land ? `in ${countryNameAt(land, prime)}` : p.home.type === 'settlement' ? 'a city' : 'a province' } : null,
+      events: eventsOfPerson(w, id).map((e) => ({ id: e.id, year: e.year, title: e.title, icon: eventKind(e.type).icon })),
       reigns,
       first: reigns[0],
       lived: p.born === undefined && p.died === undefined ? 'Not set' : `${p.born ?? '?'} – ${p.died ?? ''}`,
@@ -38,13 +51,17 @@
 
   function startEdit() {
     if (!d) return;
-    draft = { name: d.p.name, title: d.p.title, house: d.p.house, born: d.p.born ?? '', died: d.p.died ?? '', summary: d.p.summary };
+    draft = { name: d.p.name, title: d.p.title, house: d.p.house, born: d.p.born ?? '', died: d.p.died ?? '', summary: d.p.summary, kind: d.kind };
     mode = 'edit';
   }
   const num = (v: number | string) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
   function save() {
-    editPerson(id, { name: draft.name, title: draft.title, house: draft.house, summary: draft.summary, born: num(draft.born), died: num(draft.died) });
+    editPerson(id, { name: draft.name, title: draft.title, house: draft.house, summary: draft.summary, born: num(draft.born), died: num(draft.died), kind: draft.kind });
     mode = null;
+  }
+  function newEvent() {
+    if (!d) return;
+    app.sheet = { kind: 'event', preset: { type: EVENT_FOR[d.kind], targets: d.home ? [d.home.ref] : d.first ? [{ type: 'country', id: d.first.country }] : [], people: [id] } };
   }
 </script>
 
@@ -53,7 +70,7 @@
     <div class="head">
       <div class="grow">
         <div class="crumbs">
-          <span class="label">👑 {d.reigns.length ? 'Ruler' : 'Person'}</span>
+          <span class="label">{d.info.icon} {d.kind === 'other' ? 'Person' : d.info.label}</span>
           {#if d.p.house}<span class="label house">{d.p.house}</span>{/if}
         </div>
         <button class="title" onclick={startEdit}>
@@ -66,6 +83,11 @@
     <div class="body">
       {#if mode === 'edit'}
         <div class="editor">
+          <div class="row wrap">
+            {#each PERSON_KINDS as k}
+              <button class="chip" class:on={draft.kind === k.id} onclick={() => (draft.kind = k.id)}>{k.icon} {k.label}</button>
+            {/each}
+          </div>
           <label><span class="label">Name</span><input class="field" bind:value={draft.name} maxlength="50" aria-label="Name" /></label>
           <div class="grid2">
             <label><span class="label">Title</span><input class="field" bind:value={draft.title} maxlength="24" placeholder="King, Consul…" aria-label="Title" /></label>
@@ -81,7 +103,13 @@
             <label><span class="label">Born</span><input class="field" type="number" bind:value={draft.born} placeholder="unknown" aria-label="Born" /></label>
             <label><span class="label">Died</span><input class="field" type="number" bind:value={draft.died} placeholder="unknown" aria-label="Died" /></label>
           </div>
-          <label><span class="label">In one line (optional)</span><input class="field" bind:value={draft.summary} maxlength="120" placeholder="What are they remembered for?" aria-label="Summary" /></label>
+          <label>
+            <span class="label">In one line (optional)</span>
+            <div class="row">
+              <input class="field" bind:value={draft.summary} maxlength="120" placeholder="What are they remembered for?" aria-label="Summary" />
+              {#if draft.kind !== 'ruler' && draft.kind !== 'other'}<button class="btn" onclick={() => (draft.summary = suggestSummary(id))} aria-label="Random line">🎲</button>{/if}
+            </div>
+          </label>
           <div class="row">
             <button class="btn primary grow" onclick={save}>Save</button>
             <button class="btn ghost" onclick={() => (mode = null)}>Cancel</button>
@@ -94,6 +122,31 @@
           <div class="headline num">{d.lived}</div>
           <div class="line">{d.age}</div>
         </button>
+
+        <div class="card">
+          <div class="label">Lived in</div>
+          {#if d.home}
+            <button class="headline link" onclick={() => jumpTo(d!.home!.ref, d!.prime)}><span class="clip">{d.home.name}</span></button>
+            <div class="line">{d.home.line}</div>
+          {:else}
+            <div class="line">Not set. Choose a city, or a province by tapping its land.</div>
+          {/if}
+          <div class="row walk">
+            <button class="btn small grow" onclick={() => (app.homing = id)}>{d.home ? 'Change on the map' : 'Choose on the map'}</button>
+            {#if d.home}<button class="btn small ghost" onclick={() => editPerson(id, { home: null })}>Clear</button>{/if}
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="label">Took part in</div>
+          {#each d.events as e (e.id)}
+            <button class="evrow" onclick={() => jumpTo({ type: 'event', id: e.id }, e.year)}>
+              <strong class="yr">{e.year}</strong><span>{e.icon}</span><span class="grow clip tl">{e.title}</span>
+            </button>
+          {/each}
+          {#if !d.events.length}<div class="line">No events yet.</div>{/if}
+          <button class="btn small wide" onclick={newEvent}><Icon name="plus" size={16} /> Event with them in {app.year}</button>
+        </div>
 
         {#each d.reigns as r (r.country + ':' + r.from)}
           <div class="card">
@@ -146,6 +199,29 @@
   }
   .link {
     color: var(--accent);
+  }
+  .chip {
+    min-height: 34px;
+    font-size: 13px;
+    padding: 0 10px;
+  }
+  .evrow {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 40px;
+    width: 100%;
+  }
+  .yr {
+    min-width: 42px;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+  }
+  .tl {
+    text-align: left;
+  }
+  .wide {
+    margin-top: 6px;
   }
   .walk {
     margin-top: 8px;

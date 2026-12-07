@@ -1,5 +1,6 @@
 <script lang="ts">
   import { eventKind } from '../core/model';
+  import { kindInfo, kindOf, personById, personLabel } from '../core/people';
   import { warById } from '../core/wars';
   import { app, deleteEvent, nameOfTarget, select, session, setYear } from '../state.svelte';
   import Icon from './Icon.svelte';
@@ -20,6 +21,7 @@
       war: warById(session.world!, e.war),
       when,
       targets: e.targets.map((t) => ({ t, name: nameOfTarget(t, e.year) })),
+      people: (e.people ?? []).map((pid) => personById(session.world!, pid)).filter((p) => !!p).map((p) => ({ id: p.id, label: personLabel(p), icon: kindInfo(kindOf(session.world!, p)).icon })),
       effect: e.pct ? `${e.pct > 0 ? '+' : '−'}${Math.abs(e.pct)}%` : 'None',
       effectLine: !e.pct ? 'the numbers stay as they are' : e.recovery > 0 ? `${e.pct < 0 ? 'recovers' : 'fades'} by ${end + e.recovery}` : 'for good',
     };
@@ -62,6 +64,16 @@
           {#if !d.targets.length}<span class="line strong">The whole world</span>{/if}
         </div>
       </div>
+      {#if d.people.length}
+        <div class="card">
+          <div class="label">People in it</div>
+          <div class="row wrap chips">
+            {#each d.people as p (p.id)}
+              <button class="chip" onclick={() => select({ type: 'person', id: p.id })}>{p.icon} {p.label}</button>
+            {/each}
+          </div>
+        </div>
+      {/if}
       {#if d.war}
         <button class="card tap" onclick={() => select({ type: 'war', id: d!.war!.id })}>
           <div class="label">Part of</div>

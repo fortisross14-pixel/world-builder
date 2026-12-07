@@ -1,4 +1,5 @@
 // Putting the generators together: create a world, add provinces to new land, make countries.
+import { blendBorders } from './minorities';
 import { buildMesh, type Mesh } from '../core/mesh';
 import { Biome, FERTILITY, FORMAT_VERSION, type Country, type Culture, type GenOptions, type Province, type Religion, type StartKind, type World } from '../core/model';
 import { MinHeap } from '../core/heap';
@@ -98,6 +99,11 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     generateCountries(world, mesh, gen.countries, o.startYear);
     seedPopulation(world, mesh, o.startYear);
     generateReligions(world, mesh, o.years[0]);
+    // Borders between peoples and faiths are never sharp: each side has some of the other.
+    const topo = buildTopology(mesh, world.map.province, world.map.elevation, world.map.biome);
+    const all = world.provinces.map((p) => p.id);
+    blendBorders(world, topo, all, 'culture', o.years[0], stageRng(gen.seed, 'mix-culture'));
+    blendBorders(world, topo, all, 'religion', o.years[0], stageRng(gen.seed, 'mix-religion'));
     generateSettlements(world, mesh, o.startYear, riverCells(computeRivers(mesh, elevation, climate)));
   }
   return { world, mesh };
@@ -230,7 +236,7 @@ export function addProvincesOnFreeLand(world: World, mesh: Mesh, runSeed = 0): n
   for (const id of ids) {
     const cid = cultureOf.get(id)!;
     const style = world.cultures.find((c) => c.id === cid)?.style ?? STYLES[0].id;
-    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')], religion: [], population: [] };
+    const prov: Province = { id, name: [key(year, makeName(rng, style, taken), 'g')], owner: [], culture: [key(year, cid, 'g')], religion: [], population: [], minorities: [] };
     world.provinces.push(prov);
   }
   return ids;
@@ -452,6 +458,7 @@ export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], a
       culture: parent ? parent.culture.map((k) => ({ ...k })) : cultureId !== undefined ? [key(year0, cultureId, 'g')] : [],
       religion: parent ? parent.religion.map((k) => ({ ...k })) : [],
       population,
+      minorities: parent ? parent.minorities.map((m) => ({ ...m, share: m.share.map((k) => ({ ...k })) })) : [],
     });
   }
   for (let i = 0; i < mesh.n; i++) if (part.group[i] >= 0) map.province[i] = ids[part.group[i]];

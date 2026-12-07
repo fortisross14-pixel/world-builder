@@ -324,6 +324,7 @@ describe('cities, cultures and religions', () => {
 
   it('followers of a religion follow the provinces that hold it', () => {
     const { world } = make();
+    for (const p of world.provinces) p.minorities = [];
     const r = world.religions[0];
     const before = traitSeries(world, 'religion', r.id, [500])[0][1];
     const convert = world.provinces.find((p) => traitAt(p, 'religion', 500) !== r.id && p.population.length)!;
@@ -341,10 +342,14 @@ describe('cities, cultures and religions', () => {
     delete (old as Partial<typeof world>).religions;
     delete (old as Partial<typeof world>).events;
     delete (old as Partial<typeof world>).settlements;
-    for (const p of old.provinces) delete (p as Partial<typeof p>).religion;
+    for (const p of old.provinces) {
+      delete (p as Partial<typeof p>).religion;
+      delete (p as Partial<typeof p>).minorities;
+    }
     for (const c of old.countries) delete (c as Partial<typeof c>).capital;
     migrate3(old);
-    expect(old.version).toBe(6);
+    expect(old.version).toBe(7);
+    expect(old.provinces[0].minorities).toEqual([]);
     expect(old.labels).toEqual([]);
     expect(old.rivers).toEqual([]);
     expect(old.riversOff).toEqual([]);
@@ -803,5 +808,207 @@ describe('drawing tools and the consistency check', () => {
     // problems come first
     const firstLook = found.findIndex((i) => i.level === 'look');
     expect(found.slice(firstLook).every((i) => i.level === 'look')).toBe(true);
+  });
+});
+
+import { groupShares, followersAt, minorityOf, roundShares, shareAt, sharesAt } from '../src/core/shares';
+import { blendBorders, clearGeneratedMinorities } from '../src/gen/minorities';
+import { countryOfPerson, eventsOfPerson, kindOf, notableCount, peopleOf } from '../src/core/people';
+import { lifeAround, notableSummary, notableTitle, pickNotableKind } from '../src/gen/people';
+import { PERSON_KINDS, type Person } from '../src/core/model';
+
+describe('minorities and notable people', () => {
+  const make = () => {
+    const made = createWorld({ name: 'W', start: 'political', years: [0, 1500], startYear: 500, gen: { ...DEFAULT_GEN, seed: 91, detail: 3000, countries: 6 } });
+    const topo = buildTopology(made.mesh, made.world.map.province, made.world.map.elevation, made.world.map.biome);
+    return { ...made, topo };
+  };
+
+  it('a share is nothing before its first figure, a straight line between figures, and holds after the last', () => {
+    const tl: Timeline<number> = [key(100, 10), key(200, 30), key(400, 0)];
+    expect(shareAt(tl, 99)).toBe(0);
+    expect(shareAt(tl, 100)).toBe(10);
+    expect(shareAt(tl, 150)).toBe(20);
+    expect(shareAt(tl, 300)).toBe(15);
+    expect(shareAt(tl, 900)).toBe(0);
+    expect(shareAt([], 5)).toBe(0);
+  });
+
+  it('the main group has what the minorities leave, and whole percentages still add up to 100', () => {
+    const { world } = make();
+    const p = world.provinces[0];
+    const main = traitAt(p, 'culture', 500)!;
+    const [a, b] = world.cultures.filter((c) => c.id !== main);
+    p.minorities = [
+      { kind: 'culture', id: a.id, share: [key(400, 20)] },
+      { kind: 'culture', id: b.id, share: [key(400, 12.5)] },
+      { kind: 'culture', id: main, share: [key(400, 50)] }, // the main one is not its own minority
+      { kind: 'religion', id: 999, share: [key(400, 40)] }, // another kind does not count here
+    ];
+    const mix = sharesAt(p, 'culture', 500);
+    expect(mix.map((s) => [s.id, s.pct, s.main])).toEqual([
+      [main, 67.5, true],
+      [a.id, 20, false],
+      [b.id, 12.5, false],
+    ]);
+    expect(sharesAt(p, 'culture', 300).map((s) => s.pct)).toEqual([100]);
+    const shown = roundShares(mix);
+    expect(shown.reduce((n, s) => n + s.show, 0)).toBe(100);
+    expect(minorityOf(p, 'culture', a.id)!.share[0].v).toBe(20);
+    // More than everybody is cut back to everybody.
+    p.minorities = [
+      { kind: 'culture', id: a.id, share: [key(400, 80)] },
+      { kind: 'culture', id: b.id, share: [key(400, 80)] },
+    ];
+    const over = sharesAt(p, 'culture', 500);
+    expect(over[0].pct).toBe(0);
+    expect(over[1].pct + over[2].pct).toBeCloseTo(100);
+  });
+
+  it('people are counted where they are a minority too, and nobody is counted twice', () => {
+    const { world } = make();
+    for (const p of world.provinces) p.minorities = [];
+    const year = 700;
+    const r = world.religions[0];
+    const before = followersAt(world, 'religion', r.id, year)!;
+    const other = world.provinces.find((p) => traitAt(p, 'religion', year) !== r.id && traitAt(p, 'religion', year) !== undefined && p.population.length)!;
+    other.minorities.push({ kind: 'religion', id: r.id, share: [key(600, 25)] });
+    expect(followersAt(world, 'religion', r.id, year)!).toBeCloseTo(before + peopleAt(world, other, year)! * 0.25, 3);
+    // Every faith together (and the faithless) still makes exactly everybody.
+    const all = groupShares(world, world.provinces, 'religion', year);
+    expect(all.counted).toBe(true);
+    const total = world.provinces.reduce((n, p) => n + (peopleAt(world, p, year) ?? 0), 0);
+    expect(all.list.reduce((n, s) => n + s.people, 0)).toBeCloseTo(total, 3);
+    expect(all.list.reduce((n, s) => n + s.pct, 0)).toBeCloseTo(100, 6);
+    expect(all.list[0].people).toBeGreaterThanOrEqual(all.list[1].people);
+  });
+
+  it('a generated world is mixed along its inner borders, with the main group always the largest', () => {
+    const { world, topo } = make();
+    const mixed = world.provinces.filter((p) => p.minorities.length);
+    expect(mixed.length).toBeGreaterThan(0);
+    for (const p of world.provinces)
+      for (const kind of ['culture', 'religion'] as const) {
+        const mix = sharesAt(p, kind, 500);
+        if (!mix.length) continue;
+        expect(mix[0].pct).toBeGreaterThanOrEqual(55);
+        for (const s of mix.slice(1)) {
+          expect(s.pct).toBeLessThan(mix[0].pct);
+          // a minority comes from a neighbour
+          const near = [...topo.provinces.get(p.id)!.neighbors].map((id) => traitAt(world.provinces.find((q) => q.id === id)!, kind, 500));
+          expect(near).toContain(s.id);
+        }
+      }
+    expect(checkWorld(world).filter((i) => /minorit/.test(i.title))).toEqual([]);
+    // Blending again adds nothing; clearing removes only what was made up.
+    const ids = world.provinces.map((p) => p.id);
+    expect(blendBorders(world, topo, ids, 'culture', 500, mulberry32(3))).toBe(0);
+    const hand = world.provinces.find((p) => !p.minorities.some((m) => m.kind === 'culture'))!;
+    const main = traitAt(hand, 'culture', 500);
+    hand.minorities.push({ kind: 'culture', id: world.cultures.find((c) => c.id !== main)!.id, share: [key(500, 15, 'm')] });
+    const made = world.provinces.reduce((n, p) => n + p.minorities.filter((m) => m.kind === 'culture').length, 0) - 1;
+    expect(clearGeneratedMinorities(world, ids, 'culture')).toBe(made);
+    expect(world.provinces.flatMap((p) => p.minorities.filter((m) => m.kind === 'culture')).length).toBe(1);
+    expect(world.provinces.some((p) => p.minorities.some((m) => m.kind === 'religion'))).toBe(true);
+  });
+
+  it('merging provinces of two peoples leaves the smaller one as a minority', () => {
+    const { world, topo } = make();
+    for (const p of world.provinces) p.minorities = [];
+    let pair: [number, number] | undefined;
+    for (const p of world.provinces) {
+      const q = [...topo.provinces.get(p.id)!.neighbors].map((id) => world.provinces.find((x) => x.id === id)!).find((x) => x && traitAt(x, 'culture', 500) !== traitAt(p, 'culture', 500));
+      if (q) {
+        pair = [p.id, q.id];
+        break;
+      }
+    }
+    expect(pair).toBeDefined();
+    const cultures = pair!.map((id) => traitAt(world.provinces.find((p) => p.id === id)!, 'culture', 500));
+    const keptId = mergeProvinces(world, pair!);
+    const kept = world.provinces.find((p) => p.id === keptId)!;
+    const mix = sharesAt(kept, 'culture', 500);
+    expect(mix.length).toBe(2);
+    expect(new Set(mix.map((s) => s.id))).toEqual(new Set(cultures));
+    expect(mix[1].pct).toBeGreaterThan(0);
+    expect(mix[0].pct + mix[1].pct).toBeCloseTo(100);
+  });
+
+  it('the check flags minorities that add up to too much or outnumber the main group', () => {
+    const { world } = make();
+    for (const p of world.provinces) p.minorities = [];
+    const [p, q] = world.provinces;
+    const others = (x: typeof p) => world.cultures.filter((c) => c.id !== traitAt(x, 'culture', 600));
+    p.minorities = [
+      { kind: 'culture', id: others(p)[0].id, share: [key(600, 70)] },
+      { kind: 'culture', id: others(p)[1].id, share: [key(600, 60)] },
+    ];
+    q.minorities = [{ kind: 'culture', id: others(q)[0].id, share: [key(600, 60)] }];
+    const found = checkWorld(world);
+    expect(found.find((i) => /add up to 130%/.test(i.title))!.level).toBe('problem');
+    expect(found.find((i) => /outnumbers the main culture/.test(i.title))!.level).toBe('look');
+  });
+
+  it('people belong to the place they lived in, and to the country that held it then', () => {
+    const { world } = make();
+    const city = world.settlements[0];
+    const prov = provinceOfSettlement(world, city)!;
+    const owner = evalStep(prov.owner, 700, 'none')!;
+    const poet: Person = { id: 9301, name: 'Ilse', title: 'Poet', house: '', born: 670, died: 740, summary: '', kind: 'artist', home: { type: 'settlement', id: city.id }, o: 'm' };
+    const monk: Person = { id: 9302, name: 'Oro', title: '', house: '', born: 100, died: 160, summary: '', kind: 'prophet', home: { type: 'province', id: prov.id }, o: 'm' };
+    const drifter: Person = { id: 9303, name: 'Nobody', title: '', house: '', summary: '', o: 'm' };
+    world.people.push(poet, monk, drifter);
+    expect(kindOf(world, poet)).toBe('artist');
+    expect(kindOf(world, drifter)).toBe('other');
+    const king = world.people.find((x) => world.countries.some((c) => c.ruler.some((k) => k.v === x.id)));
+    if (king) expect(kindOf(world, king)).toBe('ruler');
+    expect(countryOfPerson(world, poet, 0)).toBe(owner);
+    expect(countryOfPerson(world, drifter, 0)).toBeUndefined();
+    expect(peopleOf(world, { type: 'settlement', id: city.id }, 700).map((x) => x.id)).toEqual([9301]);
+    expect(peopleOf(world, { type: 'province', id: prov.id }, 700).map((x) => x.id)).toEqual([9302, 9301]); // oldest first
+    expect(peopleOf(world, { type: 'country', id: owner }, 700).map((x) => x.id)).toContain(9301);
+    expect(notableCount(world, { type: 'province', id: prov.id }, 700)).toEqual({ total: 2, alive: 1 });
+    world.events.push({ id: 9400, type: 'person', title: 'The Song of Ilse', summary: '', year: 700, targets: [], pct: 0, recovery: 0, people: [9301], o: 'm' });
+    world.events.push({ id: 9401, type: 'religion', title: 'A late sermon', summary: '', year: 300, targets: [], pct: 0, recovery: 0, people: [9302], o: 'm' });
+    expect(eventsOfPerson(world, 9301).map((e) => e.id)).toEqual([9400]);
+    // The chronicle tells of them, at their home and in their country.
+    const story = chronicle(world);
+    const death = story.find((e) => e.title === 'Poet Ilse dies')!;
+    expect(death.year).toBe(740);
+    expect(death.kind).toBe('people');
+    expect(entriesFor(story, { type: 'settlement', id: city.id })).toContain(death);
+    expect(entriesFor(story, { type: 'country', id: owner })).toContain(death);
+    expect(story.find((e) => e.title === 'Poet Ilse is born')!.year).toBe(670);
+    // And the check notices somebody acting after their death.
+    const found = checkWorld(world);
+    expect(found.find((i) => /Oro takes part in A late sermon after dying/.test(i.title))!.level).toBe('problem');
+    expect(found.some((i) => /Ilse takes part/.test(i.title))).toBe(false);
+  });
+
+  it('made-up people get a kind that fits their age, a title, a lifetime and a line', () => {
+    const rng = mulberry32(7);
+    const kinds = PERSON_KINDS.map((k) => k.id);
+    const atWar = Array.from({ length: 300 }, () => pickNotableKind(rng, { wars: 2, religion: true, coastal: false }));
+    const atPeace = Array.from({ length: 300 }, () => pickNotableKind(rng, { wars: 0, religion: false, coastal: false }));
+    const generals = (list: string[]) => list.filter((k) => k === 'general').length;
+    expect(generals(atWar)).toBeGreaterThan(generals(atPeace));
+    for (const k of atWar) {
+      expect(kinds).toContain(k);
+      expect(k).not.toBe('ruler');
+    }
+    expect(pickNotableKind(rng, { wars: 0, religion: false, coastal: true }, ['explorer'])).toBe('explorer');
+    for (let i = 0; i < 50; i++) {
+      const life = lifeAround(800, rng, 1500);
+      expect(life.born).toBeLessThan(800);
+      expect(life.died!).toBeGreaterThan(800);
+      expect(life.died! - life.born).toBeLessThanOrEqual(84);
+    }
+    expect(lifeAround(1490, rng, 1500).born).toBeLessThan(1490);
+    expect(lifeAround(1499, rng, 1500).died).toBeUndefined();
+    const ctx = { style: STYLES[0].id, homeName: 'Toledo', countryName: 'Castile', religion: 'The Old Way', wars: ['The Long War'] };
+    expect(notableSummary('general', notableTitle('general', rng), rng, ctx)).toMatch(/the Long War/);
+    expect(notableSummary('prophet', 'Prophet', rng, ctx)).toMatch(/The Old Way|Toledo/);
+    expect(notableSummary('builder', 'Architect', rng, ctx)).toMatch(/of Toledo$/);
+    expect(notableSummary('other', '', rng, ctx)).toBe('');
   });
 });

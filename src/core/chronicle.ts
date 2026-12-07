@@ -3,7 +3,7 @@
 import { effectIndex } from './effects';
 import { eventKind, type TargetRef, type World } from './model';
 import { fullCountryName } from '../gen/names';
-import { ageAt, personById, personLabel } from './people';
+import { ageAt, countryOfPerson, kindInfo, kindOf, personById, personLabel } from './people';
 import { evalStep } from './timeline';
 import { warGains, warTally } from './wars';
 
@@ -165,6 +165,54 @@ export function chronicle(world: World): Entry[] {
       open: one ? { type: 'province', id: s.provs[0].id } : undefined,
       touches: new Set(s.provs.map((p) => `province:${p.id}`)),
     });
+  }
+
+  // ---- minorities: the year one first appears, grouped ----
+  const arrivals = new Map<string, { kind: 'culture' | 'religion'; id: number; year: number; provs: { id: number; name: string }[] }>();
+  for (const p of world.provinces)
+    for (const m of p.minorities) {
+      const first = m.share.find((k) => k.v > 0);
+      if (!first || (first.o === 'g' && first.y <= y0)) continue; // the mix a generated world starts with
+      const id = `${m.kind}|${m.id}|${first.y}`;
+      const a = arrivals.get(id) ?? arrivals.set(id, { kind: m.kind, id: m.id, year: first.y, provs: [] }).get(id)!;
+      a.provs.push({ id: p.id, name: evalStep(p.name, first.y) ?? '' });
+    }
+  for (const a of arrivals.values()) {
+    const def = (a.kind === 'culture' ? world.cultures : world.religions).find((t) => t.id === a.id);
+    if (!def) continue;
+    const one = a.provs.length === 1 ? a.provs[0].name : null;
+    out.push({
+      year: a.year,
+      kind: 'faith',
+      icon: a.kind === 'religion' ? '🕯️' : '🎭',
+      title: `A ${def.name} minority appears in ${one ?? plural(a.provs.length, 'province')}`,
+      line: one ? '' : listNames(a.provs.map((p) => p.name)),
+      open: one ? { type: 'province', id: a.provs[0].id } : undefined,
+      touches: new Set(a.provs.map((p) => `province:${p.id}`)),
+    });
+  }
+
+  // ---- people who are not rulers: when they die (and, for the ones you wrote, when they are born) ----
+  for (const p of world.people) {
+    const kind = kindOf(world, p);
+    if (kind === 'ruler') continue;
+    const touches = () => {
+      const t = new Set<string>();
+      if (p.home) {
+        t.add(refKey(p.home));
+        if (p.home.type === 'settlement') {
+          const pid = world.map.province[world.settlements.find((s) => s.id === p.home!.id)?.cell ?? -1];
+          if (pid >= 0) t.add(`province:${pid}`);
+        }
+      }
+      const cid = countryOfPerson(world, p, p.born ?? p.died ?? y0);
+      if (cid !== undefined) t.add(`country:${cid}`);
+      return t;
+    };
+    const info = kindInfo(kind);
+    const what = p.title ? '' : kind === 'other' ? '' : info.label.toLowerCase();
+    if (p.born !== undefined && p.o === 'm') out.push({ year: p.born, kind: 'people', icon: info.icon, title: `${personLabel(p)} is born`, line: what, open: { type: 'person', id: p.id }, touches: touches() });
+    if (p.died !== undefined) out.push({ year: p.died, kind: 'people', icon: info.icon, title: `${personLabel(p)} dies`, line: p.summary || (p.born !== undefined ? `aged ${p.died - p.born}` : what), open: { type: 'person', id: p.id }, touches: touches() });
   }
 
   // ---- wars: how they begin and end ----

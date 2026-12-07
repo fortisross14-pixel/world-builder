@@ -2,6 +2,8 @@
 import { peopleAt } from './effects';
 import { alive, type TargetRef, type World } from './model';
 import { ageAt, personLabel, reignsOf } from './people';
+import { shareAt } from './shares';
+import { traitAt } from './political';
 import { evalStep } from './timeline';
 
 export type Fix =
@@ -143,6 +145,47 @@ export function checkWorld(world: World): Issue[] {
       if (e.year < w.start || (w.end !== undefined && e.year > w.end)) {
         const to = e.year < w.start ? w.start : w.end!;
         out.push({ level: 'problem', title: `${e.title} falls outside its war`, line: `${e.year}; ${w.name} is ${w.start}${w.end !== undefined ? `–${w.end}` : ' onwards'}`, open: { type: 'event', id: e.id }, year: e.year, fix: { label: `Move to ${to}`, do: { kind: 'moveEvent', event: e.id, year: to } } });
+      }
+    }
+  }
+
+  // ---- people in events, and long lives ----
+  const ruling = new Set<number>();
+  for (const c of world.countries) for (const k of c.ruler) if (k.v !== null) ruling.add(k.v);
+  for (const e of world.events)
+    for (const pid of e.people ?? []) {
+      const p = world.people.find((x) => x.id === pid);
+      if (!p) continue;
+      if (p.born !== undefined && p.born > e.year) out.push({ level: 'problem', title: `${personLabel(p)} takes part in ${e.title} before being born`, line: `the event is in ${e.year}, born ${p.born}`, open: { type: 'person', id: p.id }, year: e.year });
+      else if (p.died !== undefined && p.died < e.year) out.push({ level: 'problem', title: `${personLabel(p)} takes part in ${e.title} after dying`, line: `the event is in ${e.year}, died ${p.died}`, open: { type: 'person', id: p.id }, year: e.year });
+    }
+  for (const p of world.people) {
+    if (ruling.has(p.id) || p.born === undefined || p.died === undefined) continue;
+    if (p.died - p.born > 110) out.push({ level: 'look', title: `${personLabel(p)} lives to ${p.died - p.born}`, line: `${p.born} – ${p.died}`, open: { type: 'person', id: p.id }, year: Math.min(p.died, y1) });
+  }
+
+  // ---- minorities ----
+  for (const p of world.provinces) {
+    for (const kind of ['culture', 'religion'] as const) {
+      const list = p.minorities.filter((m) => m.kind === kind);
+      if (!list.length) continue;
+      const years = [...new Set(list.flatMap((m) => m.share.map((k) => k.y)))].sort((a, b) => a - b);
+      for (const y of years) {
+        const main = traitAt(p, kind, y);
+        const parts = list.filter((m) => m.id !== main).map((m) => ({ m, pct: shareAt(m.share, y) }));
+        const sum = parts.reduce((n, x) => n + x.pct, 0);
+        const top = parts.sort((a, b) => b.pct - a.pct)[0];
+        const name = evalStep(p.name, y) ?? '';
+        const word = kind === 'culture' ? 'culture' : 'religion';
+        if (sum > 100.5) {
+          out.push({ level: 'problem', title: `The minorities of ${name} add up to ${Math.round(sum)}% in ${y}`, line: `more than everybody who lives there (${word})`, open: { type: 'province', id: p.id }, year: y });
+          break;
+        }
+        if (top && top.pct > 100 - sum + 0.5) {
+          const def = (kind === 'culture' ? world.cultures : world.religions).find((t) => t.id === top.m.id);
+          out.push({ level: 'look', title: `In ${name}, the ${def?.name ?? '?'} minority outnumbers the main ${word} in ${y}`, line: `${Math.round(top.pct)}% against ${Math.round(100 - sum)}%: perhaps it should be the main one`, open: { type: 'province', id: p.id }, year: y });
+          break;
+        }
       }
     }
   }

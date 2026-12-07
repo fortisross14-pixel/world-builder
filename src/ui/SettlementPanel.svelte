@@ -8,10 +8,12 @@
   import HistoryCard from './HistoryCard.svelte';
   import Icon from './Icon.svelte';
   import PopulationView from './PopulationView.svelte';
+  import PeopleView from './PeopleView.svelte';
+  import { notableCount } from '../core/people';
 
   let { id }: { id: number } = $props();
 
-  type Mode = null | 'name' | 'dates' | 'pop';
+  type Mode = null | 'name' | 'dates' | 'pop' | 'people';
   let mode = $state<Mode>(null);
   let draft = $state('');
   let fromDraft = $state('');
@@ -52,6 +54,7 @@
       warn: pop !== undefined && provPop !== undefined && pop > provPop,
       line,
       isCapital: capitalOf !== undefined,
+      people: notableCount(w, { type: 'settlement', id }, year),
     };
   });
 
@@ -117,6 +120,8 @@
         </div>
       {:else if mode === 'pop'}
         <PopulationView settlementId={id} onclose={() => (mode = null)} />
+      {:else if mode === 'people'}
+        <PeopleView target={{ type: 'settlement', id }} onclose={() => (mode = null)} />
       {:else if mode === 'dates'}
         <div class="editor">
           <div class="two">
@@ -163,6 +168,12 @@
             </div>
           {/if}
         </div>
+
+        <button class="card tap" onclick={() => (mode = 'people')}>
+          <div class="label">People worth remembering</div>
+          <div class="headline sm">{d.people.total ? `${d.people.alive} alive in ${app.year}` : 'Nobody yet'}</div>
+          <div class="line">{d.people.total ? `${d.people.total} written in all` : 'generals, prophets, artists…'}</div>
+        </button>
 
         <HistoryCard target={{ type: 'settlement', id }} />
 

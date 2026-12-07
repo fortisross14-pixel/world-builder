@@ -1,14 +1,15 @@
 <script lang="ts">
   import { buildEffectIndex, eventsOn, factor, pulse, trendAt } from '../core/effects';
-  import { EVENT_KINDS, eventKind, type EventType, type Province, type Settlement, type TargetRef, type WorldEvent } from '../core/model';
+  import { EVENT_KINDS, eventKind, type EventType, type PersonKind, type Province, type Settlement, type TargetRef, type WorldEvent } from '../core/model';
+  import { kindInfo, kindOf, livingAt, personLabel } from '../core/people';
   import { ownerAt, provinceOfSettlement } from '../core/political';
   import { sideOf, warById, warsAt } from '../core/wars';
-  import { app, deleteEvent, nameOfTarget, saveEvent, scatter, select, selectionTargets, session, suggestEventTitle } from '../state.svelte';
+  import { addPerson, app, deleteEvent, nameOfTarget, saveEvent, scatter, select, selectionTargets, session, suggestEventTitle } from '../state.svelte';
   import Chart from './Chart.svelte';
   import { compact } from './format';
 
   /** Write a new event (for what is selected on the map), or change the event `id`. */
-  let { id, preset, onclose }: { id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[] }; onclose: () => void } = $props();
+  let { id, preset, onclose }: { id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[]; people?: number[] }; onclose: () => void } = $props();
 
   const w = session.world!;
   const existing = id === undefined ? undefined : w.events.find((e) => e.id === id);
@@ -35,6 +36,37 @@
   let to = $state(Math.min(range[1], app.year + 300));
   let maxLength = $state(3);
   let confirmDelete = $state(false);
+  /** The people who took part. */
+  let people = $state<number[]>([...(existing?.people ?? preset?.people ?? [])]);
+  let picking = $state(false);
+  let query = $state('');
+
+  /** The kind of person an event of each type usually brings forth. */
+  const KIND_FOR: Partial<Record<EventType, PersonKind>> = { battle: 'general', religion: 'prophet', rebellion: 'rebel', construction: 'builder', boom: 'merchant', migration: 'explorer', treaty: 'scholar', person: 'artist' };
+  /** New people typed here: they are only written into the world when the event is saved. */
+  let fresh = $state<string[]>([]);
+  const cast = $derived(people.map((pid) => w.people.find((p) => p.id === pid)).filter((p) => !!p).map((p) => ({ id: p.id, label: personLabel(p), icon: kindInfo(kindOf(w, p)).icon })));
+  const found = $derived.by(() => {
+    if (!picking) return [];
+    const q = query.trim().toLowerCase();
+    const at = Number.isFinite(year) ? year : app.year;
+    return w.people
+      .filter((p) => !people.includes(p.id) && (q ? personLabel(p).toLowerCase().includes(q) : livingAt(p, at) && (p.born !== undefined || p.died !== undefined)))
+      .sort((a, b) => Number(livingAt(b, at)) - Number(livingAt(a, at)) || a.name.localeCompare(b.name))
+      .slice(0, 8)
+      .map((p) => ({ id: p.id, label: personLabel(p), icon: kindInfo(kindOf(w, p)).icon, years: `${p.born ?? '?'}–${p.died ?? ''}` }));
+  });
+  function addExisting(pid: number) {
+    people = [...people, pid];
+    picking = false;
+    query = '';
+  }
+  /** A new person straight from the event: named as typed (or made up), alive in the event's year, living where it happened. */
+  function addNew() {
+    fresh = [...fresh, query.trim()];
+    picking = false;
+    query = '';
+  }
 
   if (!existing) title = suggestEventTitle(type, targets, year);
 
@@ -131,7 +163,8 @@
       app.sheet = { kind: 'chronicle' };
       return;
     }
-    const eid = saveEvent({ id, type, title, summary, year, end: endYear, targets, pct, recovery: pct ? recovery : 0, war: warId });
+    const made = fresh.map((name) => addPerson({ name, title: '', kind: KIND_FOR[type] ?? 'other', born: year - 30, home: targets.length === 1 ? targets[0] : undefined }));
+    const eid = saveEvent({ id, type, title, summary, year, end: endYear, targets, pct, recovery: pct ? recovery : 0, war: warId, people: [...people, ...made] });
     onclose();
     select({ type: 'event', id: eid });
   }
@@ -206,6 +239,35 @@
         <span class="label">In one line (optional)</span>
         <input class="field" bind:value={summary} maxlength="120" placeholder="What happened?" aria-label="Summary" />
       </label>
+    {/if}
+
+    {#if !many}
+      <div>
+        <span class="label">People in it</span>
+        <div class="row wrap where">
+          {#each cast as p (p.id)}
+            <span class="chip">{p.icon} {p.label}<button onclick={() => (people = people.filter((x) => x !== p.id))} aria-label={`Remove ${p.label}`}>✕</button></span>
+          {/each}
+          {#each fresh as name, i}
+            <span class="chip">{kindInfo(KIND_FOR[type] ?? 'other').icon} {name || 'Someone new'}<button onclick={() => (fresh = fresh.filter((_, k) => k !== i))} aria-label={`Remove ${name || 'the new person'}`}>✕</button></span>
+          {/each}
+          {#if !picking}<button class="chip add" onclick={() => (picking = true)}>＋ Person</button>{/if}
+        </div>
+        {#if picking}
+          <div class="pick">
+            <div class="row">
+              <input class="field" bind:value={query} maxlength="50" placeholder="Find someone, or type a new name" aria-label="Find a person" />
+              <button class="btn ghost" onclick={() => ((picking = false), (query = ''))} aria-label="Stop adding people">✕</button>
+            </div>
+            <div class="row wrap">
+              {#each found as p (p.id)}
+                <button class="chip" onclick={() => addExisting(p.id)}>{p.icon} {p.label} <small>{p.years}</small></button>
+              {/each}
+              <button class="chip add" onclick={addNew}>＋ {query.trim() ? `New: ${query.trim()}` : 'Make someone up'}</button>
+            </div>
+          </div>
+        {/if}
+      </div>
     {/if}
 
     {#if wars.list.length}
@@ -355,6 +417,25 @@
   }
   .chip.world {
     background: var(--paper-2);
+  }
+  .chip.add {
+    border-style: dashed;
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .chip small {
+    color: var(--muted);
+    margin-left: 4px;
+  }
+  .pick {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: 6px;
+    padding: 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: #fff;
   }
   .hint {
     font-size: 12.5px;

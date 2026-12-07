@@ -2,11 +2,13 @@
   import { provinceById } from '../core/political';
   import { evalStep } from '../core/timeline';
   import { parseBulk, type BulkItem } from '../gen/bulk';
+  import { PERSON_KINDS, type PersonKind } from '../core/model';
   import { makeName, STYLES } from '../gen/names';
-  import { app, bulkCountries, bulkProvinces, bulkSettlements, GOVERNMENTS, selectedProvinceIds, session } from '../state.svelte';
+  import { personName } from '../gen/people';
+  import { app, bulkCountries, bulkPeople, bulkProvinces, bulkSettlements, GOVERNMENTS, selectedProvinceIds, session } from '../state.svelte';
   import { compact } from './format';
 
-  let { tab: startTab, onclose }: { tab: 'provinces' | 'countries' | 'cities'; onclose: () => void } = $props();
+  let { tab: startTab, onclose }: { tab: 'provinces' | 'countries' | 'cities' | 'people'; onclose: () => void } = $props();
 
   const w = session.world!;
   const selected = selectedProvinceIds();
@@ -20,6 +22,24 @@
   let share = $state(selected.length > 0);
   let cityArea = $state<'selected' | 'any'>(selected.length ? 'selected' : 'any');
   let government = $state('Kingdom');
+  // people
+  let kinds = $state<PersonKind[]>([]);
+  let peopleArea = $state<'selected' | 'any'>(selected.length ? 'selected' : 'any');
+  let from = $state(app.year);
+  let to = $state(app.year);
+  function invent(taken: Set<string>): string {
+    if (tab !== 'people') return makeName(session.rng, style, taken);
+    let name = personName(session.rng, style);
+    for (let i = 0; i < 12 && taken.has(name); i++) name = personName(session.rng, style);
+    taken.add(name);
+    return name;
+  }
+  function switchTab(t: typeof tab) {
+    const swap = (t === 'people') !== (tab === 'people');
+    tab = t;
+    if (swap) rerollAll();
+  }
+  const toggleKind = (k: PersonKind) => (kinds = kinds.includes(k) ? kinds.filter((x) => x !== k) : [...kinds, k]);
   /** Invented names by position; kept while typing so they don't flicker, replaced by the dice. */
   let invented = $state<string[]>([]);
   /** Names the user typed over an invented one. */
@@ -31,6 +51,10 @@
 
   function existingNames(): Set<string> {
     const taken = new Set<string>();
+    if (tab === 'people') {
+      for (const p of w.people) taken.add(p.name);
+      return taken;
+    }
     if (tab === 'cities') for (const s of w.settlements) for (const k of s.name) taken.add(k.v);
     else for (const p of w.provinces) for (const k of p.name) taken.add(k.v);
     for (const c of w.countries) for (const k of c.name) taken.add(k.v);
@@ -45,21 +69,21 @@
     for (const n of invented) taken.add(n);
     for (const it of items) if (it.name) taken.add(it.name);
     const more: string[] = [];
-    for (let i = invented.length; i < need; i++) more.push(makeName(session.rng, style, taken));
+    for (let i = invented.length; i < need; i++) more.push(invent(taken));
     invented = [...invented, ...more];
   });
 
   function rerollAll() {
     const taken = existingNames();
     for (const it of items) if (it.name) taken.add(it.name);
-    invented = items.map(() => makeName(session.rng, style, taken));
+    invented = items.map(() => invent(taken));
     overrides = {};
   }
   function reroll(i: number) {
     const taken = existingNames();
     for (const n of invented) taken.add(n);
     const copy = invented.slice();
-    copy[i] = makeName(session.rng, style, taken);
+    copy[i] = invent(taken);
     invented = copy;
     const o = { ...overrides };
     delete o[i];
@@ -85,12 +109,21 @@
     return dup;
   });
   const named = $derived(items.filter((it) => it.name).length);
-  const noun = $derived(tab === 'provinces' ? (chips.length === 1 ? 'province' : 'provinces') : tab === 'cities' ? (chips.length === 1 ? 'city' : 'cities') : chips.length === 1 ? 'country' : 'countries');
-  const canPlace = $derived(tab === 'countries' || (tab === 'cities' ? (cityArea === 'selected' ? selected.length > 0 : w.provinces.length > 0) : area === 'free' ? freeLand > 0 : selected.length > 0));
+  const noun = $derived(tab === 'people' ? (chips.length === 1 ? 'person' : 'people') : tab === 'provinces' ? (chips.length === 1 ? 'province' : 'provinces') : tab === 'cities' ? (chips.length === 1 ? 'city' : 'cities') : chips.length === 1 ? 'country' : 'countries');
+  const canPlace = $derived(tab === 'countries' || tab === 'people' || (tab === 'cities' ? (cityArea === 'selected' ? selected.length > 0 : w.provinces.length > 0) : area === 'free' ? freeLand > 0 : selected.length > 0));
 
   function confirm() {
     if (!chips.length) return;
-    if (tab === 'provinces') {
+    if (tab === 'people') {
+      const a = Number.isFinite(from) ? from : app.year;
+      bulkPeople(
+        chips.map((c) => ({ name: c.name, made: c.generated })),
+        kinds,
+        peopleArea === 'selected' ? selected.map((id) => ({ type: 'province' as const, id })) : [],
+        a,
+        Number.isFinite(to) ? to : a,
+      );
+    } else if (tab === 'provinces') {
       const final: BulkItem[] = chips.map((c) => ({ name: c.name, pop: c.pop }));
       bulkProvinces(final, area === 'free' ? 'free' : selected, cultureId);
     } else if (tab === 'cities') {
@@ -110,17 +143,18 @@
     </div>
 
     <div class="seg" role="group">
-      <button class:on={tab === 'provinces'} onclick={() => (tab = 'provinces')}>Provinces</button>
-      <button class:on={tab === 'countries'} onclick={() => (tab = 'countries')}>Countries</button>
-      <button class:on={tab === 'cities'} onclick={() => (tab = 'cities')}>Cities</button>
+      <button class:on={tab === 'provinces'} onclick={() => switchTab('provinces')}>Provinces</button>
+      <button class:on={tab === 'countries'} onclick={() => switchTab('countries')}>Countries</button>
+      <button class:on={tab === 'cities'} onclick={() => switchTab('cities')}>Cities</button>
+      <button class:on={tab === 'people'} onclick={() => switchTab('people')}>People</button>
     </div>
 
     <div>
       <div class="label">Names, separated by commas</div>
       <!-- svelte-ignore a11y_autofocus -->
-      <textarea class="field area" rows="2" bind:value={text} autofocus placeholder="Madrid, Toledo, Rennes, Unnamed (*5)" aria-label="Names"></textarea>
+      <textarea class="field area" rows="2" bind:value={text} autofocus placeholder={tab === 'people' ? 'Averroes, Hypatia, Unnamed (*5)' : 'Madrid, Toledo, Rennes, Unnamed (*5)'} aria-label="Names"></textarea>
       <div class="hint muted">
-        <code>Unnamed (*5)</code> or <code>*5</code> invents five names · <code>Port # (*3)</code> numbers them{#if tab !== 'countries'}
+        <code>Unnamed (*5)</code> or <code>*5</code> invents five names · <code>Port # (*3)</code> numbers them{#if tab !== 'countries' && tab !== 'people'}
           · <code>Toledo [2000@100, 40k@1000]</code> adds population by year{/if}
       </div>
     </div>
@@ -177,7 +211,34 @@
       {/if}
     </div>
 
-    {#if tab === 'provinces'}
+    {#if tab === 'people'}
+      <div>
+        <div class="label">What they are (none chosen = a mix)</div>
+        <div class="row wrap">
+          {#each PERSON_KINDS.filter((k) => k.id !== 'ruler' && k.id !== 'other') as k}
+            <button class="chip kindchip" class:on={kinds.includes(k.id)} onclick={() => toggleKind(k.id)}>{k.icon} {k.label}</button>
+          {/each}
+        </div>
+      </div>
+      <div class="opts">
+        <label><span class="label">In their prime from year</span><input class="field" type="number" bind:value={from} /></label>
+        <label><span class="label">to year</span><input class="field" type="number" bind:value={to} /></label>
+      </div>
+      <div>
+        <div class="label">Where did they live?</div>
+        <div class="places">
+          <button class="place" class:on={peopleArea === 'selected'} disabled={!selected.length} onclick={() => (peopleArea = 'selected')}>
+            <strong>In the selection</strong>
+            <span>{selected.length ? `In the ${selected.length} selected province${selected.length === 1 ? '' : 's'}` : 'Select provinces on the map first'}</span>
+          </button>
+          <button class="place" class:on={peopleArea === 'any'} onclick={() => (peopleArea = 'any')}>
+            <strong>Anywhere</strong>
+            <span>In a city of any country standing in those years</span>
+          </button>
+        </div>
+        <div class="hint muted">Each gets a lifetime and a line on what they are remembered for. You can change both.</div>
+      </div>
+    {:else if tab === 'provinces'}
       <div>
         <div class="label">Where do they go?</div>
         <div class="places">
@@ -229,6 +290,9 @@
     flex-direction: column;
     gap: 12px;
   }
+  .sheet > :global(*) {
+    flex-shrink: 0;
+  }
   .head {
     display: flex;
     justify-content: space-between;
@@ -241,11 +305,21 @@
     overflow: hidden;
     align-self: flex-start;
   }
+  .seg {
+    max-width: 100%;
+  }
   .seg button {
     min-height: 42px;
     padding: 0 18px;
     font-weight: 600;
     background: var(--paper-2);
+  }
+  @media (max-width: 480px) {
+    .seg button {
+      padding: 0 9px;
+      font-size: 14px;
+      flex: 1;
+    }
   }
   .seg button.on {
     background: var(--accent);

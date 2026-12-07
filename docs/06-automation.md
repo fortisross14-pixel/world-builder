@@ -111,6 +111,15 @@ On a multi-selection: set **owner**, **culture** or **religion** from the curren
 - **Split in 2, 3, 4 or 6** cuts a province into even pieces along the terrain, names the new ones and shares the people by land.
 - A river drawn by hand follows the finger from cell to cell, stops at the sea, and gets wider downstream by itself.
 
+## 6d. Minorities and people *(as built)*
+
+- **A generated world starts mixed**: along every border between two cultures or two religions, each side gets a minority of the other, larger where more neighbours have it. All minorities together stay under 45%, so the main group is always the largest.
+- **Mix with neighbours** does the same from the current year for the selected provinces. Asking twice adds nothing; "Clear made-up" removes only the minorities never touched by hand.
+- **Add a minority to many provinces** at 5, 10, 20 or 30% from the current year.
+- **Make up people** for a country (1, 2 or 4 per hundred years of its life, spread evenly) or for every country. Each gets a home in one of the country's cities (bigger cities more often), a kind that fits the age (more generals and rebels when the country is at war, prophets where there is a religion, explorers on the coast), a title, a lifetime and one line on what they are remembered for, which can name the city, the religion or a war of their day.
+- **Bulk add → People**: a names line (`Averroes, Hypatia, Unnamed (*4)`), the kinds wanted, the years they were in their prime, and where they lived (the selected provinces, or anywhere).
+- A new event can take a new person straight from a typed name; the person is written into the world when the event is saved, living where it happened.
+
 ## 7. History autopilot *(later, C)*
 
 Over a year range and an area, proposes a draft history from simple, visible rules:
@@ -152,12 +161,15 @@ Runs on demand (and as a badge count). Examples:
 | A country fights in a war while it does not exist | — |
 | A battle falls outside the years of its war | Move it into the war |
 | An event is outside the world's years, or strikes a city or country that does not exist then | — |
+| A person takes part in an event before being born or after dying | — |
+| The minorities of a province add up to more than everybody | — |
 
 | Worth a look | Button |
 |---|---|
 | A country has no land left but never ends | End it in that year |
 | A country never holds any land | — |
 | A capital that is not on its country's land | — |
+| A minority outnumbers the main culture or religion of its province | — |
 | Nobody follows a ruler who died | Empty the throne |
 | A ruler comes to power very old, lives past 110, or rules before the country is founded | — |
 | Hand-typed population that multiplies or falls five-fold within 25 years | — |

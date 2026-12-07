@@ -23,6 +23,7 @@
     riverStart,
     closeWorld,
     createProvincesOnNewLand,
+    editPerson,
     moveSettlement,
     placeSettlement,
     redo,
@@ -92,6 +93,10 @@
     app.rev;
     const s = session.world && app.moving !== null ? settlementById(session.world, app.moving) : undefined;
     return s ? (evalStep(s.name, app.year) ?? '') : null;
+  });
+  const homingName = $derived.by(() => {
+    app.rev;
+    return app.homing !== null ? (session.world?.people.find((p) => p.id === app.homing)?.name ?? null) : null;
   });
   const movingLabelName = $derived.by(() => {
     app.rev;
@@ -248,7 +253,7 @@
     modeMenu = false;
     drawMenu = false;
     if (pointers.size === 1) {
-      const waiting = app.moving !== null || app.placing !== null || app.movingLabel !== null;
+      const waiting = app.moving !== null || app.placing !== null || app.movingLabel !== null || app.homing !== null;
       gesture = waiting || !isStroke(app.tool) ? (app.tool === 'multi' && !waiting ? 'lasso' : 'pan') : 'brush';
       lassoPts = [];
       moved = false;
@@ -373,6 +378,15 @@
         addLabel(wx, wy);
       }
       return keepVisible(x, y);
+    }
+    if (app.homing !== null) {
+      // Somebody's home is being chosen: the tapped city, or the province under the finger.
+      const at = r.pickSettlement(x, y);
+      const prov = at >= 0 ? -1 : r.pick(x, y);
+      if (at < 0 && prov < 0) return;
+      editPerson(app.homing, { home: at >= 0 ? { type: 'settlement', id: at } : { type: 'province', id: prov } });
+      app.homing = null;
+      return;
     }
     if (app.placing) {
       // A battle is being placed: the tapped city or province becomes where it was fought.
@@ -622,6 +636,11 @@
       <span>Tap the new place for <strong>{movingLabelName}</strong></span>
       <button class="btn small" onclick={() => (app.movingLabel = null)}>Cancel</button>
     </div>
+  {:else if app.homing !== null && homingName !== null}
+    <div class="brushbar hintbar">
+      <span>Tap the city or province where <strong>{homingName}</strong> lived</span>
+      <button class="btn small" onclick={() => (app.homing = null)}>Cancel</button>
+    </div>
   {:else if app.placing}
     <div class="brushbar hintbar">
       <span>Tap where the battle of <strong>{app.year}</strong> was fought</span>
@@ -706,7 +725,7 @@
   <TimeBar />
 
   {#if app.toast}
-    <div class="toast" class:low={isDraw(app.tool) || app.tool === 'city' || app.moving !== null || app.movingLabel !== null || !!app.placing} role="status">
+    <div class="toast" class:low={isDraw(app.tool) || app.tool === 'city' || app.moving !== null || app.movingLabel !== null || app.homing !== null || !!app.placing} role="status">
       <span>{app.toast.text}</span>
       {#if app.toast.undo}
         <button

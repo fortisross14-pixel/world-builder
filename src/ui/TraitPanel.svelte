@@ -2,12 +2,12 @@
   import { traitAt, type TraitKind } from '../core/political';
   import { mulberry32 } from '../core/rng';
   import { sampleYears, traitSeries } from '../core/series';
-  import { peopleAt } from '../core/effects';
+  import { followersAt, sharesAt } from '../core/shares';
   import { makeName, STYLES } from '../gen/names';
   import { COLORS } from '../gen/world';
   import { app, deleteTrait, editTrait, select, session, setMode, setYear, suggestTraitName } from '../state.svelte';
   import Chart from './Chart.svelte';
-  import { area, fmt, trend } from './format';
+  import { fmt, trend } from './format';
   import Icon from './Icon.svelte';
 
   /** Panel for one culture or one religion. */
@@ -32,17 +32,13 @@
     const t = (kind === 'culture' ? w.cultures : w.religions).find((x) => x.id === id);
     if (!t) return null;
     const mine = w.provinces.filter((p) => traitAt(p, kind, year) === id);
-    let land = 0,
-      people = 0,
-      known = false;
-    for (const p of mine) {
-      land += r?.topo.provinces.get(p.id)?.area ?? 0;
-      const v = peopleAt(w, p, year);
-      if (v !== undefined) {
-        people += v;
-        known = true;
-      }
-    }
+    let land = 0;
+    for (const p of mine) land += r?.topo.provinces.get(p.id)?.area ?? 0;
+    // People are counted wherever they live: where this is the main one, and where it is a minority.
+    const total = followersAt(w, kind, id, year);
+    const known = total !== undefined;
+    const people = total ?? 0;
+    const minor = w.provinces.filter((p) => p.minorities.length && sharesAt(p, kind, year).some((s) => !s.main && s.id === id)).length;
     const pts = traitSeries(w, kind, id, sampleYears(w.meta.years, [], 80));
     const before = year - 100 >= w.meta.years[0] ? traitSeries(w, kind, id, [year - 100])[0]?.[1] : undefined;
     const style = kind === 'culture' ? (t as { style?: string }).style : undefined;
@@ -50,6 +46,7 @@
     return {
       t,
       ids: mine.map((p) => p.id),
+      minor,
       land,
       people: known ? people : undefined,
       pts,
@@ -147,7 +144,7 @@
         <div class="card">
           <div class="label">People in {app.year}</div>
           <div class="headline num">{d.people !== undefined ? fmt(d.people) : d.ids.length ? 'Not set' : 'None'}</div>
-          <div class="line">{d.ids.length} province{d.ids.length === 1 ? '' : 's'}{d.land ? ` · ${area(d.land)}` : ''}{d.trend ? ` · ${d.trend}` : ''}</div>
+          <div class="line">main in {d.ids.length} province{d.ids.length === 1 ? '' : 's'}{d.minor ? ` · a minority in ${d.minor}` : ''}{d.trend ? ` · ${d.trend}` : ''}</div>
           {#if d.pts.length > 1}
             <Chart lines={[{ pts: d.pts, color: d.t.color }]} year={app.year} range={d.range} height={120} ontap={setYear} />
           {/if}

@@ -1,6 +1,6 @@
 import type { Origin, Timeline } from './timeline';
 
-export const FORMAT_VERSION = 6;
+export const FORMAT_VERSION = 7;
 
 export type StartKind = 'geography' | 'political' | 'blank';
 export type Preset = 'continent' | 'archipelago' | 'supercontinent' | 'inlandsea' | 'island';
@@ -31,6 +31,17 @@ export interface MapData {
   province: Int32Array; // per cell: province id, or -1 (sea / unassigned land)
 }
 
+/**
+ * A smaller group living in a province beside its main culture or religion.
+ * `share` is its part of the province's people in percent: nothing before the first figure,
+ * a straight line between figures, and the last figure from then on.
+ */
+export interface Minority {
+  kind: 'culture' | 'religion';
+  id: number;
+  share: Timeline<number>;
+}
+
 export interface Province {
   id: number;
   name: Timeline<string>;
@@ -38,6 +49,7 @@ export interface Province {
   culture: Timeline<number>;
   religion: Timeline<number | null>; // religion id; nothing before its first keyframe
   population: Timeline<number>; // people living in the province (settlements included)
+  minorities: Minority[];
   notes?: string;
 }
 
@@ -98,6 +110,7 @@ export interface WorldEvent {
   pct: number; // effect on people at full strength, in percent (0 = none)
   recovery: number; // years for the effect to fade away again (0 = it stays for good)
   war?: number; // a battle fought in this war
+  people?: number[]; // who took part: person ids
   o: Origin;
 }
 
@@ -139,6 +152,21 @@ export interface War {
   o: Origin;
 }
 
+export type PersonKind = 'ruler' | 'general' | 'prophet' | 'scholar' | 'artist' | 'explorer' | 'merchant' | 'builder' | 'rebel' | 'other';
+
+export const PERSON_KINDS: { id: PersonKind; label: string; icon: string }[] = [
+  { id: 'ruler', label: 'Ruler', icon: '👑' },
+  { id: 'general', label: 'General', icon: '⚔️' },
+  { id: 'prophet', label: 'Prophet', icon: '🕯️' },
+  { id: 'scholar', label: 'Scholar', icon: '📜' },
+  { id: 'artist', label: 'Artist', icon: '🎨' },
+  { id: 'explorer', label: 'Explorer', icon: '🧭' },
+  { id: 'merchant', label: 'Merchant', icon: '💰' },
+  { id: 'builder', label: 'Builder', icon: '🏗️' },
+  { id: 'rebel', label: 'Rebel', icon: '✊' },
+  { id: 'other', label: 'Other', icon: '✒️' },
+];
+
 /** Someone with a name and a lifetime. Rulers are people named in a country's `ruler` timeline. */
 export interface Person {
   id: number;
@@ -148,6 +176,8 @@ export interface Person {
   born?: number;
   died?: number;
   summary: string; // one short line
+  kind?: PersonKind; // what they are remembered as; missing = a ruler if they held a throne, else 'other'
+  home?: TargetRef; // where they lived: a city, a province or a country
   o: Origin;
 }
 
@@ -251,6 +281,7 @@ export function migrate(world: World): World {
   for (const p of world.provinces) {
     p.population ??= [];
     p.religion ??= [];
+    p.minorities ??= [];
   }
   for (const c of world.countries) {
     c.capital ??= [];

@@ -15,7 +15,7 @@
     { id: 'all', label: 'All' },
     { id: 'event', label: 'Events' },
     { id: 'war', label: 'Wars' },
-    { id: 'people', label: 'Rulers' },
+    { id: 'people', label: 'People' },
     { id: 'border', label: 'Borders' },
     { id: 'city', label: 'Cities' },
     { id: 'faith', label: 'Faith & culture' },

@@ -3,17 +3,19 @@ import { buildMesh, type Mesh } from './core/mesh';
 import { chronicle, type Entry } from './core/chronicle';
 import { invalidateEffects } from './core/effects';
 import type { Fix } from './core/check';
-import { alive, migrate, type Country, type EventType, type LabelKind, type MapLabel, type Person, type TargetRef, type War, type World, type WorldEvent } from './core/model';
-import { personById, reignsOfPerson } from './core/people';
+import { alive, migrate, type Country, type EventType, type LabelKind, type MapLabel, type Person, type PersonKind, type TargetRef, type War, type World, type WorldEvent } from './core/model';
+import { countryOfPerson, kindOf, personById, primeOf, reignsOfPerson } from './core/people';
+import { minorityOf, shareAt } from './core/shares';
 import { countryById, ownerAt, populationOf, provinceById, provinceOfSettlement, provincesOf, settlementById, traitAt, type TraitKind } from './core/political';
 import { mulberry32, type Rng } from './core/rng';
 import { evalNumber, evalStep, indexAt, key, removeKey, setKey, type Timeline } from './core/timeline';
-import { unlinkWar, warBetween, warById, warGains } from './core/wars';
+import { unlinkWar, warBetween, warById, warGains, warsOf } from './core/wars';
 import type { BulkItem } from './gen/bulk';
 import { eventTitle, scatterEvents } from './gen/events';
 import { distribute } from './gen/fill';
 import { GOVERNMENTS, makeName, religionName, STYLES } from './gen/names';
-import { generateRulers, houseName, personName, rulerTitle } from './gen/people';
+import { generateRulers, houseName, lifeAround, notableSummary, notableTitle, personName, pickNotableKind, rulerTitle } from './gen/people';
+import { blendBorders, clearGeneratedMinorities } from './gen/minorities';
 import { planCampaign, warName } from './gen/wars';
 import { autoLabels, kindAt, labelName, styleAt } from './gen/labels';
 import { extendPath, riversNear } from './gen/rivers';
@@ -47,9 +49,9 @@ export const app = $state({
   sheet: null as
     | null
     | { kind: 'fill'; ids: number[]; of?: PopType }
-    | { kind: 'bulk'; tab: 'provinces' | 'countries' | 'cities' }
+    | { kind: 'bulk'; tab: 'provinces' | 'countries' | 'cities' | 'people' }
     | { kind: 'search' }
-    | { kind: 'event'; id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[] } }
+    | { kind: 'event'; id?: number; preset?: { type: EventType; war?: number; targets: TargetRef[]; people?: number[] } }
     | { kind: 'war'; id?: number; attackers?: number[] }
     | { kind: 'chronicle'; scope?: TargetRef }
     | { kind: 'check' },
@@ -57,6 +59,8 @@ export const app = $state({
   moving: null as number | null,
   /** A battle waiting for a tap on the map to say where it was fought. */
   placing: null as null | { war: number },
+  /** A person waiting for a tap on the map to say where they lived. */
+  homing: null as number | null,
   /** A place name waiting for a tap on the map to say where it moves to. */
   movingLabel: null as number | null,
   /** Borders tool: the next stroke starts a brand-new province. */
@@ -89,6 +93,7 @@ export function openWorld(world: World, mesh?: Mesh) {
   app.selection = null;
   app.moving = null;
   app.placing = null;
+  app.homing = null;
   app.movingLabel = null;
   app.newProvince = false;
   app.riverErase = false;
@@ -229,6 +234,7 @@ function validateSelection() {
   const lists = { province: w.provinces, country: w.countries, settlement: w.settlements, culture: w.cultures, religion: w.religions, event: w.events, war: w.wars, person: w.people, label: w.labels };
   if (!lists[s.type].some((e) => e.id === s.id)) select(null);
   if (app.movingLabel !== null && !w.labels.some((e) => e.id === app.movingLabel)) app.movingLabel = null;
+  if (app.homing !== null && !w.people.some((e) => e.id === app.homing)) app.homing = null;
   if (app.placing && !w.wars.some((x) => x.id === app.placing!.war)) app.placing = null;
   if (app.moving !== null && !w.settlements.some((e) => e.id === app.moving)) app.moving = null;
 }
@@ -830,6 +836,7 @@ export function deleteTrait(kind: TraitKind, id: number) {
       w.religions = w.religions.filter((x) => x.id !== id);
       for (const p of w.provinces) p.religion = p.religion.filter((k) => k.v !== id);
     }
+    for (const p of w.provinces) p.minorities = p.minorities.filter((m) => m.kind !== kind || m.id !== id);
   });
   toast(`Deleted ${t.name}`, true);
 }
@@ -838,7 +845,7 @@ export function deleteTrait(kind: TraitKind, id: number) {
  * From the current year these provinces have this culture / religion (null = no religion).
  * With `span` > 0 the change spreads over that many years, starting next to where it already is.
  */
-export function setTrait(kind: TraitKind, ids: number[], value: number | null, span = 0) {
+export function setTrait(kind: TraitKind, ids: number[], value: number | null, span = 0, keep = 0) {
   const w = session.world!;
   const year = app.year;
   const r = session.renderer;
@@ -856,6 +863,40 @@ export function setTrait(kind: TraitKind, ids: number[], value: number | null, s
       if (!p) continue;
       const y = when.get(id) ?? year;
       const o = when.size ? 'g' : 'm';
+      const old = traitAt(p, kind, y);
+      if (old !== value) {
+        // The people who were the main group stay on as a minority, if asked.
+        if (keep > 0 && old !== undefined) {
+          let m = minorityOf(p, kind, old);
+          if (!m) p.minorities.push((m = { kind, id: old, share: [] }));
+          m.share = m.share.filter((k) => k.y < y);
+          setKey(m.share, key(y, keep, o));
+        }
+        // The other minorities make room, so the new main group is not the smallest of them all.
+        const others = p.minorities.filter((m) => m.kind === kind && m.id !== value && m.id !== old);
+        const sum = others.reduce((n, m) => n + shareAt(m.share, y), 0);
+        const room = Math.max(0, 100 - keep - Math.max(keep + 5, 35));
+        if (value !== null && sum > room) {
+          const f = room / sum;
+          for (const m of others) {
+            const before = shareAt(m.share, y - 1),
+              at = shareAt(m.share, y);
+            for (const k of m.share) if (k.y > y) k.v = Math.round(k.v * f);
+            if (before > 0 && !m.share.some((k) => k.y === y - 1)) setKey(m.share, key(y - 1, Math.round(before), 'g'));
+            setKey(m.share, key(y, Math.round(at * f), m.share.find((k) => k.y === y)?.o ?? 'g'));
+          }
+        }
+        // The new main group stops being counted as a minority.
+        const was = value === null ? undefined : minorityOf(p, kind, value);
+        if (was) {
+          const before = shareAt(was.share, y - 1);
+          was.share = was.share.filter((k) => k.y < y - 1);
+          if (was.share.length || before > 0) {
+            setKey(was.share, key(y - 1, Math.round(before), 'g'));
+            setKey(was.share, key(y, 0, 'g'));
+          } else p.minorities = p.minorities.filter((m) => m !== was);
+        }
+      }
       if (kind === 'culture') {
         // Later changes inside the spreading window would undo it: drop them.
         if (when.size) p.culture = p.culture.filter((k) => k.y < year || k.y > year + span);
@@ -882,6 +923,75 @@ export function removeTraitKey(kind: TraitKind, provinceId: number, year: number
   });
 }
 
+// ---------- minorities ----------
+
+/** From the current year, this many percent of the people of these provinces are of this culture / religion. */
+export function setMinority(kind: TraitKind, ids: number[], id: number, pct: number) {
+  const w = session.world!;
+  const year = app.year;
+  const value = Math.max(0, Math.min(95, Math.round(pct)));
+  let n = 0;
+  exec('minority', 'political', () => {
+    for (const pid of ids) {
+      const p = provinceById(w, pid);
+      if (!p || traitAt(p, kind, year) === id) continue;
+      let m = minorityOf(p, kind, id);
+      if (!m) {
+        if (value === 0) continue;
+        p.minorities.push((m = { kind, id, share: [] }));
+      }
+      setKey(m.share, key(year, value, 'm'));
+      // A minority that was never more than nothing is not worth keeping.
+      if (m.share.every((k) => k.v <= 0)) p.minorities = p.minorities.filter((x) => x !== m);
+      n++;
+    }
+  });
+  return n;
+}
+
+export function removeMinorityKey(provinceId: number, kind: TraitKind, id: number, year: number) {
+  const w = session.world!;
+  exec('remove figure', 'political', () => {
+    const p = provinceById(w, provinceId);
+    const m = p && minorityOf(p, kind, id);
+    if (!p || !m) return;
+    removeKey(m.share, year);
+    if (!m.share.length) p.minorities = p.minorities.filter((x) => x !== m);
+  });
+}
+
+/** Take a minority out of these provinces, for all of history. */
+export function removeMinority(kind: TraitKind, ids: number[], id: number) {
+  const w = session.world!;
+  const set = new Set(ids);
+  exec('remove minority', 'political', () => {
+    for (const p of w.provinces) if (set.has(p.id)) p.minorities = p.minorities.filter((m) => m.kind !== kind || m.id !== id);
+  });
+  toast('Minority removed', true);
+}
+
+/** Made-up minorities from the neighbours, from the current year. */
+export function blendSelected(kind: TraitKind, ids: number[]) {
+  const w = session.world!;
+  const r = session.renderer;
+  if (!r) return 0;
+  let n = 0;
+  exec('mix with neighbours', 'political', () => {
+    n = blendBorders(w, r.topo, ids, kind, app.year, session.rng);
+  });
+  toast(n ? `Added ${n} minorit${n === 1 ? 'y' : 'ies'} from ${app.year}` : 'The neighbours are the same, or already mixed in', n > 0);
+  return n;
+}
+
+export function clearMadeUpMinorities(kind: TraitKind, ids: number[]) {
+  const w = session.world!;
+  let n = 0;
+  exec('remove made-up minorities', 'political', () => {
+    n = clearGeneratedMinorities(w, ids, kind);
+  });
+  toast(n ? `Removed ${n} made-up minorit${n === 1 ? 'y' : 'ies'}` : 'No made-up minorities here', n > 0);
+}
+
 // ---------- events ----------
 
 /** Drop event targets that no longer exist. An event that loses all its targets is removed (it would otherwise hit the whole world). */
@@ -892,6 +1002,10 @@ function pruneTargets(w: World) {
     e.targets = e.targets.filter((t) => have[t.type].has(t.id));
     return e.targets.length > 0;
   });
+  // People keep a home only while it exists, and events only name people who do.
+  const persons = new Set(w.people.map((p) => p.id));
+  for (const p of w.people) if (p.home && !have[p.home.type].has(p.home.id)) delete p.home;
+  for (const e of w.events) if (e.people) e.people = e.people.filter((id) => persons.has(id));
   // A war needs somebody on both sides.
   for (const x of w.wars) {
     x.attackers = x.attackers.filter((id) => have.country.has(id));
@@ -954,6 +1068,7 @@ export function saveEvent(draft: Omit<WorldEvent, 'id' | 'o'> & { id?: number })
     pct: Math.max(-95, Math.min(500, Math.round(draft.pct || 0))),
     recovery: Math.max(0, Math.round(draft.recovery || 0)),
     war: draft.type === 'battle' && draft.war !== undefined && warById(w, draft.war) ? draft.war : undefined,
+    people: draft.people?.some((pid) => personById(w, pid)) ? [...new Set(draft.people)].filter((pid) => personById(w, pid)) : undefined,
   };
   exec(draft.id === undefined ? 'new event' : 'edit event', 'political', () => {
     const old = w.events.find((e) => e.id === draft.id);
@@ -1137,6 +1252,8 @@ export function endRule(countryId: number) {
 function dropOrphans(w: World, ids: Iterable<number | null>) {
   const used = new Set<number>();
   for (const c of w.countries) for (const k of c.ruler) if (k.v !== null) used.add(k.v);
+  for (const p of w.people) if (p.kind && p.kind !== 'ruler') used.add(p.id);
+  for (const e of w.events) for (const id of e.people ?? []) used.add(id);
   const drop = new Set([...ids].filter((id): id is number => id !== null && !used.has(id)));
   if (drop.size) w.people = w.people.filter((p) => !drop.has(p.id));
 }
@@ -1210,7 +1327,7 @@ export function clearGeneratedRulers(countryId: number) {
   toast(`Removed ${n} generated ruler${n === 1 ? '' : 's'}`, true);
 }
 
-export function editPerson(id: number, patch: Partial<Pick<Person, 'name' | 'title' | 'house' | 'summary'>> & { born?: number | null; died?: number | null }) {
+export function editPerson(id: number, patch: Partial<Pick<Person, 'name' | 'title' | 'house' | 'summary' | 'kind'>> & { born?: number | null; died?: number | null; home?: TargetRef | null }) {
   const w = session.world!;
   exec('edit person', 'political', () => {
     const p = personById(w, id);
@@ -1222,6 +1339,9 @@ export function editPerson(id: number, patch: Partial<Pick<Person, 'name' | 'tit
     if (patch.born !== undefined) p.born = patch.born === null || !Number.isFinite(patch.born) ? undefined : Math.round(patch.born);
     if (patch.died !== undefined) p.died = patch.died === null || !Number.isFinite(patch.died) ? undefined : Math.round(patch.died);
     if (p.born !== undefined && p.died !== undefined && p.died < p.born) p.died = p.born;
+    if (patch.kind) p.kind = patch.kind;
+    if (patch.home === null) delete p.home;
+    else if (patch.home) p.home = { ...patch.home };
     p.o = 'm';
   });
 }
@@ -1232,9 +1352,162 @@ export function deletePerson(id: number) {
   if (!p) return;
   exec('delete person', 'political', () => {
     for (const c of w.countries) c.ruler = c.ruler.filter((k) => k.v !== id);
+    for (const e of w.events) if (e.people) e.people = e.people.filter((x) => x !== id);
     w.people = w.people.filter((x) => x.id !== id);
   });
   toast(`Deleted ${p.name}`, true);
+}
+
+// ---------- notable people ----------
+
+/** The name of a place in a year, and the country it belongs to then. */
+function placeOf(w: World, home: TargetRef | undefined, year: number): { name: string; country?: number; province?: number } {
+  if (!home) return { name: '' };
+  if (home.type === 'country') return { name: countryLabel(w, home.id, year), country: home.id };
+  const s = home.type === 'settlement' ? settlementById(w, home.id) : undefined;
+  const p = home.type === 'province' ? provinceById(w, home.id) : s && provinceOfSettlement(w, s);
+  const owner = p ? evalStep(p.owner, year, 'none') : undefined;
+  return { name: evalStep((s ?? p)?.name ?? [], Math.max(year, s?.lifespan.from ?? year)) ?? '', country: owner ?? undefined, province: p?.id };
+}
+
+function notableContext(w: World, home: TargetRef | undefined, prime: number, grown: [number, number]) {
+  const place = placeOf(w, home, prime);
+  const prov = place.province !== undefined ? provinceById(w, place.province) : undefined;
+  const faith = prov ? w.religions.find((x) => x.id === traitAt(prov, 'religion', prime)) : undefined;
+  const culture = prov ? w.cultures.find((x) => x.id === traitAt(prov, 'culture', prime)) : undefined;
+  const wars = place.country === undefined ? [] : warsOf(w, place.country).filter((x) => x.start <= grown[1] && (x.end ?? x.start) >= grown[0]);
+  return {
+    place,
+    style: culture?.style ?? countryStyle(w, place.country),
+    coastal: !!(prov && session.renderer?.topo.provinces.get(prov.id)?.coastal),
+    ctx: { style: culture?.style ?? countryStyle(w, place.country), homeName: home?.type === 'country' ? '' : place.name, countryName: place.country !== undefined ? countryLabel(w, place.country, prime) : place.name, religion: faith?.name, wars: wars.map((x) => x.name) },
+    wars: wars.length,
+    religion: !!faith,
+  };
+}
+
+/** A name and title for a new person of some kind, in the style of the place they live in. */
+export function suggestNotable(kind: PersonKind, home?: TargetRef): { name: string; title: string } {
+  const w = session.world!;
+  const c = notableContext(w, home, app.year, [app.year, app.year]);
+  return { name: personName(session.rng, c.style), title: notableTitle(kind, session.rng) };
+}
+
+/** What a person might be remembered for, made up from their kind, home and the wars of their day. */
+export function suggestSummary(id: number): string {
+  const w = session.world!;
+  const p = personById(w, id);
+  if (!p) return '';
+  const prime = primeOf(p, app.year);
+  const c = notableContext(w, p.home, prime, [(p.born ?? prime - 20) + 18, p.died ?? prime + 25]);
+  return notableSummary(kindOf(w, p), p.title, session.rng, c.ctx);
+}
+
+export function addPerson(draft: { name: string; title: string; kind: PersonKind; born?: number; died?: number; home?: TargetRef; summary?: string }): number {
+  const w = session.world!;
+  let id = -1;
+  exec('new person', 'political', () => {
+    const fresh = suggestNotable(draft.kind, draft.home);
+    const born = draft.born !== undefined && Number.isFinite(draft.born) ? Math.round(draft.born) : undefined;
+    const died = draft.died !== undefined && Number.isFinite(draft.died) ? Math.round(draft.died) : undefined;
+    w.people.push({ id: (id = w.nextId++), name: draft.name.trim() || fresh.name, title: draft.title.trim(), house: '', born, died: died !== undefined && born !== undefined && died < born ? born : died, summary: draft.summary?.trim() ?? '', kind: draft.kind, home: draft.home ? { ...draft.home } : undefined, o: 'm' });
+  });
+  return id;
+}
+
+/** Cities, provinces and countries a made-up person of this country could call home in a year. */
+function pickHome(w: World, countryId: number, year: number): TargetRef {
+  const owned = new Set(provincesOf(w, countryId, year).map((p) => p.id));
+  const cities = w.settlements.filter((s) => alive(s.lifespan, year) && owned.has(w.map.province[s.cell]));
+  if (cities.length) {
+    // Big cities are home to more of the people worth remembering.
+    const weights = cities.map((s) => Math.sqrt(Math.max(400, evalNumber(s.population, year) ?? 2000)));
+    let roll = session.rng() * weights.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < cities.length; i++) if ((roll -= weights[i]) <= 0) return { type: 'settlement', id: cities[i].id };
+    return { type: 'settlement', id: cities[cities.length - 1].id };
+  }
+  const list = [...owned];
+  return list.length ? { type: 'province', id: list[Math.floor(session.rng() * list.length)] } : { type: 'country', id: countryId };
+}
+
+function makeNotable(w: World, countryId: number, prime: number, kinds: PersonKind[] | undefined, name?: string): Person {
+  const home = pickHome(w, countryId, prime);
+  const life = lifeAround(prime, session.rng, w.meta.years[1]);
+  const c = notableContext(w, home, prime, [life.born + 18, life.died ?? prime + 25]);
+  const kind = pickNotableKind(session.rng, { wars: c.wars, religion: c.religion, coastal: c.coastal }, kinds);
+  const title = notableTitle(kind, session.rng);
+  return { id: w.nextId++, name: name ?? personName(session.rng, c.style), title, house: '', ...life, summary: notableSummary(kind, title, session.rng, c.ctx), kind, home, o: 'g' };
+}
+
+/** Make up notable people for some countries: about `perCentury` in every hundred years each country exists, between two years. */
+export function addNotables(countryIds: number[], perCentury: number, from: number, to: number, kinds?: PersonKind[]): number {
+  const w = session.world!;
+  let n = 0;
+  exec('make up people', 'political', () => {
+    for (const cid of countryIds) {
+      const c = countryById(w, cid);
+      if (!c) continue;
+      const a = Math.max(from, c.lifespan.from),
+        b = Math.min(to, c.lifespan.to ?? w.meta.years[1]);
+      if (b < a) continue;
+      const want = ((b - a + 1) / 100) * perCentury;
+      const count = Math.max(1, Math.floor(want) + (session.rng() < want % 1 ? 1 : 0));
+      for (let i = 0; i < count; i++) {
+        // Spread evenly over the years, so no age is left without anybody.
+        w.people.push(makeNotable(w, cid, a + Math.floor(((i + session.rng()) / count) * (b - a + 1)), kinds));
+        n++;
+      }
+    }
+  });
+  toast(n ? `Added ${n} ${n === 1 ? 'person' : 'people'}${countryIds.length > 1 ? ` in ${countryIds.length} countries` : ''}` : 'These countries do not exist in those years', n > 0);
+  return n;
+}
+
+/** Remove the made-up notable people of some countries (those never touched by hand). */
+export function clearMadeUpNotables(countryIds: number[]) {
+  const w = session.world!;
+  const set = new Set(countryIds);
+  const ruling = new Set<number>();
+  for (const c of w.countries) for (const k of c.ruler) if (k.v !== null) ruling.add(k.v);
+  const gone = new Set(w.people.filter((p) => p.o === 'g' && p.kind && p.kind !== 'ruler' && !ruling.has(p.id) && set.has(countryOfPerson(w, p, app.year) ?? -1)).map((p) => p.id));
+  if (!gone.size) return toast('No made-up people here');
+  exec('remove made-up people', 'political', () => {
+    w.people = w.people.filter((p) => !gone.has(p.id));
+    for (const e of w.events) if (e.people) e.people = e.people.filter((id) => !gone.has(id));
+  });
+  toast(`Removed ${gone.size} made-up ${gone.size === 1 ? 'person' : 'people'}`, true);
+}
+
+/** Many people at once from a names line. Each lives in one of `homes` (or anywhere, when there are none), in their prime between two years. */
+export function bulkPeople(items: { name?: string; made?: boolean }[], kinds: PersonKind[], homes: TargetRef[], from: number, to: number): number {
+  const w = session.world!;
+  const ids: number[] = [];
+  exec('add people', 'political', () => {
+    const a = Math.min(from, to),
+      b = Math.max(from, to);
+    for (const item of items) {
+      const prime = a + Math.floor(session.rng() * (b - a + 1));
+      const home = homes.length ? homes[Math.floor(session.rng() * homes.length)] : undefined;
+      // Without a place, they come from any country standing in that year.
+      const standing = w.countries.filter((c) => alive(c.lifespan, prime));
+      const cid = home ? placeOf(w, home, prime).country : standing.length ? standing[Math.floor(session.rng() * standing.length)].id : undefined;
+      let p: Person;
+      if (home || cid === undefined) {
+        const life = lifeAround(prime, session.rng, w.meta.years[1]);
+        const c = notableContext(w, home, prime, [life.born + 18, life.died ?? prime + 25]);
+        const kind = pickNotableKind(session.rng, { wars: c.wars, religion: c.religion, coastal: c.coastal }, kinds);
+        const title = notableTitle(kind, session.rng);
+        p = { id: w.nextId++, name: item.name ?? personName(session.rng, c.style), title, house: '', ...life, summary: notableSummary(kind, title, session.rng, c.ctx), kind, home: home ? { ...home } : undefined, o: item.name && !item.made ? 'm' : 'g' };
+      } else {
+        p = makeNotable(w, cid, prime, kinds, item.name);
+        if (item.name && !item.made) p.o = 'm';
+      }
+      w.people.push(p);
+      ids.push(p.id);
+    }
+  });
+  toast(`Added ${ids.length} ${ids.length === 1 ? 'person' : 'people'}`, true);
+  return ids.length;
 }
 
 let chronicleRev = -1;
@@ -1269,7 +1542,9 @@ export function jumpTo(ref: TargetRef | { type: 'event' | 'war' | 'person' | 'la
       targets = gains.length ? gains.map((g) => ({ type: 'province' as const, id: g.province })) : [...(x?.attackers ?? []), ...(x?.defenders ?? [])].map((id) => ({ type: 'country' as const, id }));
     } else {
       const reign = reignsOfPerson(w, ref.id).find((q) => q.from <= app.year && (q.to === undefined || q.to >= app.year)) ?? reignsOfPerson(w, ref.id)[0];
+      const home = personById(w, ref.id)?.home;
       if (reign) targets = [{ type: 'country', id: reign.country }];
+      else if (home) targets = [home];
     }
     const at = targets.length ? r.eventPlace(targets) : null;
     if (at) focusOn(at[0], at[1], 1);

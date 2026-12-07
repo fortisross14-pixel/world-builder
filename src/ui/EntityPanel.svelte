@@ -1,5 +1,7 @@
 <script lang="ts">
-  import { alive, BIOME_NAMES } from '../core/model';
+  import { alive, BIOME_NAMES, type Province } from '../core/model';
+  import { groupShares, roundShares, sharesAt } from '../core/shares';
+  import PeopleView from './PeopleView.svelte';
   import { capitalsAt, countryById, ownerAt, populationOf, provinceById, provincesOf, settlementsAt, traitAt, type TraitKind } from '../core/political';
   import { peopleAt } from '../core/effects';
   import { evalStep, indexAt } from '../core/timeline';
@@ -19,11 +21,11 @@
   import WarPanel from './WarPanel.svelte';
   import LabelPanel from './LabelPanel.svelte';
   import WarsView from './WarsView.svelte';
-  import { ageAt, personLabel, rulerAt } from '../core/people';
+  import { ageAt, notableCount, personLabel, rulerAt } from '../core/people';
   import { enemiesAt, warsAt, warsOf } from '../core/wars';
   import HistoryCard from './HistoryCard.svelte';
 
-  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion' | 'rulers' | 'wars';
+  type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion' | 'rulers' | 'wars' | 'people';
   let mode = $state<Mode>(null);
   let draft = $state('');
   let fromDraft = $state('');
@@ -49,8 +51,12 @@
   });
 
   // While something waits for a tap on the map to be moved there, the panel gets out of the way.
+  let waited = false;
   $effect(() => {
-    if (app.moving !== null || app.movingLabel !== null) collapsed = true;
+    const waiting = app.moving !== null || app.movingLabel !== null || app.homing !== null;
+    if (waiting) collapsed = true;
+    else if (waited) collapsed = false; // and comes back once the tap is made
+    waited = waiting;
   });
 
   let panel = $state<HTMLElement>();
@@ -71,25 +77,21 @@
       .map((s) => ({ id: s.id, name: evalStep(s.name, year) ?? '', pop: peopleAt(w, s, year) }))
       .sort((a, b) => (b.pop ?? -1) - (a.pop ?? -1) || a.name.localeCompare(b.name));
   }
-  /** The most common culture / religion among some provinces, and how many others there are. */
-  function mostly(provinces: { id: number }[], kind: TraitKind, year: number) {
+  /** The largest culture / religion among the people of some provinces (minorities counted), its share, and how many others there are. */
+  function mostly(provinces: Province[], kind: TraitKind, year: number) {
     const w = session.world!;
-    const count = new Map<number, number>();
-    for (const p of provinces) {
-      const t = traitAt(p as never, kind, year);
-      if (t !== undefined) count.set(t, (count.get(t) ?? 0) + 1);
-    }
-    let best: number | undefined,
-      n = 0;
-    for (const [t, c] of count)
-      if (c > n) {
-        n = c;
-        best = t;
-      }
-    const def = (kind === 'culture' ? w.cultures : w.religions).find((x) => x.id === best);
-    return { def, others: Math.max(0, count.size - 1), share: provinces.length ? n / provinces.length : 0 };
+    const list = roundShares(groupShares(w, provinces, kind, year).list).filter((s) => s.id !== null && s.pct > 0);
+    const def = (kind === 'culture' ? w.cultures : w.religions).find((x) => x.id === list[0]?.id);
+    return { def, others: Math.max(0, list.length - 1), pct: list[0]?.show ?? 0 };
   }
-  const traitLine = (m: { def?: unknown; others: number }, none: string) => (!m.def ? none : m.others ? `and ${m.others} other${m.others === 1 ? '' : 's'}` : 'everywhere');
+  const traitLine = (m: { def?: unknown; others: number; pct: number }, none: string) => (!m.def ? none : m.others ? `${m.pct}% · ${m.others} other${m.others === 1 ? '' : 's'}` : m.pct >= 100 ? 'everyone' : `${m.pct}% of the people`);
+  /** One province: the share of its main culture / religion, and how many minorities live beside it. */
+  function mixLine(p: Province, kind: TraitKind, year: number) {
+    const mix = sharesAt(p, kind, year);
+    const n = mix.length - 1;
+    return n > 0 ? `${Math.round(mix[0].pct)}% · ${n} minorit${n === 1 ? 'y' : 'ies'}` : 'tap for the mix';
+  }
+  const peopleCard = (n: { total: number; alive: number }, year: number) => ({ headline: n.total ? `${n.alive} alive in ${year}` : 'Nobody yet', line: n.total ? `${n.total} written in all` : 'generals, prophets, artists…' });
 
   const sub = $derived.by(() => {
     const sel = app.selection;
@@ -120,6 +122,9 @@
       since: oi >= 0 ? Math.max(p.owner[oi].y, owner?.lifespan.from ?? p.owner[oi].y) : null,
       geo,
       culture,
+      cultureLine: mixLine(p, 'culture', year),
+      religionLine: mixLine(p, 'religion', year),
+      people: peopleCard(notableCount(w, { type: 'province', id: p.id }, year), year),
       pop: popCard(peopleAt(w, p, year), year - 100 >= w.meta.years[0] ? peopleAt(w, p, year - 100) : undefined),
       history: p.owner.map((k) => {
         const c = countryById(w, k.v);
@@ -167,6 +172,7 @@
       provinces,
       total,
       culture: w.cultures.find((x) => x.id === c.culture),
+      people: peopleCard(notableCount(w, { type: 'country', id: c.id }, year), year),
       pop: popCard(populationOf(w, owned, year), past),
     };
   });
@@ -280,6 +286,8 @@
           <PopulationView onclose={() => (mode = null)} />
         {:else if mode === 'culture' || mode === 'religion'}
           <TraitPicker kind={mode} ids={[prov.p.id]} onclose={() => (mode = null)} />
+        {:else if mode === 'people'}
+          <PeopleView target={{ type: 'province', id: prov.p.id }} onclose={() => (mode = null)} />
         {:else}
           <div class="card">
             <div class="label">Owner in {app.year}</div>
@@ -305,12 +313,12 @@
             <button class="card tap" onclick={() => (mode = 'culture')}>
               <div class="label">Culture</div>
               <div class="headline sm">{#if prov.culture}<span class="dot" style="background:{prov.culture.color}"></span>{/if}<span class="clip">{prov.culture?.name ?? '—'}</span></div>
-              <div class="line">tap to change</div>
+              <div class="line">{prov.cultureLine}</div>
             </button>
             <button class="card tap" onclick={() => (mode = 'religion')}>
               <div class="label">Religion</div>
               <div class="headline sm">{#if prov.religion}<span class="dot" style="background:{prov.religion.color}"></span>{/if}<span class="clip">{prov.religion?.name ?? 'None'}</span></div>
-              <div class="line">tap to change</div>
+              <div class="line">{prov.religionLine}</div>
             </button>
           </div>
 
@@ -323,6 +331,12 @@
               <button class="chip add" onclick={() => addCityIn(prov!.p.id)}><Icon name="plus" size={16} /> Add a city</button>
             </div>
           </div>
+
+          <button class="card tap" onclick={() => (mode = 'people')}>
+            <div class="label">People worth remembering</div>
+            <div class="headline sm">{prov.people.headline}</div>
+            <div class="line">{prov.people.line}</div>
+          </button>
 
           <HistoryCard target={{ type: 'province', id: prov.p.id }} />
 
@@ -405,6 +419,8 @@
           <RulersView countryId={country.c.id} onclose={() => (mode = null)} />
         {:else if mode === 'wars'}
           <WarsView countryId={country.c.id} onclose={() => (mode = null)} />
+        {:else if mode === 'people'}
+          <PeopleView target={{ type: 'country', id: country.c.id }} onclose={() => (mode = null)} />
         {:else if mode === 'colour'}
           <div class="editor">
             <div class="label">Map colour</div>
@@ -471,6 +487,11 @@
               <div class="line">{traitLine(country.religions, 'none set')}</div>
             </button>
           </div>
+          <button class="card tap" onclick={() => (mode = 'people')}>
+            <div class="label">People worth remembering</div>
+            <div class="headline sm">{country.people.headline}</div>
+            <div class="line">{country.people.line}</div>
+          </button>
           <div class="two">
             <button class="card tap" disabled={!country.capital} onclick={() => select({ type: 'settlement', id: country!.capital!.id })}>
               <div class="label">Capital</div>
@@ -570,6 +591,7 @@
           <button class="btn primary" onclick={() => (mode = 'owner')}>Set owner from {app.year}</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'countries' })}>Make countries from them…</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'cities' })}>Add cities in them…{many.cities ? ` (${many.cities} now)` : ''}</button>
+          <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'people' })}>Add people who lived in them…</button>
           <button class="btn" onclick={() => (app.sheet = { kind: 'bulk', tab: 'provinces' })}>Re-split into named provinces…</button>
           {#if many.count > 1}
             <button class="btn" disabled={!many.touching} onclick={() => mergeSelected(many!.ids)}>{many.touching ? 'Merge into one province' : 'Merge (they must all touch)'}</button>

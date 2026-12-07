@@ -3,6 +3,7 @@ import type { Mesh } from '../core/mesh';
 import { effectIndex, peopleAt } from '../core/effects';
 import { alive, Biome, eventKind, settlementTier, type World } from '../core/model';
 import { capitalsAt, ownersAt, traitAt } from '../core/political';
+import { sharesAt } from '../core/shares';
 import { evalNumber, evalStep } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
@@ -109,6 +110,9 @@ export class MapRenderer {
   /** Cultures or religions on the map in the current year, biggest first (filled in those map modes). */
   traits: TraitEntry[] = [];
   private traitFills: { path: Path2D; color: string }[] = [];
+  /** Provinces striped in the colour of their largest minority (bold = a quarter of the people or more). */
+  private traitStripes: { path: Path2D; color: string; bold: boolean }[] = [];
+  private stripePatterns = new Map<string, CanvasPattern>();
   private traitBorderPath = new Path2D();
   private cities: CityMark[] = [];
   private pins: { id: number; x: number; y: number; icon: string; alpha: number; beside: boolean }[] = [];
@@ -296,15 +300,28 @@ export class MapRenderer {
     }
     this.traits = [];
     this.traitFills = [];
+    this.traitStripes = [];
     this.traitBorderPath = new Path2D();
     if (this.mode === 'culture' || this.mode === 'religion') {
       const kind = this.mode;
       const of = new Map<number, number>();
       const groups = new Map<number, { path: Path2D; provinces: number; area: number }>();
+      const stripes = new Map<string, { path: Path2D; id: number; bold: boolean }>();
       for (const p of world.provinces) {
         const g = topo.provinces.get(p.id);
         const pp = this.provPaths.get(p.id);
         const t = traitAt(p, kind, this.year);
+        if (g && pp && p.minorities.length) {
+          // The largest minority shows as stripes, once it is a tenth of the people.
+          const second = sharesAt(p, kind, this.year)[1];
+          if (second && second.id !== null && second.pct >= 10) {
+            const bold = second.pct >= 25;
+            const key = `${second.id}|${bold}`;
+            let s = stripes.get(key);
+            if (!s) stripes.set(key, (s = { path: new Path2D(), id: second.id, bold }));
+            s.path.addPath(pp);
+          }
+        }
         if (!g || !pp || t === undefined) continue;
         of.set(p.id, t);
         let e = groups.get(t);
@@ -320,6 +337,11 @@ export class MapRenderer {
         this.traitFills.push({ path: e.path, color: def.color });
       }
       this.traits.sort((a, b) => b.area - a.area);
+      const defs = new Map((kind === 'culture' ? world.cultures : world.religions).map((d) => [d.id, d.color]));
+      for (const s of stripes.values()) {
+        const color = defs.get(s.id);
+        if (color) this.traitStripes.push({ path: s.path, color, bold: s.bold });
+      }
       const tb = new Path2D();
       for (let i = 0; i < bd.length; i += 4) {
         if (of.get(bd[i + 2]) === of.get(bd[i + 3])) continue;
@@ -444,6 +466,31 @@ export class MapRenderer {
     const depth = new Float32Array(mesh.n);
     for (let i = 0; i < mesh.n; i++) depth[i] = dist[i] < 0 ? 1 : Math.min(1, Math.pow((dist[i] * step) / 150, 0.8));
     this.depth = depth;
+  }
+
+  /** A tile of diagonal stripes in one colour. */
+  private stripePattern(g: CanvasRenderingContext2D, color: string, bold: boolean): CanvasPattern | null {
+    const key = `${color}|${bold}`;
+    let pat = this.stripePatterns.get(key) ?? null;
+    if (pat) return pat;
+    const S = 14;
+    const dpr = Math.max(1, Math.round(window.devicePixelRatio || 1));
+    const c = document.createElement('canvas');
+    c.width = c.height = S * dpr;
+    const t = c.getContext('2d')!;
+    t.scale(dpr, dpr);
+    t.strokeStyle = color;
+    t.lineWidth = bold ? 4.6 : 2.6;
+    t.lineCap = 'square';
+    for (const o of [-S, 0, S]) {
+      t.beginPath();
+      t.moveTo(o - 2, S + 2);
+      t.lineTo(o + S + 2, -2);
+      t.stroke();
+    }
+    pat = g.createPattern(c, 'repeat');
+    if (pat) this.stripePatterns.set(key, pat);
+    return pat;
   }
 
   private drawCell(g: CanvasRenderingContext2D, i: number, color: string) {
@@ -788,6 +835,15 @@ export class MapRenderer {
       for (const f of this.traitFills) {
         g.fillStyle = f.color;
         g.fill(f.path);
+      }
+      g.globalAlpha = 0.85;
+      for (const s of this.traitStripes) {
+        const pat = this.stripePattern(g, s.color, s.bold);
+        if (!pat) continue;
+        // The stripes keep the same width on screen at any zoom.
+        pat.setTransform(new DOMMatrix([px, 0, 0, px, 0, 0]));
+        g.fillStyle = pat;
+        g.fill(s.path);
       }
       g.globalAlpha = 1;
     }

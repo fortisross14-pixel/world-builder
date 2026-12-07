@@ -203,9 +203,13 @@ One JSON document per world:
 
 ## As built so far
 
-The shapes above are the target. What the app stores today (save format 6) is a subset:
+The shapes above are the target. What the app stores today (save format 7) is a subset:
 
-- **Province**: name, owner, culture, religion (one dominant value each, no percentage shares yet) and population.
+- **Province**: name, owner, culture, religion (one main value each) and population, plus a list of **minorities**.
+- **Minority**: a culture or a religion, and its share of the province's people in percent as a timeline. There is nothing before the first figure, the share moves in a straight line between two figures, and the last figure holds. The main culture or religion has whatever the minorities leave. A minority that is also the main one counts as part of it; shares that add up to more than 100 are cut back in proportion when read.
+- Changing the main culture or religion can leave part of the people as they were ("10%, 25% or 40% stay"): the old main one becomes a minority from that year, other minorities shrink to leave the new main one at least about a third, and the new main one stops being counted as a minority.
+- People are counted wherever they live: the figures and charts of a culture or religion include the provinces where it is a minority. A country's or a selection's culture and religion are weighted by people, not by number of provinces.
+- Merging provinces keeps their minorities (weighted by land); the main culture or religion of an absorbed province that differs from the kept one becomes a minority.
 - **Country**: lifetime, name, government, colour and `capital` (a timeline of settlement ids).
 - **Settlement**: position on the map (`x`, `y` and the map cell under it), lifetime, name and population. Its size word (village, town, city, great city) comes from its population. Its province, owner, culture and religion are those of the land it stands on.
 - **Culture**: name, colour, naming style. **Religion**: name, colour.
@@ -218,8 +222,8 @@ The shapes above are the target. What the app stores today (save format 6) is a 
 - Re-drawing a province into several keeps its events: they move to the new provinces.
 - **War**: name, one-line summary, first and (optional) last year, attackers and defenders (countries). An owner keyframe can carry the id of the war in which the province changed hands. That mark is set automatically when land goes from one side to the other while the war is on, and by "Draw the campaign". A battle is an ordinary event of type *battle* that names its war.
 - Deleting a war either keeps the borders (the marks come off) or removes its conquests too. Its battles stay as plain events, except the made-up ones when the conquests are undone.
-- **Person**: name, title, house, born, died, one-line summary. A country's `ruler` timeline names a person from each accession year on (`null` = nobody on the throne). A reign runs until the next keyframe, or the end of the country.
-- Wars and rulers appear in the chronicle (a war beginning and ending with who gained what, conquests "in the … War", each ruler coming to power) and in search.
+- **Person**: name, title, house, born, died, one-line summary, an optional **kind** (ruler, general, prophet, scholar, artist, explorer, merchant, builder, rebel, other) and an optional **home** (a city, a province or a country). Without a kind, somebody who held a throne is a ruler. A person belongs to the country they ruled, or to whoever held their home in the middle of their life. An **event** can name the people who took part in it. A country's `ruler` timeline names a person from each accession year on (`null` = nobody on the throne). A reign runs until the next keyframe, or the end of the country.
+- Wars and rulers appear in the chronicle (a war beginning and ending with who gained what, conquests "in the … War", each ruler coming to power) and in search. So do the other people (their death, with the line they are remembered for; their birth too when written by hand) and minorities (the year one first appears, grouped).
 - **Name on the map** (`labels`): a position, the text, what it names (sea, lake, mountains, forest, desert, marsh, plain, other) and a size (small, medium, large). Names do not change over time.
 - **Rivers**: the natural rivers are worked out from the terrain and not stored. The world stores the rivers drawn by hand (`rivers`, each a chain of map cells) and which natural rivers were rubbed out (`riversOff`, by the cell they spring from).
 - Provinces still keep the same shape through history, but the shape itself can be edited: **merge** (the largest keeps its name, owners, culture and religion; people are added up), **split** (the largest piece keeps the name; people are shared by land), and **repaint borders** (people move with the land in proportion to area; a new province starts with the history of the province it was mostly cut from; a province left without land is removed and its events pass to the province that took most of it).

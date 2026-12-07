@@ -1,7 +1,9 @@
 // Changing the shape of provinces: merge several into one, split one into several,
 // and settle things after borders were repainted by hand.
 import type { Mesh } from '../core/mesh';
-import type { Province, World } from '../core/model';
+import type { Minority, Province, World } from '../core/model';
+import { traitAt, type TraitKind } from '../core/political';
+import { sharesAt } from '../core/shares';
 import { evalNumber, key, type Key, type Timeline } from '../core/timeline';
 import type { Topology } from '../core/topology';
 import { addNamedProvinces } from './world';
@@ -43,6 +45,38 @@ function retarget(world: World, gone: number, heirs: number[]) {
 }
 
 /**
+ * The minorities of several provinces taken together: each province counts by its weight (its size),
+ * and a province whose main culture or religion differs from the one that remains becomes a minority in it.
+ */
+function mergedMinorities(list: Province[], keep: Province, weight: (p: Province) => number): Minority[] {
+  const total = list.reduce((n, p) => n + weight(p), 0) || 1;
+  const out: Minority[] = [];
+  for (const kind of ['culture', 'religion'] as TraitKind[]) {
+    const years = new Set<number>();
+    for (const p of list) {
+      for (const k of kind === 'culture' ? p.culture : p.religion) years.add(k.y);
+      for (const m of p.minorities) if (m.kind === kind) for (const k of m.share) years.add(k.y);
+    }
+    const sorted = [...years].sort((a, b) => a - b);
+    const lines = new Map<number, { y: number; v: number }[]>();
+    for (const y of sorted) {
+      const mix = new Map<number, number>();
+      for (const p of list) for (const s of sharesAt(p, kind, y)) if (s.id !== null) mix.set(s.id, (mix.get(s.id) ?? 0) + (s.pct * weight(p)) / total);
+      const main = traitAt(keep, kind, y);
+      for (const [id, pct] of mix) if (id !== main) (lines.get(id) ?? lines.set(id, []).get(id)!).push({ y, v: Math.round(pct * 10) / 10 });
+      // A group that is gone in this year drops to nothing.
+      for (const [id, line] of lines) if (line[line.length - 1].y !== y) line.push({ y, v: 0 });
+    }
+    for (const [id, line] of lines) {
+      // Leave out the years that say nothing new.
+      const share = line.filter((k, i) => i === 0 || i === line.length - 1 || k.v !== line[i - 1].v || k.v !== line[i + 1].v);
+      if (share.some((k) => k.v > 0.5)) out.push({ kind, id, share: share.map((k) => ({ ...k, o: 'g' as const })) });
+    }
+  }
+  return out;
+}
+
+/**
  * Merge provinces into one. The largest keeps its name, owners, culture and religion; the people are added up.
  * Returns the id of the province that remains, or -1.
  */
@@ -55,6 +89,7 @@ export function mergeProvinces(world: World, ids: number[]): number {
   const keep = list.reduce((a, b) => ((cells.get(b.id) ?? 0) > (cells.get(a.id) ?? 0) ? b : a));
   const map = world.map.province;
   for (let i = 0; i < map.length; i++) if (set.has(map[i])) map[i] = keep.id;
+  keep.minorities = mergedMinorities(list, keep, (p) => cells.get(p.id) ?? 0);
   keep.population = sumTimelines(list.map((p) => p.population));
   for (const p of list) if (p !== keep) retarget(world, p.id, [keep.id]);
   // An event that already named several of the merged provinces now names the one that is left only once.
@@ -126,6 +161,7 @@ export function settleBorders(world: World, mesh: Mesh, before: Int32Array, fres
       culture: parent ? parent.culture.map((k) => ({ ...k })) : world.cultures[0] ? [key(year0, world.cultures[0].id, 'g')] : [],
       religion: parent ? parent.religion.map((k) => ({ ...k })) : [],
       population: [],
+      minorities: parent ? parent.minorities.map((m) => ({ ...m, share: m.share.map((k) => ({ ...k })) })) : [],
     };
     world.provinces.push(p);
     byId.set(p.id, p);
