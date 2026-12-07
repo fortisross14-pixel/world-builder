@@ -27,6 +27,8 @@
   import { evalStep } from '../core/timeline';
   import BulkAdd from './BulkAdd.svelte';
   import SearchSheet from './SearchSheet.svelte';
+  import EventSheet from './EventSheet.svelte';
+  import Chronicle from './Chronicle.svelte';
   import FillSheet from './FillSheet.svelte';
   import { downloadWorld } from '../store/file';
   import EntityPanel from './EntityPanel.svelte';
@@ -274,6 +276,11 @@
       if (moveSettlement(app.moving, wx, wy)) app.moving = null;
       return;
     }
+    const eid = app.tool === 'select' || app.tool === 'multi' ? r.pickPin(x, y) : -1;
+    if (eid >= 0) {
+      select({ type: 'event', id: eid });
+      return keepVisible(x, y);
+    }
     const sid = r.pickSettlement(x, y);
     if (sid >= 0) {
       select({ type: 'settlement', id: sid });
@@ -357,6 +364,7 @@
     {/if}
     <div class="grow"></div>
     <button class="btn ghost ic" onclick={() => (app.sheet = { kind: 'search' })} aria-label="Search"><Icon name="search" /></button>
+    <button class="btn ghost ic" onclick={() => (app.sheet = { kind: 'chronicle' })} aria-label="Chronicle"><Icon name="book" /></button>
     <button class="btn ghost ic" disabled={!app.canUndo} onclick={undo} aria-label="Undo"><Icon name="undo" /></button>
     <button class="btn ghost ic" disabled={!app.canRedo} onclick={redo} aria-label="Redo"><Icon name="redo" /></button>
     <div class="seg" role="group" aria-label="Map mode">
@@ -436,6 +444,10 @@
         <span>{t.label}</span>
       </button>
     {/each}
+    <button class="tool add" onclick={() => (app.sheet = { kind: 'event' })} aria-label="Add an event">
+      <Icon name="flag" />
+      <span>Event</span>
+    </button>
     <button class="tool add" onclick={() => (app.sheet = { kind: 'bulk', tab: 'provinces' })} aria-label="Add many at once">
       <Icon name="addmany" />
       <span>Add</span>
@@ -501,6 +513,10 @@
     <BulkAdd tab={app.sheet.tab} onclose={() => (app.sheet = null)} />
   {:else if app.sheet?.kind === 'search'}
     <SearchSheet onclose={() => (app.sheet = null)} />
+  {:else if app.sheet?.kind === 'event'}
+    {#key app.sheet.id}<EventSheet id={app.sheet.id} onclose={() => (app.sheet = null)} />{/key}
+  {:else if app.sheet?.kind === 'chronicle'}
+    {#key app.sheet.scope?.type + ':' + app.sheet.scope?.id}<Chronicle scope={app.sheet.scope} onclose={() => (app.sheet = null)} />{/key}
   {/if}
   <TimeBar />
 
@@ -711,6 +727,13 @@
     border-radius: 0 0 12px 12px;
     margin-top: 2px;
   }
+  .tool.add:not(:last-child) {
+    border-radius: 0;
+  }
+  .tool.add + .tool.add {
+    border-top: 0;
+    margin-top: 0;
+  }
   .legend {
     position: absolute;
     left: 78px;
@@ -844,6 +867,23 @@
     .tool {
       height: 45px;
       font-size: 9px;
+    }
+  }
+  @media (max-width: 480px) {
+    /* Phones: the top bar holds eight buttons, so each gives up a little width. */
+    .topbar {
+      padding-left: 3px;
+      padding-right: 3px;
+      gap: 0;
+    }
+    .ic {
+      width: 37px;
+    }
+    .worldname {
+      padding: 2px 4px;
+    }
+    .modetoggle {
+      padding: 0 10px;
     }
   }
   @media (max-width: 640px) {

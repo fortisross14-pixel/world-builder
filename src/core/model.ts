@@ -1,6 +1,6 @@
-import type { Timeline } from './timeline';
+import type { Origin, Timeline } from './timeline';
 
-export const FORMAT_VERSION = 3;
+export const FORMAT_VERSION = 4;
 
 export type StartKind = 'geography' | 'political' | 'blank';
 export type Preset = 'continent' | 'archipelago' | 'supercontinent' | 'inlandsea' | 'island';
@@ -77,6 +77,54 @@ export interface Settlement {
   notes?: string;
 }
 
+export type EventType = 'famine' | 'plague' | 'disaster' | 'boom' | 'founding' | 'construction' | 'person' | 'religion' | 'rebellion' | 'migration' | 'treaty' | 'battle' | 'custom';
+
+/** What an event happens to. An event with no targets touches the whole world. */
+export interface TargetRef {
+  type: 'province' | 'settlement' | 'country';
+  id: number;
+}
+
+/** Something that happened: a famine, a great person, a treaty. It can push the population up or down. */
+export interface WorldEvent {
+  id: number;
+  type: EventType;
+  title: string;
+  summary: string; // one short line
+  year: number;
+  end?: number; // last year, for events that last (a famine 340–343)
+  targets: TargetRef[];
+  pct: number; // effect on people at full strength, in percent (0 = none)
+  recovery: number; // years for the effect to fade away again (0 = it stays for good)
+  o: Origin;
+}
+
+export interface EventKind {
+  id: EventType;
+  label: string;
+  icon: string;
+  pct: number; // suggested effect
+  recovery: number;
+}
+
+export const EVENT_KINDS: EventKind[] = [
+  { id: 'famine', label: 'Famine', icon: '🌾', pct: -15, recovery: 25 },
+  { id: 'plague', label: 'Plague', icon: '☠️', pct: -30, recovery: 50 },
+  { id: 'disaster', label: 'Disaster', icon: '🌋', pct: -10, recovery: 25 },
+  { id: 'boom', label: 'Boom', icon: '💰', pct: 20, recovery: 0 },
+  { id: 'founding', label: 'Founding', icon: '🏛️', pct: 0, recovery: 0 },
+  { id: 'construction', label: 'Great work', icon: '🏗️', pct: 0, recovery: 0 },
+  { id: 'person', label: 'Great person', icon: '👑', pct: 0, recovery: 0 },
+  { id: 'religion', label: 'Faith', icon: '🕯️', pct: 0, recovery: 0 },
+  { id: 'rebellion', label: 'Rebellion', icon: '✊', pct: -5, recovery: 10 },
+  { id: 'migration', label: 'Migration', icon: '🧭', pct: 10, recovery: 0 },
+  { id: 'treaty', label: 'Treaty', icon: '📜', pct: 0, recovery: 0 },
+  { id: 'battle', label: 'Battle', icon: '⚔️', pct: -3, recovery: 10 },
+  { id: 'custom', label: 'Other', icon: '✒️', pct: 0, recovery: 0 },
+];
+
+export const eventKind = (t: EventType): EventKind => EVENT_KINDS.find((k) => k.id === t) ?? EVENT_KINDS[EVENT_KINDS.length - 1];
+
 export interface WorldMeta {
   id: string;
   name: string;
@@ -99,6 +147,7 @@ export interface World {
   cultures: Culture[];
   religions: Religion[];
   settlements: Settlement[];
+  events: WorldEvent[];
 }
 
 export const Biome = {
@@ -142,6 +191,7 @@ export const FERTILITY = [0, 0, 0.02, 0.1, 0.3, 0.8, 1, 0.45, 0.12, 0.7, 0.6, 0.
 export function migrate(world: World): World {
   world.religions ??= [];
   world.settlements ??= [];
+  world.events ??= [];
   for (const p of world.provinces) {
     p.population ??= [];
     p.religion ??= [];

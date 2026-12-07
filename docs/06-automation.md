@@ -96,6 +96,8 @@ On a multi-selection: set **owner**, **culture** or **religion** from the curren
 - **Add event to all**: one event with many targets (a famine across 12 provinces).
 - **Scatter events**: "between 3 and 6 *famines* in these provinces, between 200 and 800, each lasting 1–3 years, severity mild–severe". Produces a preview list on the time bar; re-roll; accept.
 
+*As built:* the event sheet has **One event / Several at random**. Several at random takes a type, how many (2–30), a span of years, how long each can last, and a strength; each event lands in a random year on one of the selected provinces (sometimes with a neighbour or two), with a made-up title and a strength between half and one and a half times the one given. They appear in the chronicle straight away and one Undo removes the whole batch. *(Later: a preview list before accepting.)*
+
 ## 7. History autopilot *(later, C)*
 
 Over a year range and an area, proposes a draft history from simple, visible rules:

@@ -1,9 +1,11 @@
 <script lang="ts">
   import { alive, settlementTier, TIER_NAMES } from '../core/model';
   import { capitalsAt, ownerAt, provinceOfSettlement, settlementById } from '../core/political';
-  import { evalNumber, evalStep } from '../core/timeline';
+  import { peopleAt } from '../core/effects';
+  import { evalStep } from '../core/timeline';
   import { app, deleteSettlement, editSettlement, rename, select, session, setCapital, suggestName } from '../state.svelte';
   import { fmt, trend } from './format';
+  import HistoryCard from './HistoryCard.svelte';
   import Icon from './Icon.svelte';
   import PopulationView from './PopulationView.svelte';
 
@@ -29,11 +31,11 @@
     if (!w || !s) return null;
     const p = provinceOfSettlement(w, s);
     const owner = p ? ownerAt(w, p, year) : undefined;
-    const pop = evalNumber(s.population, year);
-    const provPop = p ? evalNumber(p.population, year) : undefined;
+    const pop = peopleAt(w, s, year);
+    const provPop = p ? peopleAt(w, p, year) : undefined;
     const exists = alive(s.lifespan, year);
     const capitalOf = capitalsAt(w, year).get(s.id);
-    const past = year - 100 >= Math.max(w.meta.years[0], s.lifespan.from) ? evalNumber(s.population, year - 100) : undefined;
+    const past = year - 100 >= Math.max(w.meta.years[0], s.lifespan.from) ? peopleAt(w, s, year - 100) : undefined;
     let line = pop === undefined ? 'tap to add figures' : trend(pop, past, 100) || 'tap for the chart';
     if (pop !== undefined && provPop) line = pop > provPop ? `more than all of ${evalStep(p!.name, year)}!` : `${Math.round((pop / provPop) * 100)}% of ${evalStep(p!.name, year)}`;
     return {
@@ -161,6 +163,8 @@
             </div>
           {/if}
         </div>
+
+        <HistoryCard target={{ type: 'settlement', id }} />
 
         <button class="btn" onclick={() => (app.moving = id)}><Icon name="move" size={18} /> Move on the map</button>
 

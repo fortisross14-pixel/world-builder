@@ -1,7 +1,8 @@
 <script lang="ts">
   import { alive, BIOME_NAMES } from '../core/model';
   import { capitalsAt, countryById, ownerAt, populationOf, provinceById, provincesOf, settlementsAt, traitAt, type TraitKind } from '../core/political';
-  import { evalNumber, evalStep, indexAt } from '../core/timeline';
+  import { peopleAt } from '../core/effects';
+  import { evalStep, indexAt } from '../core/timeline';
   import { fullCountryName } from '../gen/names';
   import { COLORS } from '../gen/world';
   import { addCityIn, app, deleteCountry, editCountry, GOVERNMENTS, removeOwnerKey, rename, renameMany, select, session, setYear, suggestName } from '../state.svelte';
@@ -12,6 +13,8 @@
   import SettlementPanel from './SettlementPanel.svelte';
   import TraitPanel from './TraitPanel.svelte';
   import TraitPicker from './TraitPicker.svelte';
+  import EventPanel from './EventPanel.svelte';
+  import HistoryCard from './HistoryCard.svelte';
 
   type Mode = null | 'name' | 'owner' | 'colour' | 'dates' | 'pop' | 'culture' | 'religion';
   let mode = $state<Mode>(null);
@@ -53,7 +56,7 @@
   function citiesIn(ids: Set<number>, year: number) {
     const w = session.world!;
     return settlementsAt(w, year, ids)
-      .map((s) => ({ id: s.id, name: evalStep(s.name, year) ?? '', pop: evalNumber(s.population, year) }))
+      .map((s) => ({ id: s.id, name: evalStep(s.name, year) ?? '', pop: peopleAt(w, s, year) }))
       .sort((a, b) => (b.pop ?? -1) - (a.pop ?? -1) || a.name.localeCompare(b.name));
   }
   /** The most common culture / religion among some provinces, and how many others there are. */
@@ -78,7 +81,7 @@
 
   const sub = $derived.by(() => {
     const sel = app.selection;
-    return sel && (sel.type === 'settlement' || sel.type === 'culture' || sel.type === 'religion') ? sel : null;
+    return sel && (sel.type === 'settlement' || sel.type === 'culture' || sel.type === 'religion' || sel.type === 'event') ? sel : null;
   });
 
   const prov = $derived.by(() => {
@@ -105,7 +108,7 @@
       since: oi >= 0 ? Math.max(p.owner[oi].y, owner?.lifespan.from ?? p.owner[oi].y) : null,
       geo,
       culture,
-      pop: popCard(evalNumber(p.population, year), year - 100 >= w.meta.years[0] ? evalNumber(p.population, year - 100) : undefined),
+      pop: popCard(peopleAt(w, p, year), year - 100 >= w.meta.years[0] ? peopleAt(w, p, year - 100) : undefined),
       history: p.owner.map((k) => {
         const c = countryById(w, k.v);
         return { y: k.y, name: c ? (evalStep(c.name, k.y) ?? '') : 'No owner', color: c?.color };
@@ -128,7 +131,7 @@
     if (r) for (const p of owned) total += r.topo.provinces.get(p.id)?.area ?? 0;
     const gov = evalStep(c.government, year) ?? '';
     const name = evalStep(c.name, year) ?? '';
-    const past = year - 100 >= w.meta.years[0] ? populationOf(provincesOf(w, c.id, year - 100), year - 100) : undefined;
+    const past = year - 100 >= w.meta.years[0] ? populationOf(w, provincesOf(w, c.id, year - 100), year - 100) : undefined;
     const cities = citiesIn(new Set(owned.map((p) => p.id)), year);
     let capital: (typeof cities)[number] | undefined;
     for (const [sid, cid] of capitalsAt(w, year)) if (cid === c.id) capital = cities.find((s) => s.id === sid);
@@ -145,7 +148,7 @@
       provinces,
       total,
       culture: w.cultures.find((x) => x.id === c.culture),
-      pop: popCard(populationOf(owned, year), past),
+      pop: popCard(populationOf(w, owned, year), past),
     };
   });
 
@@ -170,7 +173,7 @@
       cultures: mostly(provinces, 'culture', year),
       religions: mostly(provinces, 'religion', year),
       cities: citiesIn(set, year).length,
-      pop: popCard(populationOf(provinces, year), year - 100 >= w.meta.years[0] ? populationOf(provinces, year - 100) : undefined),
+      pop: popCard(populationOf(w, provinces, year), year - 100 >= w.meta.years[0] ? populationOf(w, provinces, year - 100) : undefined),
     };
   });
 
@@ -208,6 +211,8 @@
 
     {#if sub?.type === 'settlement'}
       {#key sub.id}<SettlementPanel id={sub.id} />{/key}
+    {:else if sub?.type === 'event'}
+      {#key sub.id}<EventPanel id={sub.id} />{/key}
     {:else if sub}
       {#key sub.type + sub.id}<TraitPanel kind={sub.type as TraitKind} id={sub.id} />{/key}
     {:else if prov}
@@ -292,6 +297,8 @@
               <button class="chip add" onclick={() => addCityIn(prov!.p.id)}><Icon name="plus" size={16} /> Add a city</button>
             </div>
           </div>
+
+          <HistoryCard target={{ type: 'province', id: prov.p.id }} />
 
           <div class="card">
             <div class="label">Land</div>
@@ -423,6 +430,8 @@
               <div class="line">tap to change</div>
             </button>
           </div>
+
+          <HistoryCard target={{ type: 'country', id: country.c.id }} />
 
           {#if country.cities.length}
             <div class="card">

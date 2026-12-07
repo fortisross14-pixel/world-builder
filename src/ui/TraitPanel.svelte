@@ -2,7 +2,7 @@
   import { traitAt, type TraitKind } from '../core/political';
   import { mulberry32 } from '../core/rng';
   import { sampleYears, traitSeries } from '../core/series';
-  import { evalNumber } from '../core/timeline';
+  import { peopleAt } from '../core/effects';
   import { makeName, STYLES } from '../gen/names';
   import { COLORS } from '../gen/world';
   import { app, deleteTrait, editTrait, select, session, setMode, setYear, suggestTraitName } from '../state.svelte';
@@ -37,7 +37,7 @@
       known = false;
     for (const p of mine) {
       land += r?.topo.provinces.get(p.id)?.area ?? 0;
-      const v = evalNumber(p.population, year);
+      const v = peopleAt(w, p, year);
       if (v !== undefined) {
         people += v;
         known = true;

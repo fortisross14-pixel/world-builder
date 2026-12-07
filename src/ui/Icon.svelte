@@ -28,6 +28,8 @@
     star: 'M12 3l2.7 5.6 6.1.8-4.5 4.2 1.1 6-5.4-3-5.4 3 1.1-6L3.2 9.4l6.1-.8z',
     move: 'M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3',
     layers: 'M12 4l9 5-9 5-9-5zM3 14l9 5 9-5',
+    book: 'M5 4h11a3 3 0 013 3v13H8a3 3 0 01-3-3zM5 17a3 3 0 013-3h11M9 8h6',
+    flag: 'M6 21V4M6 4h11l-2 4 2 4H6',
   };
   let { name, size = 22 }: { name: string; size?: number } = $props();
 </script>

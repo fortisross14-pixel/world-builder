@@ -1,13 +1,14 @@
 // Canvas map renderer. Terrain is cached as a bitmap; everything else is drawn as vectors each frame.
 import type { Mesh } from '../core/mesh';
-import { alive, Biome, settlementTier, type World } from '../core/model';
+import { effectIndex, peopleAt } from '../core/effects';
+import { alive, Biome, eventKind, settlementTier, type World } from '../core/model';
 import { capitalsAt, ownersAt, traitAt } from '../core/political';
 import { evalNumber, evalStep } from '../core/timeline';
 import { buildTopology, type Topology } from '../core/topology';
 import { classify, computeRivers, type RiverPath } from '../gen/terrain';
 
 export type MapMode = 'political' | 'terrain' | 'population' | 'culture' | 'religion';
-export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion'; id: number } | { type: 'provinces'; ids: number[] } | null;
+export type Selection = { type: 'province' | 'country' | 'settlement' | 'culture' | 'religion' | 'event'; id: number } | { type: 'provinces'; ids: number[] } | null;
 
 /** One entry of the culture / religion map key. */
 export interface TraitEntry {
@@ -101,6 +102,8 @@ export class MapRenderer {
   private traitFills: { path: Path2D; color: string }[] = [];
   private traitBorderPath = new Path2D();
   private cities: CityMark[] = [];
+  private pins: { id: number; x: number; y: number; icon: string; alpha: number; beside: boolean }[] = [];
+  private drawnPins: { id: number; sx: number; sy: number }[] = [];
   /** Settlements to show no matter what (the ones just added), with a ring around them. */
   highlight = new Set<number>();
   private drawn: { id: number; sx: number; sy: number }[] = [];
@@ -246,13 +249,14 @@ export class MapRenderer {
       cb.lineTo(vx[bd[i + 1]], vy[bd[i + 1]]);
     }
     this.countryBorderPath = cb;
+    const index = effectIndex(world);
     this.densityFills = [];
     if (this.mode === 'population') {
       const fills = DENSITY_COLORS.map(() => new Path2D());
       for (const p of world.provinces) {
         const g = topo.provinces.get(p.id);
         const pp = this.provPaths.get(p.id);
-        const pop = evalNumber(p.population, this.year);
+        const pop = peopleAt(world, p, this.year, index);
         if (!g || !pp || pop === undefined) continue;
         const density = pop / (g.area * KM2_PER_UNIT);
         let b = 0;
@@ -300,12 +304,23 @@ export class MapRenderer {
     this.cities = [];
     for (const s of world.settlements) {
       if (!alive(s.lifespan, this.year)) continue;
-      const pop = evalNumber(s.population, this.year);
+      const pop = peopleAt(world, s, this.year, index);
       this.cities.push({ id: s.id, x: s.x, y: s.y, name: evalStep(s.name, this.year) ?? '', pop: pop ?? -1, tier: settlementTier(pop), capital: capitals.has(s.id) });
     }
     // A place without a figure yet ranks like a small town, so new cities are not buried under villages.
     const rank = (c: CityMark) => (c.pop < 0 ? 5000 : c.pop);
     this.cities.sort((a, b) => Number(b.capital) - Number(a.capital) || rank(b) - rank(a));
+    // Event pins: shown while the event lasts and for a few years after, then they fade out.
+    this.pins = [];
+    const selectedEvent = this.selection?.type === 'event' ? this.selection.id : -1;
+    for (const e of world.events) {
+      const end = e.end ?? e.year;
+      const live = this.year >= e.year && this.year <= end + 9;
+      if (!live && e.id !== selectedEvent) continue;
+      const at = this.eventPlace(e.targets);
+      if (!at) continue;
+      this.pins.push({ id: e.id, x: at[0], y: at[1], icon: eventKind(e.type).icon, alpha: !live || this.year <= end ? 1 : Math.max(0.35, 1 - (this.year - end) / 10), beside: e.targets.length === 1 && e.targets[0].type === 'settlement' });
+    }
     this.refreshSelection();
   }
 
@@ -330,6 +345,14 @@ export class MapRenderer {
         for (const pid of set) addEdges(pid, (q) => set.has(q));
       } else if (sel.type === 'country') {
         for (const [pid, cid] of this.owners) if (cid === sel.id) addEdges(pid, (q) => q >= 0 && this.owners.get(q) === sel.id);
+      } else if (sel.type === 'event') {
+        const e = this.world.events.find((x) => x.id === sel.id);
+        const has = new Set<number>();
+        for (const t of e?.targets ?? []) {
+          if (t.type === 'province') has.add(t.id);
+          else if (t.type === 'country') for (const [pid, cid] of this.owners) if (cid === t.id) has.add(pid);
+        }
+        for (const pid of has) addEdges(pid, (q) => has.has(q));
       } else if (sel.type === 'culture' || sel.type === 'religion') {
         const has = new Set<number>();
         for (const p of this.world.provinces) if (traitAt(p, sel.type, this.year) === sel.id) has.add(p.id);
@@ -585,6 +608,43 @@ export class MapRenderer {
     return out;
   }
 
+  /** Where an event's pin goes: on the target nearest to the middle of all its targets. Whole-world events have none. */
+  eventPlace(targets: { type: string; id: number }[]): [number, number] | null {
+    const pts: [number, number][] = [];
+    for (const t of targets) {
+      if (t.type === 'province') {
+        const g = this.topo.provinces.get(t.id);
+        if (g) pts.push([g.cx, g.cy]);
+      } else if (t.type === 'settlement') {
+        const s = this.world.settlements.find((x) => x.id === t.id);
+        if (s) pts.push([s.x, s.y]);
+      } else {
+        const own: [number, number, number][] = [];
+        for (const [pid, cid] of this.owners) {
+          const g = cid === t.id ? this.topo.provinces.get(pid) : undefined;
+          if (g) own.push([g.cx, g.cy, g.area]);
+        }
+        const p = nearestToMiddle(own.map((o) => [o[0], o[1]] as [number, number]), own.map((o) => o[2]));
+        if (p) pts.push(p);
+      }
+    }
+    return nearestToMiddle(pts);
+  }
+
+  /** Event pin under a screen point, or -1. */
+  pickPin(sx: number, sy: number, reach = 17): number {
+    let best = -1,
+      bd = reach * reach;
+    for (const m of this.drawnPins) {
+      const d = (m.sx - sx) ** 2 + (m.sy - sy) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = m.id;
+      }
+    }
+    return best;
+  }
+
   /** Settlement marker under a screen point (only markers that are drawn right now), or -1. */
   pickSettlement(sx: number, sy: number, reach = 22): number {
     let best = -1,
@@ -796,6 +856,7 @@ export class MapRenderer {
     }
 
     this.drawCities(g, zoom, boxes, place);
+    this.drawPins(g, boxes);
 
     const provAlpha = Math.max(0, Math.min(1, (zoom - 2.1) / 0.8)) * (this.cities.length ? 0.8 : 1);
     if (provAlpha > 0.02) {
@@ -814,6 +875,36 @@ export class MapRenderer {
       list.sort((a, b) => b.area - a.area);
       const face = this.cities.length ? 'italic 500' : '500';
       for (const l of list) place(l.text, l.sx, l.sy, size, `${face} ${size}px system-ui, -apple-system, 'Segoe UI', sans-serif`, provAlpha, 3);
+    }
+    g.globalAlpha = 1;
+  }
+
+  /** Event pins: a small round badge with the event's symbol. Badges that would sit on each other are fanned out. */
+  private drawPins(g: CanvasRenderingContext2D, boxes: [number, number, number, number][]) {
+    const { k, x, y } = this.view;
+    this.drawnPins = [];
+    const selected = this.selection?.type === 'event' ? this.selection.id : -1;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    for (const p of this.pins) {
+      // An event in one city sits beside its marker, so the city's name and its own tap stay free.
+      let sx = p.x * k + x + (p.beside ? 25 : 0);
+      const sy = p.y * k + y - (p.beside ? 1 : 16);
+      if (sx < -30 || sy < -30 || sx > this.cssW + 30 || sy > this.cssH + 30) continue;
+      for (let tries = 0; tries < 6 && this.drawnPins.some((m) => (m.sx - sx) ** 2 + (m.sy - sy) ** 2 < 24 * 24); tries++) sx += 26;
+      this.drawnPins.push({ id: p.id, sx, sy });
+      boxes.push([sx - 15, sy - 15, sx + 15, sy + 15]);
+      g.globalAlpha = p.id === selected ? 1 : p.alpha;
+      g.beginPath();
+      g.arc(sx, sy, 14, 0, Math.PI * 2);
+      g.fillStyle = '#fffaf0';
+      g.fill();
+      g.strokeStyle = p.id === selected ? '#e0672c' : '#7a4a2a';
+      g.lineWidth = p.id === selected ? 4 : 2;
+      g.stroke();
+      g.font = "15px 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji', sans-serif";
+      g.fillStyle = INK;
+      g.fillText(p.icon, sx, sy + 1);
     }
     g.globalAlpha = 1;
   }
@@ -925,6 +1016,32 @@ export class MapRenderer {
     g.stroke(this.countryBorderPath);
     return c.toDataURL('image/jpeg', 0.8);
   }
+}
+
+/** Of some points, the one closest to their (weighted) middle: a spot that is surely on one of them. */
+function nearestToMiddle(pts: [number, number][], weights?: number[]): [number, number] | null {
+  if (!pts.length) return null;
+  let mx = 0,
+    my = 0,
+    total = 0;
+  pts.forEach((p, i) => {
+    const w = weights?.[i] ?? 1;
+    mx += p[0] * w;
+    my += p[1] * w;
+    total += w;
+  });
+  mx /= total;
+  my /= total;
+  let best = pts[0],
+    bd = Infinity;
+  for (const p of pts) {
+    const d = (p[0] - mx) ** 2 + (p[1] - my) ** 2;
+    if (d < bd) {
+      bd = d;
+      best = p;
+    }
+  }
+  return best;
 }
 
 /** Draw terrain only into a canvas (used by the "new world" preview). */

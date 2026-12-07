@@ -203,7 +203,7 @@ One JSON document per world:
 
 ## As built so far
 
-The shapes above are the target. What the app stores today (save format 3) is a subset:
+The shapes above are the target. What the app stores today (save format 4) is a subset:
 
 - **Province**: name, owner, culture, religion (one dominant value each, no percentage shares yet) and population.
 - **Country**: lifetime, name, government, colour and `capital` (a timeline of settlement ids).
@@ -211,3 +211,8 @@ The shapes above are the target. What the app stores today (save format 3) is a 
 - **Culture**: name, colour, naming style. **Religion**: name, colour.
 - Religion is empty before its first keyframe; culture holds back to the start of history.
 - "Spreads over N years" writes one generated keyframe per province, earlier near where the culture or religion already is.
+- **Event**: type (famine, plague, disaster, boom, founding, great work, great person, faith, rebellion, migration, treaty, battle, other), title, one-line summary, year and optional last year, targets (provinces, cities, countries; none = the whole world), and one effect on people: a percentage and the years it takes to wear off (0 = for good).
+- The effect is a multiplier on the trend. It builds up over the event's length, then fades over the recovery years. An event on a province also reaches its cities; an event on a country reaches the provinces it holds in the event's first year; an event on a city reaches only that city.
+- A population figure can be marked **the real count** (after events). The trend under it is worked out backwards, so the chart lands exactly on the typed number. Unmarked figures are the trend before events.
+- The **chronicle** is not stored. It is read from the data every time: your events, plus countries founded and ended, provinces changing hands (grouped per year and pair of countries), renamings, cities founded and abandoned, capitals moving, cultures and religions shifting.
+- Re-drawing a province into several keeps its events: they move to the new provinces.

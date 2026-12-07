@@ -1,6 +1,7 @@
 // "Who owns what at year Y" and friends.
 import { alive, type Country, type Province, type Settlement, type World } from './model';
-import { evalNumber, evalStep } from './timeline';
+import { peopleAt } from './effects';
+import { evalStep } from './timeline';
 
 export function countryById(world: World, id: number | null | undefined): Country | undefined {
   if (id == null) return undefined;
@@ -30,12 +31,12 @@ export function ownersAt(world: World, year: number): Map<number, number> {
   return out;
 }
 
-/** Sum of the known populations of some provinces at a year, or undefined if none has a figure. */
-export function populationOf(provinces: Province[], year: number): number | undefined {
+/** People in some provinces at a year (events counted), or undefined if none has a figure. */
+export function populationOf(world: World, provinces: Province[], year: number): number | undefined {
   let sum = 0,
     any = false;
   for (const p of provinces) {
-    const v = evalNumber(p.population, year);
+    const v = peopleAt(world, p, year);
     if (v !== undefined) {
       sum += v;
       any = true;
@@ -106,5 +107,6 @@ export function changeYears(world: World): number[] {
     set.add(s.lifespan.from);
     if (s.lifespan.to !== undefined) set.add(s.lifespan.to);
   }
+  for (const e of world.events) set.add(e.year);
   return [...set].sort((a, b) => a - b);
 }

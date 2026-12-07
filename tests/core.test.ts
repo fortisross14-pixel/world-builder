@@ -339,14 +339,145 @@ describe('cities, cultures and religions', () => {
     old.map = world.map;
     old.version = 2;
     delete (old as Partial<typeof world>).religions;
+    delete (old as Partial<typeof world>).events;
     delete (old as Partial<typeof world>).settlements;
     for (const p of old.provinces) delete (p as Partial<typeof p>).religion;
     for (const c of old.countries) delete (c as Partial<typeof c>).capital;
     migrate3(old);
-    expect(old.version).toBe(3);
+    expect(old.version).toBe(4);
+    expect(old.events).toEqual([]);
     expect(old.settlements).toEqual([]);
     expect(old.religions).toEqual([]);
     expect(old.provinces[0].religion).toEqual([]);
     expect(old.countries[0].capital).toEqual([]);
+  });
+});
+
+import { buildEffectIndex, invalidateEffects, peopleAt, pulse, trendOf } from '../src/core/effects';
+import { chronicle, entriesFor } from '../src/core/chronicle';
+import { eventTitle, scatterEvents } from '../src/gen/events';
+import type { WorldEvent } from '../src/core/model';
+import { countrySeries } from '../src/core/series';
+
+describe('events', () => {
+  const make = () => createWorld({ name: 'E', start: 'political', years: [0, 1500], startYear: 500, gen: { ...DEFAULT_GEN, seed: 91, detail: 3000, countries: 6 } });
+  const ev = (over: Partial<WorldEvent>): WorldEvent => ({ id: 9000 + Math.floor(Math.random() * 1e6), type: 'plague', title: 'The Grey Plague', summary: '', year: 700, targets: [], pct: -30, recovery: 50, o: 'm', ...over });
+
+  it('an effect builds up while the event lasts, then fades', () => {
+    const e = ev({ year: 700, end: 703, pct: -40, recovery: 20 });
+    expect(pulse(e, 699)).toBe(0);
+    expect(pulse(e, 700)).toBeCloseTo(-0.1);
+    expect(pulse(e, 703)).toBeCloseTo(-0.4);
+    expect(pulse(e, 713)).toBeCloseTo(-0.2);
+    expect(pulse(e, 723)).toBe(0);
+    const forGood = ev({ year: 700, pct: 20, recovery: 0 });
+    expect(pulse(forGood, 700)).toBeCloseTo(0.2);
+    expect(pulse(forGood, 1400)).toBeCloseTo(0.2);
+    expect(pulse(ev({ pct: 0 }), 700)).toBe(0);
+  });
+
+  it('a plague in one province lowers it, its cities and its country, and nothing else', () => {
+    const { world } = make();
+    const s = world.settlements.find((x) => x.population.length)!;
+    const p = world.provinces.find((q) => q.id === world.map.province[s.cell])!;
+    const other = world.provinces.find((q) => q.id !== p.id && q.owner[0]?.v !== p.owner[0]?.v && q.population.length)!;
+    const before = { p: peopleAt(world, p, 700)!, s: peopleAt(world, s, 700)!, o: peopleAt(world, other, 700)!, c: countrySeries(world, p.owner[0].v!, [700])[0][1] };
+    world.events.push(ev({ targets: [{ type: 'province', id: p.id }] }));
+    expect(peopleAt(world, p, 700)).toBeCloseTo(before.p * 0.7);
+    expect(peopleAt(world, s, 700)).toBeCloseTo(before.s * 0.7);
+    expect(peopleAt(world, other, 700)).toBe(before.o);
+    expect(countrySeries(world, p.owner[0].v!, [700])[0][1]).toBeCloseTo(before.c - before.p * 0.3);
+    expect(peopleAt(world, p, 699)).toBe(before.p);
+    expect(peopleAt(world, p, 725)).toBeCloseTo(before.p * 0.85);
+    expect(peopleAt(world, p, 750)).toBeCloseTo(before.p);
+    expect(trendOf(world, p, 700)).toBe(before.p);
+  });
+
+  it('a country event hits what the country holds; a world event hits everyone; effects multiply', () => {
+    const { world } = make();
+    const c = world.countries[0];
+    const mine = world.provinces.filter((p) => p.owner[0]?.v === c.id);
+    const theirs = world.provinces.filter((p) => p.owner.length && p.owner[0].v !== c.id);
+    const a = peopleAt(world, mine[0], 800)!,
+      b = peopleAt(world, theirs[0], 800)!;
+    world.events.push(ev({ year: 800, pct: -20, recovery: 0, targets: [{ type: 'country', id: c.id }] }));
+    expect(peopleAt(world, mine[0], 800)).toBeCloseTo(a * 0.8);
+    expect(peopleAt(world, theirs[0], 800)).toBe(b);
+    world.events.push(ev({ year: 800, type: 'boom', pct: 50, recovery: 0, targets: [] }));
+    expect(peopleAt(world, mine[0], 800)).toBeCloseTo(a * 0.8 * 1.5);
+    expect(peopleAt(world, theirs[0], 800)).toBeCloseTo(b * 1.5);
+    const idx = buildEffectIndex(world, [world.events[0]]);
+    expect(idx.province.size).toBe(mine.length);
+  });
+
+  it('a figure marked "after events" is met exactly, and the trend under it moves instead', () => {
+    const { world } = make();
+    const p = world.provinces.find((q) => q.population.length)!;
+    world.events.push(ev({ year: 700, pct: -50, recovery: 100, targets: [{ type: 'province', id: p.id }] }));
+    p.population = [key(500, 10000), { ...key(700, 6000), basis: 'actual' }, key(1000, 20000)];
+    invalidateEffects(world);
+    expect(peopleAt(world, p, 700)).toBeCloseTo(6000);
+    expect(trendOf(world, p, 700)).toBeCloseTo(12000);
+    expect(peopleAt(world, p, 500)).toBe(10000);
+    // A figure "before events" typed in the same year is halved by the event instead.
+    p.population[1] = key(700, 6000);
+    expect(peopleAt(world, p, 700)).toBeCloseTo(3000);
+  });
+
+  it('the chronicle tells the story from the data, and can be read for one place', () => {
+    const { world } = make();
+    const c = world.countries[0],
+      d = world.countries[1];
+    const taken = world.provinces.filter((p) => p.owner[0]?.v === d.id).slice(0, 2);
+    for (const p of taken) p.owner.push(key<number | null>(650, c.id));
+    const city = world.settlements[0];
+    city.name.push(key(900, 'Newname'));
+    world.settlements.push({ ...city, id: world.nextId++, lifespan: { from: 820 }, name: [key(820, 'Lateburg')], population: [] });
+    const e = ev({ title: 'The Great Famine', type: 'famine', year: 640, targets: [{ type: 'province', id: taken[0].id }] });
+    world.events.push(e);
+    const all = chronicle(world);
+    expect(all.map((x) => x.year)).toEqual([...all.map((x) => x.year)].sort((a, b) => a - b));
+    expect(all.filter((x) => x.title.endsWith('founded') && x.kind === 'border').length).toBe(world.countries.length);
+    const take = all.find((x) => x.year === 650)!;
+    expect(take.title).toContain('takes 2 provinces from');
+    expect(all.some((x) => x.title.includes('is renamed Newname'))).toBe(true);
+    expect(all.some((x) => x.title === 'Lateburg is founded')).toBe(true);
+    // No noise from the generated starting state: no "claims" in the founding year.
+    expect(all.some((x) => x.title.includes('claims'))).toBe(false);
+    const forProvince = entriesFor(all, { type: 'province', id: taken[0].id });
+    expect(forProvince.some((x) => x.title === 'The Great Famine')).toBe(true);
+    expect(forProvince.some((x) => x.year === 650)).toBe(true);
+    expect(entriesFor(all, { type: 'province', id: taken[1].id }).some((x) => x.title === 'The Great Famine')).toBe(false);
+  });
+
+  it('scatter makes the asked number of events inside the years and places given', () => {
+    const { world, mesh } = make();
+    const topo = buildTopology(mesh, world.map.province, world.map.elevation, world.map.biome);
+    const pool = world.provinces.slice(0, 20).map((p) => ({ type: 'province' as const, id: p.id }));
+    let next = 5000;
+    const made = scatterEvents({ type: 'famine', count: 8, from: 200, to: 800, pct: -20, recovery: 25, maxLength: 3, pool, nameOf: (t) => `P${t.id}`, style: STYLES[0].id, taken: new Set() }, topo, mulberry32(4), () => next++);
+    expect(made.length).toBe(8);
+    const ids = new Set(pool.map((t) => t.id));
+    for (const e of made) {
+      expect(e.year).toBeGreaterThanOrEqual(200);
+      expect(e.year).toBeLessThanOrEqual(800);
+      expect(e.end ?? e.year).toBeLessThanOrEqual(800);
+      expect(e.pct).toBeLessThanOrEqual(-10);
+      expect(e.pct).toBeGreaterThanOrEqual(-30);
+      expect(e.targets.length).toBeGreaterThan(0);
+      for (const t of e.targets) expect(ids.has(t.id)).toBe(true);
+      expect(e.title.length).toBeGreaterThan(3);
+    }
+    expect(new Set(made.map((e) => e.id)).size).toBe(8);
+    expect(eventTitle('battle', 'Toledo', 700, mulberry32(1), STYLES[0].id)).toContain('Toledo');
+  });
+
+  it('re-splitting a province keeps its events', () => {
+    const { world, mesh } = make();
+    const p = world.provinces[3];
+    world.events.push(ev({ targets: [{ type: 'province', id: p.id }] }));
+    const ids = addNamedProvinces(world, mesh, parseBulk('A1, A2'), [p.id], undefined, 1);
+    expect(ids.length).toBe(2);
+    expect(world.events[0].targets.map((t) => t.id).sort()).toEqual([...ids].sort());
   });
 });

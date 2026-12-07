@@ -81,6 +81,7 @@ export function createWorld(o: NewWorldOptions): { world: World; mesh: Mesh } {
     cultures: [],
     religions: [],
     settlements: [],
+    events: [],
   };
   if (o.start === 'blank') {
     const rng = stageRng(gen.seed, 'cultures');
@@ -417,6 +418,7 @@ export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], a
   const fallbackCulture = styleCulture ?? world.cultures[0]?.id;
   const ids: number[] = [];
   const created: Province[] = [];
+  const successors = new Map<number, number[]>(); // old province → the new ones that took its place
   for (let g = 0; g < part.count; g++) {
     const item = items[g];
     let parent: Province | undefined;
@@ -430,6 +432,7 @@ export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], a
     const style = world.cultures.find((c) => c.id === cultureId)?.style ?? STYLES[0].id;
     const id = world.nextId++;
     ids.push(id);
+    if (parent) (successors.get(parent.id) ?? successors.set(parent.id, []).get(parent.id)!).push(id);
     const scale = parent ? pieceArea[g] / (oldArea.get(parent.id) || pieceArea[g]) : 1;
     const population = item.pop.length
       ? item.pop.map(([v, y]) => key(y, v)).sort((a, b) => a.y - b.y)
@@ -458,6 +461,16 @@ export function addNamedProvinces(world: World, mesh: Mesh, items: BulkItem[], a
       if (before > 0 && after > 0) for (const p of heirs) for (const k of p.population) k.v = Math.round((k.v * before) / after);
     }
     world.provinces = world.provinces.filter((p) => !replaced.has(p.id));
+    // Events that happened to a replaced province now happen to the provinces in its place.
+    for (const e of world.events) {
+      if (!e.targets.some((t) => t.type === 'province' && replaced.has(t.id))) continue;
+      const next: typeof e.targets = [];
+      for (const t of e.targets) {
+        if (t.type !== 'province' || !replaced.has(t.id)) next.push(t);
+        else for (const h of successors.get(t.id) ?? []) if (!next.some((x) => x.type === 'province' && x.id === h)) next.push({ type: 'province', id: h });
+      }
+      e.targets = next.length ? next : ids.map((id) => ({ type: 'province' as const, id }));
+    }
   }
   world.provinces.push(...created);
   return ids;

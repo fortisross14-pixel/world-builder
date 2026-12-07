@@ -1,5 +1,6 @@
 // Turning timelines into lines for charts.
-import type { World } from './model';
+import { peopleAt, trendOf } from './effects';
+import type { Province, Settlement, World } from './model';
 import { provincesOf, traitAt, type TraitKind } from './political';
 import { evalNumber, type Timeline } from './timeline';
 
@@ -39,7 +40,7 @@ export function countrySeries(world: World, countryId: number, years: number[]):
     let sum = 0,
       any = false;
     for (const p of provinces) {
-      const v = evalNumber(p.population, y);
+      const v = peopleAt(world, p, y);
       if (v !== undefined) {
         sum += v;
         any = true;
@@ -58,7 +59,25 @@ export function traitSeries(world: World, kind: TraitKind, id: number, years: nu
       any = false;
     for (const p of world.provinces) {
       if (traitAt(p, kind, y) !== id) continue;
-      const v = evalNumber(p.population, y);
+      const v = peopleAt(world, p, y);
+      if (v !== undefined) {
+        sum += v;
+        any = true;
+      }
+    }
+    if (any) out.push([y, sum]);
+  }
+  return out;
+}
+
+/** People in some provinces or settlements added up, year by year. `trend` leaves the events out. */
+export function peopleSeries(world: World, holders: (Province | Settlement)[], years: number[], trend = false): [number, number][] {
+  const out: [number, number][] = [];
+  for (const y of years) {
+    let sum = 0,
+      any = false;
+    for (const h of holders) {
+      const v = trend ? trendOf(world, h, y) : peopleAt(world, h, y);
       if (v !== undefined) {
         sum += v;
         any = true;

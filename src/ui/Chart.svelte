@@ -16,6 +16,7 @@
   let {
     lines,
     dots = [],
+    marks = [],
     year,
     range,
     height = 150,
@@ -24,6 +25,8 @@
   }: {
     lines: Line[];
     dots?: Dot[];
+    /** Years of events, drawn as thin upright lines. */
+    marks?: number[];
     year?: number;
     range: [number, number];
     height?: number;
@@ -82,6 +85,12 @@
     {#if year !== undefined && year >= range[0] && year <= range[1]}
       <line x1={X(year)} x2={X(year)} y1={PAD.t} y2={height - PAD.b} class="now" />
     {/if}
+    {#each marks as m}
+      {#if m >= range[0] && m <= range[1]}
+        <line x1={X(m)} x2={X(m)} y1={PAD.t + 4} y2={height - PAD.b} class="mark" />
+        <path d={`M${X(m)},${PAD.t - 2}l4,4l-4,4l-4,-4z`} class="markhead" />
+      {/if}
+    {/each}
     {#each lines as l}
       {#if l.pts.length > 1}
         <path d={path(l.pts)} fill="none" stroke={l.color} stroke-width={l.width ?? 2.2} stroke-dasharray={l.dashed ? '5 4' : undefined} stroke-linejoin="round" />
@@ -119,6 +128,14 @@
     stroke: var(--warm);
     stroke-width: 1.5;
     stroke-dasharray: 3 3;
+  }
+  .mark {
+    stroke: #b0563a;
+    stroke-width: 1.2;
+    opacity: 0.55;
+  }
+  .markhead {
+    fill: #b0563a;
   }
   .manual {
     fill: var(--accent);
