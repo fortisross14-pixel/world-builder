@@ -3,6 +3,8 @@ import { MIRACLES } from './data';
 import { INFO } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
+import { ease } from './needs';
+import { calm } from './realms';
 import { MONTH, YOU, type CrisisKind, type MiracleId, type Mortal, type Zone } from './types';
 import { add, cross, frame, mul, nlerp, norm, sub, type V3 } from './vec';
 
@@ -11,6 +13,8 @@ export function blocked(sim: Sim, g: number, k: MiracleId, at: V3): string | nul
   const def = MIRACLES[k], t = sim.townAt(at, 14);
   if (sim.s.gods[g].essence < sim.cost(g, k, at)) return 'Not enough essence';
   if (def.town && !t) return 'Aim at a town';
+  if (k === 'stones' && !t) return 'Aim near a town';
+  if (k === 'hush' && !sim.s.war) return 'Nobody is at war';
   if (k === 'dawn' && !recentDead(sim, t!.id).length) return `Nobody in ${t!.name} has died lately`;
   return null;
 }
@@ -57,8 +61,15 @@ export function stepZones(sim: Sim, dt: number) {
 function begin(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 13);
   const near = (r = z.r) => s.mortals.filter((m) => m.act !== 'ride' && ground(m.p, z.at) < r);
+  const shrug = (n: number) => { if (!n && g === YOU) sim.emit({ e: 'shrug', at: z.at }); };
   switch (z.kind) {
+    case 'soothe': { const m = near(z.r).sort((a, b) => (b.sick ? 1 : 0) - (a.sick ? 1 : 0) || ground(a.p, z.at) - ground(b.p, z.at))[0]; let n = 0; if (m?.sick || (m && m.health < 0.7)) { n = 1 + ease(sim, 'soothe', m.p, 0.1, g); m.sick = false; m.health = 1; sim.sway(m, g, 16); sim.note(m, 'Something took the fever away'); if (t) aid(sim, 'sickness', t.id, g); } shrug(n); break; }
+    case 'whisper': { const n = ease(sim, 'whisper', z.at, z.r, g), m = near(z.r).sort((a, b) => ground(a.p, z.at) - ground(b.p, z.at))[0]; if (!n && m) { const fresh = t ? Math.max(0, 1 - (t.novelty[`${g}:whisper`] ?? 0)) : 1; if (t) t.novelty[`${g}:whisper`] = Math.min(0.9, (t.novelty[`${g}:whisper`] ?? 0) + 0.22); sim.sway(m, g, 9 * fresh); sim.note(m, 'Heard a voice, and nobody there'); } shrug(n || (m ? 1 : 0)); break; }
+    case 'sprout': { const n = ease(sim, 'sprout', z.at, z.r + 0.8, g); if (sim.planet.isLand(z.at) && !sim.townAt(z.at, 7.6)) { s.grown.push([z.at[0], z.at[1], z.at[2], 0.7]); sim.emit({ e: 'trees' }); } if (t) { t.food += 3; sim.emit({ e: 'give', at: z.at, text: '+3 food' }); if (!n) sim.spectacle(g, z.at, 4, t.food < 10 ? 5 : 1.2, 0, 'Saw a fig tree that was not there yesterday', 'sprout'); } else shrug(n); break; }
+    case 'stones': { t!.materials = Math.min(120, t!.materials + 14); sim.emit({ e: 'give', at: z.at, text: '+14 wood and stone' }); sim.emit({ e: 'impact', at: z.at, speed: 5, kind: 'rock' }); ease(sim, 'grip', z.at, z.r + 1, g); sim.spectacle(g, z.at, 8, t!.materials < 26 ? 9 : 4, 0, 'Saw cut stone rise out of the ground', 'stones'); break; }
+    case 'hush': if (!calm(sim, z.at, z.r + 2, g)) shrug(0); else sim.spectacle(g, z.at, 13, 14, 0, `Felt ${name} take the anger out of the air`, 'hush'); break;
     case 'heal': {
+      ease(sim, 'heal', z.at, z.r, g);
       const hurt = new Set<number>(); for (const m of near()) if (m.sick || m.health < 0.65) { hurt.add(m.id); m.sick = false; m.health = 1; sim.note(m, `Healed by ${name}`); }
       if (t && hurt.size) aid(sim, 'sickness', t.id, g);
       sim.spectacle(g, z.at, z.r + 4, hurt.size ? 7 : 2, 0, `Saw ${name} heal people`, 'heal', (m: Mortal) => (hurt.has(m.id) ? 3.4 : 1)); break;
@@ -68,7 +79,7 @@ function begin(sim: Sim, z: Zone) {
       const f = frame(z.at);
       for (let i = 0; i < 16; i++) { const a = sim.rng.range(0, 6.28), r = Math.sqrt(sim.rng.next()) * z.r, d = toDir({ c: z.at, ...f }, Math.cos(a) * r, Math.sin(a) * r); if (sim.planet.isLand(d) && !sim.townAt(d, 8.2)) s.grown.push([d[0], d[1], d[2], sim.rng.range(0.7, 1.2)]); }
       if (s.grown.length > 700) s.grown.splice(0, s.grown.length - 700); sim.emit({ e: 'trees' });
-      const low = t ? t.food < 15 : false; if (t) { t.food += 12; t.moisture = Math.min(1, t.moisture + 0.12); sim.emit({ e: 'give', at: z.at, text: '+12 food' }); }
+      ease(sim, 'bloom', z.at, z.r + 1, g); const low = t ? t.food < 15 : false; if (t) { t.food += 12; t.moisture = Math.min(1, t.moisture + 0.12); sim.emit({ e: 'give', at: z.at, text: '+12 food' }); }
       sim.spectacle(g, z.at, 11, low ? 16 : 8, 0, `Saw a forest rise in a breath`, 'bloom'); break;
     }
     case 'eden': t!.blessed.eden = s.t + 8 * MONTH; t!.food += 15; t!.moisture = 0.9; aid(sim, 'drought', t!.id, g); sim.spectacle(g, z.at, 14, 18, 0, 'Saw the fields turn to paradise', 'eden'); break;
@@ -80,7 +91,7 @@ function begin(sim: Sim, z: Zone) {
       sim.spectacle(g, z.at, 14, 30, 4, 'Saw the dead walk home', 'dawn'); break;
     }
     case 'dream': {
-      let n = 0; for (const m of near()) { sim.sway(m, g, 27); sim.note(m, `Dreamt of ${name}`); n++; }
+      ease(sim, 'dream', z.at, z.r, g); let n = 0; for (const m of near()) { sim.sway(m, g, 27); sim.note(m, `Dreamt of ${name}`); n++; }
       sim.emit({ e: 'swayed', at: z.at, god: g, amount: n * 14, witnesses: n, townId: t?.id ?? -1, fear: false, label: 'Dreamt' }); break;
     }
     case 'omen': {
@@ -93,7 +104,15 @@ function begin(sim: Sim, z: Zone) {
 
 function tick(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 16);
+  if (z.kind === 'drizzle') {
+    if (z.t < 1.4) return; if (!z.hits.length) {
+      z.hits.push(1); const n = ease(sim, 'drizzle', z.at, z.r + 0.6, g), dry = !!t && t.moisture < 0.4;
+      if (!n && g === YOU && (!t || !dry)) sim.emit({ e: 'shrug', at: z.at }); if (!n && dry) sim.spectacle(g, z.at, z.r + 1.5, 6, 0, 'Felt a little rain, out of a clear sky', 'drizzle');
+    }
+    if (t) { t.moisture = Math.min(1, t.moisture + 0.011); if (z.t > 2) aid(sim, 'drought', t.id, g); for (const b of t.buildings) if (b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + 0.6) { b.fire = Math.max(0, b.fire - 0.08); aid(sim, 'fire', t.id, g); } }
+  }
   if (z.kind === 'rain' || z.kind === 'tempest') {
+    if (z.kind === 'rain' && z.t > 1.4 && z.t < 2.1) ease(sim, 'rain', z.at, z.r + 1, g);
     if (t) {
       const c = sim.planet.sites[t.id].c, wide = ground(c, z.at) < z.r + 7;
       if (!z.hits.length && z.t > 1.4 && wide && z.kind === 'rain') {

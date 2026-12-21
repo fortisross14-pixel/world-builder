@@ -3,15 +3,26 @@ import { INFO, isSacred } from './layout';
 import { ground, toDir } from './planet';
 import { request, weigh } from './requests';
 import type { Sim } from './sim';
+import { relieve } from './needs';
+import { finish, realmOf, warm } from './realms';
 import { MONTH, YOU, type Crisis, type God } from './types';
 import { type V3 } from './vec';
 
 /** Korvan rules by awe and grudge; Ilune by patience and care. Both pay the same prices as you. */
 const MIND = [null, { warm: 0.55, wrath: 1, wait: 22 }, { warm: 1, wrath: 0.08, wait: 27 }] as const;
 
+/** Between miracles, their people talk. At home, and in whichever town listens to nobody much. */
+export function preach(sim: Sim, g: number, dt: number) {
+  const { s, rng } = sim, share = sim.followers(g) / Math.max(1, sim.population()); if (share > 0.27) return;
+  const away = [...s.towns].filter((t) => !sim.sacredDone(t, g)).sort((a, b) => b.share[g] - b.share[YOU] - a.share[g] + a.share[YOU])[0];
+  for (const t of s.towns) {
+    const home = !!sim.sacredDone(t, g); if (!home && t !== away) continue; const n = rng.chance(dt * (home ? 9 : 5)) ? (home ? 2 : 1) : 0;
+    for (let i = 0; i < n; i++) { const ps = sim.people(t.id), m = rng.pick(ps); if (m && m.job !== 'priest' && !(m.god === YOU && m.faith[YOU] > 38)) sim.sway(m, g, (g === 2 ? 22 : 17) * (share < 0.2 ? 1.5 : 1), g === 1 ? 12 : 0); }
+  }
+}
 export function stepRivals(sim: Sim, dt: number) {
   for (const g of sim.s.gods) {
-    if (g.id === YOU) continue; g.think -= dt; g.grudge = Math.max(0, g.grudge - dt);
+    if (g.id === YOU || !g.arrived) continue; g.think -= dt; g.grudge = Math.max(0, g.grudge - dt);
     if (g.think > 0) continue; g.think = sim.rng.range(5, 9); act(sim, g);
   }
 }
@@ -28,14 +39,19 @@ function act(sim: Sim, god: God) {
   for (const t of s.towns) {
     if (t.share[g] > 0.1 && weigh(sim, g, t, 'build').ok) options.push({ v: 24 + rng.range(0, 6), go: () => { request(sim, g, t, 'build'); } });
     if (t.share[g] > 0.3 && t.food > 24 && weigh(sim, g, t, 'festival').ok) options.push({ v: 7 + rng.range(0, 6), go: () => { request(sim, g, t, 'festival'); } });
-    if (weigh(sim, g, t, 'mission').ok && t.share[g] > 0.4) { const dest = [...s.towns].filter((o) => o !== t).sort((a, b) => a.share[g] - b.share[g])[0]; options.push({ v: 5 + rng.range(0, 7) * (s.t > 4 * MONTH ? 1 : 0), go: () => { request(sim, g, t, 'mission', dest.id); } }); }
+    if (weigh(sim, g, t, 'mission').ok && t.share[g] > 0.4) { const dest = [...s.towns].filter((o) => o !== t).sort((a, b) => a.share[g] - b.share[g])[0]; options.push({ v: 9 + rng.range(0, 7), go: () => { request(sim, g, t, 'mission', dest.id); } }); }
     // Win over a town that is still open.
-    const open = 1 - Math.max(...t.share), k = t.moisture < 0.42 ? 'rain' : g === 2 ? 'heal' : 'rain';
-    if (god.essence > 62 && (t.novelty[`${g}:${k}`] ?? 0) < 0.45 && s.t > 3 * MONTH) options.push({ v: 9 * open + 6 * t.share[g] + (t.moisture < 0.42 ? 9 : 0) + rng.range(0, 5), go: () => { const at = sim.at(t.id, rng.range(-2, 2), rng.range(-2, 2)); if (!cast(sim, g, k, at)) announce(`${god.name} sends ${k === 'rain' ? 'rain over' : 'healing to'} ${t.name}.`, at); } });
+    const rich = Math.max(0, god.essence - 62) * 0.1, k = t.moisture < 0.42 ? 'rain' : g === 2 ? 'heal' : 'rain';
+    if (god.essence > 62 && (t.novelty[`${g}:${k}`] ?? 0) < 0.5 && s.t - god.since > 2 * MONTH) options.push({ v: 6 + rich + 5 * (1 - Math.max(...t.share)) + 5 * (t.share[g] > 0.05 && t.share[g] < 0.7 ? 1 : 0) + (t.moisture < 0.42 ? 9 : 0) + rng.range(0, 6), go: () => { const at = sim.at(t.id, rng.range(-2, 2), rng.range(-2, 2)); if (!cast(sim, g, k, at)) announce(`${god.name} sends ${k === 'rain' ? 'rain over' : 'healing to'} ${t.name}.`, at); } });
     // Strike at whoever is taking followers.
     const yours = t.buildings.find((b) => isSacred(b.type) && b.god === YOU && b.type !== 'cairn');
-    if (mind.wrath > 0.5 && s.t > 10 * MONTH && god.grudge <= 0 && god.essence > 70 && yours && t.share[YOU] > t.share[g] && t.share[g] > 0.05) options.push({ v: 12 * mind.wrath + rng.range(0, 8), go: () => { const at = sim.at(t.id, yours.x, yours.z); god.grudge = rng.range(9, 15) * MONTH; if (!cast(sim, g, 'bolt', at)) { announce(`${god.name} strikes your ${INFO[yours.type].name.toLowerCase()} in ${t.name}!`, at); } } });
+    if (mind.wrath > 0.5 && s.t - god.since > 10 * MONTH && god.grudge <= 0 && god.essence > 70 && yours && t.share[YOU] > t.share[g] && t.share[g] > 0.05) options.push({ v: 12 * mind.wrath + rng.range(0, 8), go: () => { const at = sim.at(t.id, yours.x, yours.z); god.grudge = rng.range(9, 15) * MONTH; if (!cast(sim, g, 'bolt', at)) { announce(`${god.name} strikes your ${INFO[yours.type].name.toLowerCase()} in ${t.name}!`, at); } } });
   }
+  // You are not the only one who notices small troubles. They leave you time to get there first.
+  const n = s.needs.find((q) => q.until - s.t < (g === 2 ? 7 : 5) * MONTH); if (n && god.essence > 30) options.push({ v: 11 + rng.range(0, 7) * mind.warm, go: () => { god.essence -= 14; const who = sim.mortal(n.who), t = s.towns[n.town]; relieve(sim, n, g); if (who) sim.tell(`${god.name} helps ${who.name} of ${t.name}.`, 'rival', who.p); } });
+  // Korvan stirs up wars against rulers who swear by you. Ilune would rather end them.
+  if (mind.wrath > 0.5 && !s.war && god.essence > 60 && god.grudge <= 0) { const r = s.realms.find((q) => q.law.faith === YOU), o = s.realms.find((q) => q !== r && q.crowned && q.law.faith === g); if (r && o) options.push({ v: 9 + rng.range(0, 6), go: () => { god.essence -= 45; god.grudge = 8 * MONTH; warm(sim, r, o, -32); announce(`${god.name} whispers to the ${o.name} about the ${r.name}.`, sim.at(r.capital, 0, 0)); } }); }
+  const w = s.war; if (mind.wrath < 0.5 && w && w.holy !== g && s.t - w.t0 > 45 && god.essence > 60 && realmOf(sim, w.to).law.faith === g) options.push({ v: 13 + rng.range(0, 6), go: () => { god.essence -= 50; for (const m of sim.people(w.to)) sim.sway(m, g, 8); finish(sim, w, 'peace', g); } });
   options.sort((a, b) => b.v - a.v); if (options[0] && options[0].v > 10) options[0].go();
 }
 

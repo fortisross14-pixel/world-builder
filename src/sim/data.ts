@@ -4,10 +4,18 @@ export interface MiracleDef {
   id: MiracleId; name: string; domain: Domain | null; tier: 1 | 2; cost: number; r: number; dur: number;
   /** One short line for the tooltip. */
   line: string;
+  /** So small that distance does not matter. */
+  tiny?: boolean;
   /** Aim at a whole town rather than a spot. */
   town?: boolean;
 }
 export const MIRACLES: Record<MiracleId, MiracleDef> = {
+  drizzle: { id: 'drizzle', name: 'Light rain', domain: 'storm', tier: 1, cost: 5, r: 2.3, dur: 5, line: 'A small cloud. Enough for one field.', tiny: true },
+  sprout: { id: 'sprout', name: 'Sprout', domain: 'nature', tier: 1, cost: 6, r: 1.6, dur: 2, line: 'One fig tree, already in fruit.', tiny: true },
+  soothe: { id: 'soothe', name: 'Soothe', domain: 'life', tier: 1, cost: 6, r: 1.1, dur: 1.5, line: 'Takes the fever from one person.', tiny: true },
+  whisper: { id: 'whisper', name: 'Whisper', domain: 'mind', tier: 1, cost: 5, r: 1.1, dur: 1.5, line: 'One person hears you, and wonders.', tiny: true },
+  stones: { id: 'stones', name: 'Raise stone', domain: 'nature', tier: 1, cost: 24, r: 3, dur: 2, line: 'Cut stone out of bare ground. Fourteen wood and stone.' },
+  hush: { id: 'hush', name: 'Hush', domain: 'mind', tier: 2, cost: 48, r: 9, dur: 3, line: 'Every weapon in the circle is put down. Ends a war.' },
   rain: { id: 'rain', name: 'Rain', domain: null, tier: 1, cost: 18, r: 7.5, dur: 8, line: 'Waters fields and puts out fire.' },
   heal: { id: 'heal', name: 'Heal', domain: null, tier: 1, cost: 20, r: 5.5, dur: 1.5, line: 'Cures everyone in the circle.' },
   bolt: { id: 'bolt', name: 'Bolt', domain: null, tier: 1, cost: 24, r: 1.6, dur: 0.4, line: 'Destroys what it hits. Splits rock to free a dry spring.' },
@@ -30,19 +38,8 @@ export const LEVELS = [
   { at: 0, name: 'Rumour' }, { at: 90, name: 'Local legend' }, { at: 260, name: 'Cult' }, { at: 620, name: 'Faith' },
   { at: 1300, name: 'Great god' }, { at: 2600, name: 'Beyond gods' },
 ];
-/** What each level brings, for the level-up card. */
-export const UNLOCKS = ['', 'Towns will now build you temples.', 'Your Guardian wakes. Your second miracle is ready.', 'Choose a second domain. Grand temples unlock.', 'Your second domain is complete.', 'There is nothing above you now.'];
-
-export const TEACHINGS: Record<string, { name: string; gives: string; costs: string }> = {
-  word: { name: 'Spread the word', gives: 'Rumour is 60% stronger', costs: 'Faith fades a third faster' },
-  keep: { name: 'Keep the faith', gives: 'Faith fades half as fast', costs: 'New hearts are 15% harder to win' },
-  dread: { name: 'Tremble', gives: 'Fear lasts twice as long and pays more essence', costs: 'Kindness moves people 15% less' },
-  fruitful: { name: 'Be fruitful', gives: 'Followers have far more children', costs: 'Their towns eat a tenth more' },
-  build: { name: 'Build for the ages', gives: 'Holy places cost 40% less', costs: 'You hold 30 less essence' },
-  altars: { name: 'Every altar is mine', gives: 'People who half believe pay essence too', costs: 'Faith at your altars settles lower' },
-  mercy: { name: 'Mercy first', gives: 'Answered prayers move people half again as much', costs: 'Bolts and storms cost 60% more' },
-  work: { name: 'Work is prayer', gives: 'Followers farm, forge and build a third faster', costs: 'Worship pays less essence' },
-};
+/** Shown under the new rank. */
+export const UNLOCKS = ['', 'People tell each other about you.', 'They meet at night to say your name.', 'Children are born into it.', 'Kings swear by you.', 'There is nothing above you now.'];
 
 export const TOWNS: { name: string; kind: TownKind }[] = [
   { name: 'Lykaia', kind: 'farm' }, { name: 'Halia', kind: 'port' }, { name: 'Korinda', kind: 'smiths' },

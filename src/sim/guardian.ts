@@ -16,7 +16,7 @@ export const DEEDS: Record<string, { kind: number; doing: string; did: string }>
   eat: { kind: -1, doing: 'is raiding the food stores', did: 'ate the town\'s food' },
   stomp: { kind: -1, doing: 'is stomping about', did: 'stomped on a building' },
 };
-const LESSON: Partial<Record<MiracleId, [string, number]>> = { rain: ['water', 0.09], bloom: ['wood', 0.08], heal: ['heal', 0.09], ward: ['heal', 0.05], eden: ['water', 0.08], bolt: ['stomp', 0.09], tempest: ['stomp', 0.12], twister: ['throw', 0.12] };
+const LESSON: Partial<Record<MiracleId, [string, number]>> = { rain: ['water', 0.09], drizzle: ['water', 0.05], soothe: ['heal', 0.05], sprout: ['wood', 0.04], bloom: ['wood', 0.08], heal: ['heal', 0.09], ward: ['heal', 0.05], eden: ['water', 0.08], bolt: ['stomp', 0.09], tempest: ['stomp', 0.12], twister: ['throw', 0.12] };
 
 export function teach(sim: Sim, deed: string, by: number) { const w = sim.s.guardian.want; w[deed] = Math.min(1, Math.max(0.02, (w[deed] ?? 0.2) + by)); }
 /** It copies the miracles it sees you perform. */
@@ -32,7 +32,7 @@ export function nature(sim: Sim) { const w = sim.s.guardian.want; let a = 0, n =
 
 export function stepGuardian(sim: Sim, dt: number) {
   const s = sim.s, g = s.guardian;
-  if (!g.awake) { if (s.gods[YOU].level >= 3) { g.awake = true; g.p = sim.at(0, 5, 11); g.until = s.t + 4; g.act = 'wake'; g.town = 0; sim.emit({ e: 'guardian', what: 'wake', at: g.p }); sim.tell(`${g.name}, a Guardian, wakes outside Lykaia.`, 'you', g.p, true); } return; }
+  if (!g.awake) { if (s.tome.includes('guardian')) { const home = [...s.towns].sort((a, b) => b.followers[YOU] - a.followers[YOU])[0]; g.awake = true; g.p = sim.at(home.id, 5, 11); g.until = s.t + 4; g.act = 'wake'; g.town = home.id; sim.emit({ e: 'guardian', what: 'wake', at: g.p }); sim.tell(`${g.name}, a Guardian, wakes outside ${home.name}.`, 'you', g.p, true); } return; }
   g.size = Math.min(1.7, g.size + dt / (MONTH * 60));
   if (g.path.length) { if (sim.advance(g, 2.6 * dt)) { g.until = s.t + (g.act === 'sleep' ? 14 : 3.4); } return; }
   if (s.t < g.until) return;

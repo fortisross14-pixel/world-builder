@@ -1,6 +1,8 @@
 import { INFO, isSacred } from './layout';
 import { R, ground } from './planet';
 import type { Sim } from './sim';
+import { ease, relieve } from './needs';
+import { knows, lifts } from './tome';
 import { MONTH, YOU, type Body, type BodyKind } from './types';
 import { add, clamp, dot, len, mad, mul, norm, type V3 } from './vec';
 
@@ -9,7 +11,8 @@ const G = 15;
 export const SAFE = 8;
 
 /** The hand takes hold of something. Returns the body now in the hand. */
-export function grab(sim: Sim, kind: BodyKind, ref: number, god = YOU): Body | null {
+export function grab(sim: Sim, kind: BodyKind, ref: number, god = YOU, force = false): Body | null {
+  if (!force && god === YOU && !lifts(sim, kind)) return null;
   const s = sim.s; let pos: V3 | null = null, size = 1;
   const old = s.bodies.find((b) => b.kind === kind && b.ref === ref);
   if (old) { if (old.held) return null; old.held = true; old.god = god; old.vel = [0, 0, 0]; sim.emit({ e: 'grab', kind }); return old; }
@@ -29,7 +32,9 @@ export function grab(sim: Sim, kind: BodyKind, ref: number, god = YOU): Body | n
   const b: Body = { id: s.nextId++, kind, ref, pos, vel: [0, 0, 0], held: true, god, s: size, age: 0, cast: -1 };
   s.bodies.push(b); sim.emit({ e: 'grab', kind }); return b;
 }
-export function release(sim: Sim, b: Body, vel: V3) {
+export function release(sim: Sim, b: Body, vel: V3, force = false) {
+  // Without a strong arm you can only let go.
+  if (!force && b.god === YOU && !knows(sim, 'arm')) vel = [0, 0, 0];
   b.held = false; const sp = len(vel); b.vel = sp > 48 ? mul(vel, 48 / sp) : vel; b.cast = sp > 9 ? b.god : -1; b.age = 0;
   if (sp > 9) sim.s.stats.thrown++;
   if (b.kind === 'person') { const m = sim.mortal(b.ref); if (m) m.act = 'air'; }
@@ -37,7 +42,7 @@ export function release(sim: Sim, b: Body, vel: V3) {
 }
 /** Launch something without a hand, as a twister or a blast does. */
 export function fling(sim: Sim, kind: BodyKind, ref: number, vel: V3, god: number) {
-  const b = grab(sim, kind, ref, god); if (b) release(sim, b, vel);
+  const b = grab(sim, kind, ref, god, true); if (b) release(sim, b, vel, true);
 }
 
 export function stepBodies(sim: Sim, dt: number) {
@@ -129,6 +134,7 @@ function land(sim: Sim, b: Body, d: V3) {
   }
   if (t) {
     const n = b.kind === 'tree' ? 4 : 6; t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
+    if (b.god >= 0 && ease(sim, 'grip', d, 3.4, b.god)) return;
     if (b.god >= 0) sim.spectacle(b.god, d, 7, t.materials < 20 ? 6 : 3, 0, `Watched a ${b.kind} float down as a gift`, 'gift'); return;
   }
   if (b.kind === 'tree') { s.grown.push([d[0], d[1], d[2], b.s]); sim.emit({ e: 'trees' }); }
@@ -138,6 +144,7 @@ function land(sim: Sim, b: Body, d: V3) {
 function settle(sim: Sim, id: number, d: V3, god: number) {
   const m = sim.mortal(id); if (!m) return; const s = sim.s;
   const lost = s.crises.find((c) => c.kind === 'lost' && c.ref === m.id && !c.done), t = sim.townAt(d, 12.5);
+  const need = s.needs.find((n) => n.kind === 'stray' && n.who === m.id); if (need) { if (t && t.id === m.town) relieve(sim, need, god); else { m.act = 'lost'; need.at = d; } return; }
   if (lost) { if (t && t.id === m.town) { lost.helper = god; } else { m.act = 'lost'; lost.at = d; } return; }
   if (!t) { sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 1); return; }
   if (t.id !== m.town) { sim.note(m, `Was carried to ${t.name}`); m.town = t.id; m.home = 0; m.work = 0; m.archon = false; if (m.job !== 'child' && m.job !== 'retired') m.job = 'builder'; sim.findHome(m); }

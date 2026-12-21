@@ -52,7 +52,7 @@ export class Planet {
     this.nbr = new Int32Array(0); this.forest = new Float32Array(0);
     this.seed = seed;
     this.buildMesh();
-    for (let k = 0; k < 40; k++) if (this.shape(seed + k * 7919, towns)) return;
+    for (let k = 0; k < 40; k++) if (this.shape(seed + k * 7919, towns)) { this.scatterRuins(); return; }
     throw new Error('No habitable planet for seed ' + seed);
   }
 
@@ -111,6 +111,9 @@ export class Planet {
     return h[a] * x + h[b] * y + h[c] * z;
   }
   /** Ground or sea surface, whichever is higher. */
+  /** Old stones from before anyone's gods, far from any town. */
+  ruins: V3[] = [];
+  private scatterRuins() { for (let i = 137; i < this.count && this.ruins.length < 9; i += 1471) { const d = this.dir(i), h = this.heights[i]; if (h < 0.5 || h > 2.4 || this.sites.some((s) => ground(s.c, d) < 16) || this.roads.some((r) => r.path.some((q) => ground(q, d) < 2.5))) continue; this.ruins.push(d); } }
   surface(d: V3) { return Math.max(0, this.heightAt(d)); }
   isLand(d: V3) { return this.heightAt(d) > 0.05; }
   nearestVertex(d: V3) { const [a, b, c, x, y, z] = this.cell(d); return x >= y && x >= z ? a : y >= z ? b : c; }

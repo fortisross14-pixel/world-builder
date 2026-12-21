@@ -2,6 +2,7 @@ import { PRAYERS } from './data';
 import { INFO } from './layout';
 import { R, ground, toDir } from './planet';
 import type { Sim } from './sim';
+import { knows } from './tome';
 import { MONTH, YOU, type Crisis, type CrisisKind, type Mortal } from './types';
 import { add, mul, norm, sub, type V3 } from './vec';
 
@@ -9,7 +10,8 @@ const LENGTH: Record<CrisisKind, number> = { drought: 9, fire: 4, sickness: 6, d
 
 export function stepCrises(sim: Sim) {
   const s = sim.s;
-  if (s.crisisCount === 0 && s.t > 3) start(sim, 'drought', 0);
+  // Whole towns only cry out once somebody is known to listen.
+  if (s.crisisCount === 0 && sim.followers(YOU) < 7 && s.t < 20 * MONTH) s.nextCrisis = s.t + 16;
   else if (s.t > s.nextCrisis) {
     const live = s.crises.filter((c) => !c.done).length, cap = s.gods[YOU].level >= 3 ? 3 : 2;
     s.nextCrisis = s.t + sim.rng.range(38, 68);
@@ -21,14 +23,15 @@ export function stepCrises(sim: Sim) {
 
 function direct(sim: Sim) {
   const s = sim.s, busy = new Set(s.crises.filter((c) => !c.done).map((c) => c.town));
-  // The first few teach one new thing each.
-  const lesson: [CrisisKind, number][] = [['drought', 0], ['lost', 0], ['fire', 0], ['cart', 4]];
-  if (s.crisisCount < lesson.length) { const [k, t] = lesson[s.crisisCount]; if (!busy.has(t)) { start(sim, k, t); return; } }
+  // Mostly what you could answer, so that a prayer is a question and not a taunt.
+  const has = (...q: string[]) => (q.some((x) => knows(sim, x)) ? 1.5 : s.gods.some((g) => g.id !== YOU && g.arrived) ? 0.4 : 0.12);
+  const can: Record<CrisisKind, number> = { drought: has('drizzle', 'rain', 'eden'), fire: has('drizzle', 'rain'), sickness: has('soothe', 'heal'), dry: has('bolt'), lost: has('touch'), cart: has('grip'), meteor: knows(sim, 'star') || knows(sim, 'ward') ? 1.2 : 0 };
   const w: [readonly [CrisisKind, number], number][] = [];
   for (const t of s.towns) {
     if (busy.has(t.id) || t.pop < 6) continue; const mine = 0.6 + t.share[0];
-    w.push([['drought', t.id], (t.moisture < 0.5 ? 1.3 : 0.5) * mine], [['fire', t.id], mine], [['sickness', t.id], 0.9 * mine], [['dry', t.id], t.flowing ? 0.9 * mine : 0], [['lost', t.id], 0.7 * mine], [['cart', t.id], (t.food < 20 ? 1.2 : 0.4) * mine], [['meteor', t.id], s.t > 11 * MONTH ? 0.75 * mine : 0]);
+    w.push([['drought', t.id], (t.moisture < 0.5 ? 1.3 : 0.5) * mine], [['fire', t.id], mine], [['sickness', t.id], 0.9 * mine], [['dry', t.id], t.flowing ? 0.9 * mine : 0], [['lost', t.id], 0.7 * mine], [['cart', t.id], (t.food < 20 ? 1.2 : 0.4) * mine], [['meteor', t.id], s.t > 34 * MONTH ? 0.75 * mine : 0]);
   }
+  for (const q of w) q[1] *= can[q[0][0]];
   if (w.length) { const [k, t] = sim.rng.weighted(w); start(sim, k, t); }
 }
 
@@ -69,7 +72,7 @@ function check(sim: Sim, c: Crisis) {
 function quiet(c: Crisis) { c.done = 'lost'; c.until = 0; }
 function win(sim: Sim, c: Crisis) {
   const s = sim.s, t = s.towns[c.town], g = c.helper, god = s.gods[g]; c.done = 'won'; c.until = s.t;
-  god.answered++; god.divinity += 24; god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
+  god.answered++; god.divinity += 24; if (g === YOU) sim.wisdom(4, c.at); god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
   for (const m of sim.people(t.id)) { sim.sway(m, g, (m.id === c.who ? 34 : m.parents.includes(c.who) || m.spouse === c.who ? 22 : first) * k); if (sim.near(m) && !m.path.length && sim.rng.chance(0.6)) { m.act = 'cheer'; m.until = s.t + sim.rng.range(2, 4); } }
   const w = sim.mortal(c.who); if (w) sim.note(w, `${god.name} answered my prayer`);
   const did: Record<CrisisKind, string> = { drought: 'ends the drought', fire: 'puts out the fire', sickness: 'cures the sickness', dry: 'frees the spring', lost: 'brings a lost child home', cart: 'brings the grain cart home', meteor: 'turns aside a falling star' };

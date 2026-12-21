@@ -50,6 +50,7 @@ export const INFO: Record<BType, { name: string; cost: number; months: number; h
   spring: { name: 'Spring', cost: 30, months: 3, homes: 0, size: 1.1 },
   forge: { name: 'Forge', cost: 26, months: 2.6, homes: 0, size: 1.2 },
   field: { name: 'Field', cost: 4, months: 0.8, homes: 0, size: 1.6 },
+  palace: { name: 'Palace', cost: 0, months: 3, homes: 0, size: 0.75 },
   cairn: { name: 'Prayer stones', cost: 0, months: 0.1, homes: 0, size: 0.4 },
   shrine: { name: 'Shrine', cost: 8, months: 1.4, homes: 0, size: 0.8 },
   temple: { name: 'Temple', cost: 26, months: 2.6, homes: 0, size: 1.2 },

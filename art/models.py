@@ -116,10 +116,10 @@ def forge(b):
     b.cyl(-.1, -.6, 0, .07, .16, 'bark', n=10); b.box(-.1, -.6, .16, .2, .1, .07, 'dark', bevel=.015); b.box(-.6, -.55, 0, .28, .16, .15, 'wood'); [b.box(-.68 + i * .06, -.55, .15, .02, .2, .02, 'metal', bevel=0, cut=0) for i in range(4)]
     for x, y, z in ((.75, -.75, 0), (1.03, -.75, 0), (.89, -.75, .18), (.8, -1.0, 0)): b.box(x, y, z, .25, .2, .17, 'white', bevel=.02, rz=x)
     for i in range(6): b.cyl(1.05, .75 + (i % 3) * .11 - (i > 2) * -.055, .05 + (i > 2) * .09, .05, .5, 'bark', n=8, ry=math.pi / 2, bevel=0); b.parts[-1].location.z -= .24; apply(b.parts[-1])
-def beam(b, p, q, t, color, code=PLAIN):
+def beam(b, p, q, t, color, code=PLAIN, part=0):
     p, q = Vector(p), Vector(q); d = q - p; bm = bmesh.new(); bmesh.ops.create_cube(bm, size=1)
     for v in bm.verts: v.co = Vector((v.co.x * t * 2, v.co.y * t * 2, v.co.z * d.length))
-    bm.transform(Matrix.Translation((p + q) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); b.add(bm, color, code, 0, smooth=False, cut=0)
+    bm.transform(Matrix.Translation((p + q) / 2) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4()); b.add(bm, color, code, 0, part=part, smooth=False, cut=0)
 def field(b):
     b.box(0, 0, -.1, 3.1, 2.7, .16, 'soil', bevel=.05); import random; r = random.Random(4)
     for i in range(9):
@@ -238,7 +238,22 @@ def person(b, long=False):
     if long: b.ball(0, .075, .315, .036, 'white', HAIR, sub=1, part=5)
 def person_f(b): person(b, True)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f'
+def soldier(b):
+    person(b); b.ball(0, .004, .306, .079, 'gold', sz=.86, sub=2, part=5); b.box(0, .012, .385, .02, .15, .055, 'white', GOD, bevel=.008, part=5, cut=0); b.cyl(0, 0, .13, .094, .1, 'gold', r2=.078, n=12, bevel=.01, cut=0)
+    b.cyl(-.105, -.06, .14, .082, .02, 'white', GOD, n=18, rx=math.pi / 2, bevel=.006, part=3, cut=0); b.ball(-.105, -.078, .15, .022, 'gold', sub=1, part=3)
+    beam(b, (.09, -.03, -.0), (.09, -.045, .5), .009, 'wood', part=4); b.cyl(.09, -.046, .5, .02, .07, 'stone', r2=.002, n=6, bevel=0, part=4, cut=0)
+def palace(b):
+    lot(b, 1.6, 1.55, 'stone'); steps(b, 1.5, 1.4, 2, .07); z = .14; b.box(0, .22, z, 1.24, .78, .62, 'wall', TINT); b.box(0, .22, z + .62, 1.34, .88, .06, 'white'); b.box(0, .34, z + .68, .74, .5, .44, 'cream', TINT)
+    b.prism(0, .34, z + 1.12, .8, .56, .2, 'white'); tiled(b, 0, .34, z + 1.12, .78, .54, .2, 'roof', over=.05)
+    for x in (-.52, -.26, .26, .52): column(b, x, -.38, z, .05, .62)
+    b.box(0, -.3, z + .62, 1.3, .34, .07, 'white'); b.box(0, -.18, z, .24, .03, .46, 'dark', bevel=.01, cut=0); pane(b, -.4, -.18, z + .3, .12, .2); pane(b, .4, -.18, z + .3, .12, .2)
+    for x in (-.15, .15): pane(b, x, .085, z + .88, .11, .18)
+    for x in (-.6, .6): b.cyl(x, -.1, z + .69, .014, .62, 'wood', n=8, bevel=0, cut=0); b.box(x + .115, -.1, z + 1.03, .22, .012, .24, 'white', GOD, bevel=.003, cut=0); b.ball(x, -.1, z + 1.33, .03, 'gold', sub=1)
+def banner(b):
+    b.cyl(0, 0, 0, .03, 1.7, 'wood', n=8, bevel=0, cut=0); b.box(0, 0, 1.5, .5, .03, .03, 'wood', bevel=.005, cut=0); b.box(0, -.02, .86, .42, .014, .62, 'white', GOD, bevel=.004, cut=0); b.box(0, -.03, 1.12, .16, .01, .16, 'cream', bevel=.002, cut=0); b.ball(0, 0, 1.72, .05, 'gold', sub=2)
+    b.cyl(0, 0, 0, .12, .08, 'stone', n=10, bevel=.01)
+
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier palace banner'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)
