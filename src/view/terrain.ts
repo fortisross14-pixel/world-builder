@@ -39,9 +39,14 @@ vec4 drape(vec3 d){
 }`;
 
 export class Terrain {
-  land: T.Mesh; sea: T.Mesh;
-  constructor(scene: T.Object3D, planet: Planet) {
-    const n = planet.count, pos = new Float32Array(n * 3), col = new Float32Array(n * 3), c = new T.Color();
+  land: T.Mesh; sea: T.Mesh; private pos: Float32Array; private col: Float32Array; private dep: Float32Array;
+  /** Read the heights again, after the ground has moved. */
+  refresh() {
+    this.shade(); const g = this.land.geometry; g.attributes.position.needsUpdate = g.attributes.color.needsUpdate = true; g.computeVertexNormals(); const w = this.sea.geometry; w.setIndex(this.wet()); w.attributes.aDepth.needsUpdate = true;
+  }
+  private wet() { const { planet, dep } = this, tri: number[] = []; for (let i = 0; i < planet.count; i++) dep[i] = -planet.heights[i]; for (let i = 0; i < planet.tris.length; i += 3) { const [a, b, q] = [planet.tris[i], planet.tris[i + 1], planet.tris[i + 2]]; if (dep[a] > -0.12 || dep[b] > -0.12 || dep[q] > -0.12) tri.push(a, b, q); } return tri; }
+  private shade() {
+    const { planet, pos, col } = this, n = planet.count, c = new T.Color();
     for (let i = 0; i < n; i++) {
       const d = planet.dir(i), h = planet.heights[i], r = R + h; pos.set([d[0] * r, d[1] * r, d[2] * r], i * 3);
       const lat = Math.abs(d[1]), f = planet.forest[i], j = Math.sin(d[0] * 91 + d[2] * 57) * Math.cos(d[1] * 73) * 0.5 + 0.5;
@@ -53,6 +58,9 @@ export class Terrain {
       } else c.lerp(lin('#3d7f92'), clamp(-h * 0.5));
       const v = 0.94 + j * 0.1; col.set([c.r * v, c.g * v, c.b * v], i * 3);
     }
+  }
+  constructor(scene: T.Object3D, private planet: Planet) {
+    const n = planet.count, pos = (this.pos = new Float32Array(n * 3)), col = (this.col = new Float32Array(n * 3)); this.dep = new Float32Array(n); this.shade();
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(new T.BufferAttribute(planet.tris, 1)); g.computeVertexNormals();
     const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     m.onBeforeCompile = (s) => {
@@ -73,8 +81,7 @@ float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); 
     this.land = new T.Mesh(g, m); this.land.receiveShadow = true; this.land.frustumCulled = false; scene.add(this.land);
 
     // Sea: same mesh at sea level, coloured by depth, with foam at the shore.
-    const sp = new Float32Array(n * 3), dep = new Float32Array(n); for (let i = 0; i < n; i++) { const d = planet.dir(i); sp.set([d[0] * R, d[1] * R, d[2] * R], i * 3); dep[i] = -planet.heights[i]; }
-    const tri: number[] = []; for (let i = 0; i < planet.tris.length; i += 3) { const [a, b, q] = [planet.tris[i], planet.tris[i + 1], planet.tris[i + 2]]; if (dep[a] > -0.12 || dep[b] > -0.12 || dep[q] > -0.12) tri.push(a, b, q); }
+    const sp = new Float32Array(n * 3), dep = this.dep, tri = this.wet(); for (let i = 0; i < n; i++) { const d = planet.dir(i); sp.set([d[0] * R, d[1] * R, d[2] * R], i * 3); }
     const w = new T.BufferGeometry(); w.setAttribute('position', new T.BufferAttribute(sp, 3)); w.setAttribute('normal', new T.BufferAttribute(new Float32Array(sp.map((x) => x / R)), 3)); w.setAttribute('aDepth', new T.BufferAttribute(dep, 1)); w.setIndex(tri);
     const sm = new T.MeshStandardMaterial({ roughness: 0.22, metalness: 0.05, transparent: true });
     sm.onBeforeCompile = (s) => {

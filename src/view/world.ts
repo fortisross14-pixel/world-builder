@@ -42,7 +42,7 @@ export class World {
     this.gl = new T.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance' }); this.gl.toneMapping = T.NeutralToneMapping; this.gl.toneMappingExposure = 1.02; this.gl.shadowMap.enabled = true; this.gl.shadowMap.type = T.PCFShadowMap;
     this.rig = new Rig(sim.planet); this.fx = new Fx(this.scene, sim.planet); this.hand = new Hand(models.hand, this.scene); this.beast = new Beast(models.guardian, this.scene);
     this.sun.castShadow = true; this.sun.shadow.mapSize.set(2048, 2048); this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.035; this.sun.shadow.radius = 3; this.scene.add(this.sun, this.sun.target, this.fill, this.fill.target, this.amb);
-    new Terrain(this.scene, sim.planet); makeRoads(this.scene, sim.planet);
+    this.terrain = new Terrain(this.scene, sim.planet); makeRoads(this.scene, sim.planet);
     this.sky = new T.Mesh(new T.SphereGeometry(500, 32, 20), new T.ShaderMaterial({ side: T.BackSide, depthWrite: false, depthTest: false, uniforms: { ...U, uUp: { value: new T.Vector3() }, uAir: { value: 0 }, uDay: { value: 1 } }, vertexShader: 'varying vec3 vD; void main(){ vD = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }', fragmentShader: `varying vec3 vD; uniform vec3 uSun; uniform vec3 uUp; uniform float uAir; uniform float uDay; uniform float uTime;
       float h(vec3 p){ return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
       void main(){ vec3 d = normalize(vD); float e = dot(d, uUp); vec3 q = d * 95.0, c = floor(q); float r = h(c), st = step(0.987, r) * smoothstep(0.42, 0.05, length(fract(q) - 0.5)) * (0.5 + 0.5 * sin(uTime * (0.6 + r * 2.0) + r * 80.0));
@@ -80,11 +80,12 @@ export class World {
   }
   private parched(town: number, x: number, z: number) { const n = this.sim.s.needs.find((q) => q.kind === 'parched' && q.town === town); return !!n && ground(n.at, this.sim.at(town, x, z)) < 0.5; }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
+      if ((town.blessed.wall ?? 0) > this.sim.s.t) for (let i = 0; i < 30; i++) { const a = (i / 30) * 6.2832, x = Math.cos(a) * 12, z = Math.sin(a) * 12, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1))) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 30); }
       for (const b of town.buildings) {
         const name = b.type === 'house' ? NAMES[b.v % 3] : b.type === 'insula' ? NAMES[3 + (b.v % 2)] : b.type; let tint = WALLS[b.v % WALLS.length].clone();
         if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.parched(town.id, b.x, b.z) ? 0 : town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
@@ -110,6 +111,8 @@ export class World {
       g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const c = col.copy(LINEN[m.id % LINEN.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45); const arms = side.get(m.id); if (arms && !['march', 'siege', 'fight', 'held', 'air'].includes(m.act)) side.delete(m.id);
       const sz = (m.age < 16 ? 0.55 + (m.age / 16) * 0.42 : m.job === 'priest' ? 1.1 : 1) * big * (m.id === this.selected ? 1.12 : 1); if (arms && side.has(m.id)) { if (flags++ % 6 === 0) ban.add(stand(vc.copy(g.p).addScaledVector(vb.crossVectors(up, g.f), 0.35), up.clone(), g.f, big * 0.85), arms, arms, 0, 0, seed); if (m.act === 'fight' && Math.random() < dt * 1.6) this.fx.burst(g.p.clone().addScaledVector(up, 0.25), 3, '#ffe9b0', { speed: 1.2, up: 1.2, glow: 1.4, size: 0.09, life: 0.35, gravity: 4 }); // One townsperson stands for a small squad.
         const file = vb.crossVectors(up, g.f).normalize().clone(), squad = m.act === 'held' || m.act === 'air' ? 1 : 3; for (let i = 0; i < squad; i++) sol.add(stand(g.p.clone().addScaledVector(file, [0, 0.3, -0.27][i] * big).addScaledVector(g.f, [0, -0.22, -0.3][i] * big), up.clone(), g.f, sz * 1.02), arms, arms, 0, m.path.length ? 1 : (POSE[m.act] ?? 0), (seed + i * 0.31) % 1, 1.15); continue; }
+      if (m.job === 'soldier' && m.god >= 0) { sol.add(stand(g.p, up.clone(), g.f, sz * 1.02), this.gods[m.god], this.gods[m.god], 0, m.path.length ? 1 : 0, seed, 1); continue; }
+      if (m.prophet && m.god >= 0) { c.copy(WHITE); if (Math.random() < dt * 9) this.fx.spark(g.p.clone().addScaledVector(up, 0.62 * big), new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).addScaledVector(up, 0.5).multiplyScalar(0.5), this.gods[m.god].clone().multiplyScalar(1.8), 0.13 * big, 1.1, 0.9); }
       (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.8 : 1);
     }
     a.end(); b.end(); sol.end(); ban.end();
@@ -118,7 +121,7 @@ export class World {
     for (const q of s.bodies) { if (q.kind === 'person' || q.kind === 'vehicle') continue; const p = new T.Vector3(...q.pos), up = p.clone().normalize(), f = new T.Vector3(0.3, 0.5, 0.8).cross(up).normalize(); if (!q.held) { f.applyAxisAngle(up, q.age * 3); up.applyAxisAngle(f, q.age * (q.kind === 'meteor' ? 1.4 : 4)); } const n = q.kind === 'meteor' ? this.pool('meteor') : q.kind === 'tree' ? dyn.tree : dyn.rock; f.addScaledVector(up, -f.dot(up)).normalize(); n.add(stand(p, up, f, q.s * (q.kind === 'meteor' ? 1 + smooth(40, 150, far) * 1.6 : 1.15)), WHITE, WHITE, 0, 0, 0.5); if (q.kind === 'meteor') { for (let i = 0; i < 3; i++) this.fx.spark(p.clone().add(new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), new T.Vector3(...q.vel).multiplyScalar(-0.12), new T.Color(i ? '#ff8a3a' : '#ffd27a').multiplyScalar(1.7), 1.2 + far * 0.02, 1, 0.8, 0, -0.5); } }
     for (const n of ['mule', 'cart', 'caravan', 'meteor']) this.pool(n).end(); dyn.tree.end(); dyn.rock.end(); if (this.carts.size > 60) this.carts.clear();
   }
-  private loose = new Map<string, Pool>();
+  private terrain!: Terrain; private loose = new Map<string, Pool>();
   private faceOf(m: Mortal) { const t = this.sim.s.towns[m.town]; const b = m.act === 'build' ? t.buildings.find((q) => q.progress < 1) : m.god >= 0 ? this.sim.sacred(t, m.god) : null; return b ? this.spot(t.id, b.x, b.z) : null; }
 
   private zones(dt: number, t: number) {
@@ -126,7 +129,7 @@ export class World {
     for (const z of this.sim.s.zones) {
       live.add(z.id); let e = this.zoneFx.get(z.id); const at = this.fx.on(z.at), up = at.clone().normalize(), fade = Math.min(1, z.t * 1.2, Math.max(0, (z.dur - z.t) * 1.2));
       if (!e) { const o = this.zoneMesh(z); if (!o) { this.motes(z, at, dt); continue; } e = { g: o, kind: z.kind }; this.zoneFx.set(z.id, e); this.scene.add(o); }
-      e.g.matrixAutoUpdate = false; e.g.matrix.copy(stand(at, up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), 1)); e.g.matrixWorldNeedsUpdate = true;
+      e.g.matrixAutoUpdate = false; e.g.matrix.copy(stand(at, up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), 1)); if (z.kind === 'flood') { const h = R + this.sim.planet.surface(z.at) - 0.3 + fade * (0.75 + Math.sin(t * 2.2) * 0.05); e.g.matrix.copy(stand(new T.Vector3(), up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), h)); if (Math.random() < 0.5) this.fx.burst(this.fx.on(z.at, 0.5), 2, '#e6fbff', { speed: 4, up: 3, size: 0.24, life: 0.8, gravity: 9, spread: z.r * 0.8 }); } e.g.matrixWorldNeedsUpdate = true;
       e.g.traverse((o) => { const u = ((o as T.Mesh).material as T.ShaderMaterial)?.uniforms?.uA; if (u) u.value = fade * (e!.kind === 'twister' ? 1 : 0.6); if (o.name === 'cloud') { const q = (o.userData.s as number) * (0.3 + fade * 0.7); o.scale.setScalar(q); } });
       if (z.kind === 'twister') for (let i = 0; i < 2; i++) this.fx.burst(at, 1, '#a89878', { speed: 3, up: 3, size: 0.6, life: 1, gravity: -1, alpha: 0.5, spread: 1 }); this.motes(z, at, dt);
     }
@@ -135,10 +138,10 @@ export class World {
   }
   private zoneMesh(z: Zone) {
     if (z.kind === 'rain' || z.kind === 'tempest') { const g = new T.Group(); g.add(rainMesh(z.r)); if (z.kind === 'tempest') { /* darker */ } for (let i = 0; i < 6; i++) { const c = new T.Mesh(this.models.cloud.geo, this.cloudMat), a = (i / 5) * 6.28; c.name = 'cloud'; c.userData.s = i ? 2.1 : 2.7; c.position.set(i ? Math.cos(a) * z.r * 0.58 : 0, 5.6 + (i % 2) * 0.4, i ? Math.sin(a) * z.r * 0.58 : 0); c.rotation.y = i * 1.3; g.add(c); } return g; }
-    if (z.kind === 'twister') return twisterMesh(); return null;
+    if (z.kind === 'twister') return twisterMesh(); if (z.kind === 'flood') { const m = new T.Mesh(new T.SphereGeometry(1, 56, 14, 0, 6.2832, 0, (z.r * 1.18) / R), new T.MeshStandardMaterial({ color: '#4fa9bd', transparent: true, opacity: 0.72, roughness: 0.15, depthWrite: false })); m.name = 'flood'; return m; } return null;
   }
   private motes(z: Zone, at: T.Vector3, dt: number) {
-    const c = { heal: '#a8ffc0', bloom: '#ffd0e4', eden: '#c8ff8a', ward: '#ffffff', dawn: '#fff0b0', dream: '#c9a8ff', omen: '#ffe08a' }[z.kind as 'heal']; if (!c) return; const up = at.clone().normalize(), n = Math.min(14, dt * z.r * 14);
+    const c = { heal: '#a8ffc0', bloom: '#ffd0e4', eden: '#c8ff8a', ward: '#ffffff', dawn: '#fff0b0', dream: '#c9a8ff', omen: '#ffe08a', rampart: '#e8dcc0', militia: '#ffb3a0', rally: '#ffd27a', prophet: '#fff3c4', sign: '#fff3c4', courage: '#ffc48a', counsel: '#cfe0ff', catch: '#a8e6ff', shoal: '#a8e6ff', mist: '#cfdde2', cut: '#e8dcc0', part: '#c8f2ff' }[z.kind as 'heal']; if (!c) return; const up = at.clone().normalize(), n = Math.min(14, dt * z.r * 14);
     for (let i = 0; i < n; i++) { const d = new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).cross(up).normalize().multiplyScalar(Math.sqrt(Math.random()) * z.r); this.fx.spark(at.clone().add(d), up.clone().multiplyScalar(1 + Math.random() * 1.6), new T.Color(c).lerp(this.gods[z.god], 0.3).multiplyScalar(1.5), 0.16 + Math.random() * 0.14, 1.6, 0.9, -0.4); }
   }
   /** Turn a simulation event into something you can see. */
@@ -147,6 +150,8 @@ export class World {
     switch (e.e) {
       case 'buildings': this.dirty = true; break; case 'trees': this.treesDirty = true; break;
       case 'cast': fx.pulse(e.at, 0.5, e.r * 1.25, this.gods[e.god], 1.1); if (e.kind === 'omen') { this.omenT = 7; this.omen.position.copy(fx.on(e.at, 0)).normalize().multiplyScalar(R + 24); this.omen.mat.color.copy(this.gods[e.god]).multiplyScalar(2); } if (e.kind === 'bolt') break; fx.burst(fx.on(e.at, 0.4), 22, this.gods[e.god], { speed: 3, up: 3, glow: 1.8, size: 0.2, life: 1.2 }); break;
+      case 'land': this.terrain.refresh(); for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.28, f = new T.Vector3(...e.at), s = new T.Vector3(0.3, 0.8, 0.5).cross(f).normalize(); fx.burst(fx.on(e.at, 0.4).addScaledVector(s.applyAxisAngle(f, a), e.r * 0.5), 9, '#b9a88c', { speed: 2.4, up: 3, size: 0.8, life: 1.8, gravity: 3, alpha: 0.7, grow: 1 }); } this.rig.shake = Math.min(1, this.rig.shake + 0.7 * this.near(e.at)); break;
+      case 'quake': fx.pulse(e.at, 0.5, e.r * 1.4, '#d8c8a0', 1.2); fx.pulse(e.at, 0.2, e.r, '#8f7a56', 1.8); for (let i = 0; i < 12; i++) { const a = i * 2.4, f = new T.Vector3(...e.at), s = new T.Vector3(0.3, 0.8, 0.5).cross(f).normalize().applyAxisAngle(f, a); fx.burst(fx.on(e.at, 0.2).addScaledVector(s, e.r * Math.sqrt(i / 12)), 6, '#b9a88c', { speed: 1.4, up: 2.4, size: 0.6, life: 1.5, gravity: 4, alpha: 0.7, grow: 1 }); } this.rig.shake = Math.min(1, this.rig.shake + this.near(e.at)); break;
       case 'strike': fx.bolt(e.at, this.gods[e.god]); this.rig.shake = Math.min(1, this.rig.shake + 0.55 * this.near(e.at)); break;
       case 'impact': { const p = fx.on(e.at, 0.1), big = e.kind === 'meteor' ? 3 : clamp(e.speed / 14, 0.2, 1.6); fx.burst(p, 8 + big * 16, '#c9b48a', { speed: 1.5 + big * 2, up: 1.5 + big * 1.5, size: 0.35 * big + 0.12, life: 0.9, gravity: 4, alpha: 0.75, grow: 0.7 }); if (e.speed > 8) this.rig.shake = Math.min(1, this.rig.shake + 0.25 * big * this.near(e.at)); if (e.kind === 'meteor') { fx.burst(p, 90, '#ff9a42', { speed: 9, up: 8, glow: 2.2, size: 0.5, life: 1.4, gravity: 10 }); fx.pulse(e.at, 1, 14, '#ffb46a', 1.2); if (!fx.reduceFlash) { fx.flash.position.copy(p).multiplyScalar(1.06); fx.flash.intensity = 600; } } break; }
       case 'splash': fx.burst(fx.on(e.at, 0.05), 34, '#d8f3ff', { speed: 1.6, up: 5, size: 0.26, life: 0.9, gravity: 12 }); fx.pulse(e.at, 0.2, 3.4, '#e6fbff', 0.9); break;

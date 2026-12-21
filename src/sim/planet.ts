@@ -114,6 +114,12 @@ export class Planet {
   /** Old stones from before anyone's gods, far from any town. */
   ruins: V3[] = [];
   private scatterRuins() { for (let i = 137; i < this.count && this.ruins.length < 9; i += 1471) { const d = this.dir(i), h = this.heights[i]; if (h < 0.5 || h > 2.4 || this.sites.some((s) => ground(s.c, d) < 16) || this.roads.some((r) => r.path.some((q) => ground(q, d) < 2.5))) continue; this.ruins.push(d); } }
+  /** Why the ground here must stay as it is, or null. */
+  fixed(c: V3, r: number): string | null { if (this.sites.some((s) => ground(s.c, c) < r + 13)) return 'Too close to a town'; if (this.roads.some((q) => q.path.some((p) => ground(p, c) < r + 1))) return 'Too close to a road'; return null; }
+  /** Raise or sink the ground. A `h` of 0 lifts the sea floor just clear of the water. */
+  remould(c: V3, r: number, h: number) {
+    const lim = Math.cos(r / R); for (let i = 0; i < this.count; i++) { const d = this.dir(i), q = d[0] * c[0] + d[1] * c[1] + d[2] * c[2]; if (q < lim) continue; const x = 1 - (Math.acos(Math.min(1, q)) * R) / r, k = x * x * (3 - 2 * x), H = this.heights[i]; this.heights[i] = h ? Math.max(-4, Math.min(8, H + h * k)) : Math.max(H, H + (0.55 - H) * Math.min(1, k * 1.8)); }
+  }
   surface(d: V3) { return Math.max(0, this.heightAt(d)); }
   isLand(d: V3) { return this.heightAt(d) > 0.05; }
   nearestVertex(d: V3) { const [a, b, c, x, y, z] = this.cell(d); return x >= y && x >= z ? a : y >= z ? b : c; }

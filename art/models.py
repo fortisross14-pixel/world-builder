@@ -253,7 +253,29 @@ def banner(b):
     b.cyl(0, 0, 0, .03, 1.7, 'wood', n=8, bevel=0, cut=0); b.box(0, 0, 1.5, .5, .03, .03, 'wood', bevel=.005, cut=0); b.box(0, -.02, .86, .42, .014, .62, 'white', GOD, bevel=.004, cut=0); b.box(0, -.03, 1.12, .16, .01, .16, 'cream', bevel=.002, cut=0); b.ball(0, 0, 1.72, .05, 'gold', sub=2)
     b.cyl(0, 0, 0, .12, .08, 'stone', n=10, bevel=.01)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier palace banner'
+def wall(b):
+    """One stretch of town wall, 2.5 wide, outside facing -y, with a tower at its left end."""
+    b.box(0, 0, -.5, 2.5, .34, 1.32, 'stone', bevel=.03); b.box(0, -.02, .8, 2.5, .42, .07, 'white', bevel=.012); b.box(0, 0, -.5, 2.52, .42, .62, 'stone2', bevel=.03)
+    for i in range(7): b.box(-1.05 + i * .35, -.15, .86, .2, .1, .16, 'stone', bevel=.012, cut=0)
+    b.cyl(-1.25, 0, -.5, .36, 1.75, 'stone', n=16, r2=.31); b.cyl(-1.25, 0, 1.22, .39, .09, 'white', n=16, bevel=.012); b.cyl(-1.25, 0, 1.3, .3, .1, 'stone2', n=16)
+    for i in range(8): a = i / 8 * math.tau; b.box(-1.25 + .33 * math.cos(a), .33 * math.sin(a), 1.3, .13, .09, .15, 'stone', rz=a + math.pi / 2, bevel=.01, cut=0)
+    b.cyl(-1.25, 0, 1.3, .013, .75, 'wood', n=6, bevel=0, cut=0); b.box(-1.09, 0, 1.78, .3, .012, .2, 'white', GOD, bevel=.003, cut=0)
+def wonder(b):
+    """A colossus holding up a flame."""
+    steps(b, 3.0, 3.0, 3, .12); z = .36; b.box(0, 0, z, 2.1, 2.1, .7, 'white', bevel=.04); b.box(0, 0, z + .7, 2.25, 2.25, .09, 'gold', bevel=.02); b.box(0, 0, z + .22, 2.13, 2.13, .22, 'white', GOD, bevel=.01); z += .79
+    b.cyl(0, 0, z, .72, .12, 'stone', n=30); z += .12
+    b.cyl(0, 0, z, .52, 1.75, 'gold', n=22, r2=.33, bevel=.02)
+    for i in range(14): a = i / 14 * math.tau; beam(b, (.52 * math.cos(a), .52 * math.sin(a), z), (.34 * math.cos(a), .34 * math.sin(a), z + 1.7), .045, 'gold')
+    b.ring(0, 0, z + 1.72, .33, .05, 'white', GOD, n=30, m=8); b.cyl(0, 0, z + 1.7, .32, .85, 'gold', n=22, r2=.43, bevel=.05); b.ball(0, 0, z + 2.55, .44, 'gold', sz=.42, sy=.75, sub=3)
+    b.cyl(0, 0, z + 2.6, .13, .3, 'gold', n=14); b.ball(0, -.02, z + 3.08, .27, 'gold', sz=1.18, sub=3); b.ball(0, .06, z + 3.2, .28, 'gold', sub=3, rough=.12, seed=4); b.cyl(0, -.27, z + 2.99, .04, .1, 'gold', n=8, r2=.02)
+    for i in range(11): a = i / 11 * math.tau; beam(b, (.26 * math.cos(a), .26 * math.sin(a), z + 3.28), (.46 * math.cos(a), .46 * math.sin(a), z + 3.62), .022, '#ffd86a', LIGHT)
+    beam(b, (.38, 0, z + 2.45), (.78, -.08, z + 2.95), .13, 'gold'); beam(b, (.78, -.08, z + 2.95), (.72, -.12, z + 3.75), .105, 'gold'); b.ball(.78, -.08, z + 2.95, .135, 'gold', sub=2); b.ball(.38, 0, z + 2.45, .18, 'gold', sub=2)
+    b.cyl(.72, -.12, z + 3.75, .09, .26, 'white', n=16, r2=.3); b.ball(.72, -.12, z + 4.25, .24, '#ffb04a', LIGHT, sz=1.7, sub=3, rough=.35, seed=2)
+    beam(b, (-.38, 0, z + 2.45), (-.6, -.05, z + 1.9), .13, 'gold'); beam(b, (-.6, -.05, z + 1.9), (-.42, -.42, z + 1.62), .1, 'gold'); b.ball(-.6, -.05, z + 1.9, .13, 'gold', sub=2); b.ball(-.38, 0, z + 2.45, .18, 'gold', sub=2)
+    b.box(-.36, -.5, z + 1.45, .36, .1, .5, 'white', bevel=.02)
+    for x in (-1.2, 1.2): b.cyl(x, -1.2, .1, .1, .5, 'white', n=14); b.cyl(x, -1.2, .58, .09, .09, 'gold', r2=.17, n=16); b.ball(x, -1.2, .76, .11, '#ffa03d', LIGHT, sz=1.6, sub=2, rough=.3)
+
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier palace banner wall wonder'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)

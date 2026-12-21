@@ -1,44 +1,66 @@
 <script lang="ts">
   import { ui } from '../state.svelte';
   import { MIRACLES } from '../sim/data';
-  import { BRANCHES, LEAF, TOME, price, standing } from '../sim/tome';
+  import { BASIC, BOOK, BOOKS, GATE, LEAF, SLOTS, TOME, leavesOf, readIn, shelf, standing } from '../sim/tome';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
   let { game }: { game: Game } = $props();
-  let pick = $state(''), over = $state('');
+  let pick = $state(''), over = $state(''), sure = $state(false);
   // Reading `ui` here is what makes the page redraw when something is learnt or earned.
-  const now = $derived.by(() => { void ui.insight; void ui.tome.length; return Object.fromEntries(TOME.map((l) => [l.id, { st: standing(game.sim, l.id), cost: price(game.sim, l.id) }])); });
-  const cols = BRANCHES.filter((b) => b.id !== 'word').map((b) => ({ ...b, leaves: TOME.filter((l) => l.branch === b.id) })), words = TOME.filter((l) => l.branch === 'word');
-  const best = $derived(TOME.find((l) => now[l.id].st === 'open')?.id ?? ui.tome[ui.tome.length - 1]);
-  const leaf = $derived(LEAF[over || pick || best]), at = $derived(now[leaf.id]);
-  const why = $derived(at.st === 'known' ? 'Known' : at.st === 'closed' ? `Closed by ${LEAF[leaf.not!].name}` : at.st === 'far' ? `Needs ${LEAF[leaf.needs!].name} first` : at.st === 'poor' ? `Needs ${Math.ceil(at.cost - ui.insight)} more insight` : '');
+  const st = $derived.by(() => { void ui.insight; void ui.pages.length; return Object.fromEntries(TOME.map((l) => [l.id, standing(game.sim, l.id)])); });
+  const sh = $derived.by(() => { void ui.books.length; void ui.pages.length; void ui.holds; return Object.fromEntries(BOOKS.map((b) => [b.id, { st: shelf(game.sim, b.id), n: readIn(game.sim, b.id), of: leavesOf(b.id).length }])); });
+  const next: Record<string, string> = Object.fromEntries(BOOKS.filter((b) => b.from).map((b) => [b.from!, b.id]));
+  const book = $derived(BOOK[ui.book] ?? BOOK[ui.books[ui.books.length - 1]] ?? BOOKS[0]), leaves = $derived(leavesOf(book.id)), wide = $derived(Math.max(...leaves.map((l) => l.x)) + 1), held = $derived(sh[book.id].st === 'held');
+  const leaf = $derived([over, pick].map((q) => LEAF[q]).find((l) => l?.book === book.id) ?? leaves.find((l) => st[l.id] === 'open') ?? leaves.find((l) => st[l.id] === 'poor') ?? leaves[0]);
+  const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.ceil(leaf.cost - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
+  const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes with ${ui.nextSlot} followers` : 'Seven tomes is all a god can hold') : '');
+  const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
+  function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
 </script>
+{#snippet cover(id: string)}
+  {@const b = BOOK[id]}{@const s = sh[id]}
+  <button class={['cover', s.st, book.id === id && 'at', b.from && 'adv']} aria-label="{b.name}, {s.st === 'held' ? `${s.n} of ${s.of} pages` : b.line}" aria-pressed={book.id === id} onclick={() => turn(id)}>
+    <Icon name={b.icon} size={24} /><b>{b.name}</b>{#if s.st === 'held'}<small>{s.n} of {s.of}</small>{:else if s.st === 'locked'}<i><Icon name="lock" size={15} /></i>{/if}{#if s.st === 'held' && leavesOf(id).some((l) => st[l.id] === 'open')}<em></em>{/if}
+  </button>
+{/snippet}
 <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
-  <div class="slab tome" role="dialog" aria-label="The Tome" style:--you={ui.gods[0]?.color}>
-    <header><h1>The Tome</h1><p><b>{ui.insight}</b> insight</p><small>Earned by helping people, finding places and being worshipped</small><button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>
-    <div class="cols">
-      {#each cols as c}
-        <section><h2 class={[(c.domain === ui.domain) && 'own']}>{c.name}</h2>
-          {#each c.leaves as l}<button class={['leaf', now[l.id].st, leaf.id === l.id && 'at']} onclick={() => (pick = l.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') over = l.id; }} onpointerleave={() => (over = '')}><Icon name={l.id} size={30} /><span>{l.name}</span>{#if now[l.id].st !== 'known'}<small>{now[l.id].cost}</small>{/if}</button>{/each}
-        </section>
-      {/each}
+  <div class="slab tome" role="dialog" aria-label="The Tomes" style:--you={ui.gods[0]?.color}>
+    <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight</p>
+      <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><small>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `Next tome at ${ui.nextSlot} followers` : ''}</small>
+      <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>
+    <div class={['shelf', ui.canOpen && 'choose']}>{#each BASIC as b}<div>{@render cover(b.id)}{@render cover(next[b.id])}</div>{/each}</div>
+    <div class="open">
+      <div class="tree">
+        <h2>{book.name}<small>{book.line}</small></h2>
+        <div class="grid" style:--w={wide}>
+          <svg viewBox="0 0 {wide * 100} 300" preserveAspectRatio="none" aria-hidden="true">{#each leaves as l}{#if l.needs}{@const f = LEAF[l.needs]}<path class={[st[l.id] === 'known' && 'lit']} d="M{f.x * 100 + 50} {f.y * 100 + 50} C{f.x * 100 + 100} {f.y * 100 + 50} {l.x * 100} {l.y * 100 + 50} {l.x * 100 + 50} {l.y * 100 + 50}" vector-effect="non-scaling-stroke" />{/if}{/each}</svg>
+          {#each leaves as l}<button class={['leaf', held ? st[l.id] : 'shut', leaf.id === l.id && 'at']} style:grid-column={l.x + 1} style:grid-row={l.y + 1} onclick={() => (pick = l.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') over = l.id; }} onpointerleave={() => (over = '')}><Icon name={kind(l.id)} size={26} /><span>{l.name}</span>{#if st[l.id] !== 'known'}<small>{l.cost}</small>{/if}</button>{/each}
+        </div>
+      </div>
+      <aside>
+        <div class="big"><Icon name={kind(leaf.id)} size={44} /><span>{leaf.miracle ? 'Miracle' : leaf.ask ? 'Request' : 'Lasting blessing'}</span></div>
+        <h3>{leaf.name}</h3><p>{leaf.line}</p>{#if leaf.miracle}<p class="soft">{MIRACLES[leaf.miracle].cost} essence each time</p>{/if}
+        <div class="do">
+          {#if !held}
+            {#if sh[book.id].st === 'free'}{#if sure}<p><b>Tomes are for ever.</b> Hold {book.name}?</p><div class="two"><button class="btn" onclick={() => (sure = false)}>Not yet</button><button class="btn main" onclick={() => { sure = false; game.openBook(book.id); }}>Yes</button></div>{:else}<button class="btn main go" onclick={() => (sure = true)}>Choose {book.name}</button>{/if}{:else}<p class="why">{shut}</p>{/if}
+          {:else if st[leaf.id] === 'open'}<button class="btn main go" onclick={() => { const id = leaf.id; pick = ''; game.learn(id); }}>Learn for {leaf.cost}</button>{:else}<p class="why">{why}</p>{/if}
+        </div>
+      </aside>
     </div>
-    <div class="words"><h2>Word</h2>{#each [0, 2, 4, 6] as i}<div class="pair">{#each words.slice(i, i + 2) as l}<button class={['leaf', now[l.id].st, leaf.id === l.id && 'at']} onclick={() => (pick = l.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') over = l.id; }} onpointerleave={() => (over = '')}><span>{l.name}</span>{#if now[l.id].st !== 'known'}<small>{now[l.id].cost}</small>{/if}</button>{/each}</div>{/each}</div>
-    <footer>
-      <div class="big"><Icon name={leaf.branch === 'word' ? 'word' : leaf.id} size={46} /></div>
-      <div class="what"><h3>{leaf.name}</h3><p>{leaf.line}{#if leaf.miracle}{' '}<span>{MIRACLES[leaf.miracle].cost} essence each time.</span>{/if}</p>{#if leaf.but}<p class="but">{leaf.but}</p>{/if}</div>
-      {#if at.st === 'open'}<button class="btn main go" onclick={() => { const id = leaf.id; game.learn(id); pick = ''; }}>Learn for {at.cost}</button>{:else}<p class="why">{why}</p>{/if}
-    </footer>
+    {#if ui.gods.slice(1).some((g) => g.books.length)}<footer>{#each ui.gods.slice(1) as g}{#if g.books.length}<p><i style:background={g.color}></i><b>{g.name.split(' ')[0]}</b> holds {g.books.map((q) => BOOK[q].name).join(', ')}</p>{/if}{/each}</footer>{/if}
   </div>
 </div>
 <style>
   .veil { position: fixed; inset: 0; background: #06161d94; display: grid; place-items: center; padding: 16px; z-index: 5; animation: f .2s; } @keyframes f { from { opacity: 0; } }
-  .tome { position: relative; width: min(1180px, 100%); max-height: 96vh; overflow: auto; padding: 22px 28px 24px; }
-  header { display: flex; align-items: baseline; gap: 20px; margin-bottom: 14px; padding-right: 50px; } h1 { font-size: 36px; } header p { font-size: 19px; } header b { font-size: 34px; } header small { color: var(--soft); font-size: 16px; } .close { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; display: grid; place-items: center; }
-  .cols { display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; } section { display: flex; flex-direction: column; gap: 14px; } h2 { font-size: 21px; text-align: center; margin-bottom: -2px; } .own { color: var(--sea); text-decoration: underline; text-underline-offset: 5px; text-decoration-thickness: 2px; }
-  .leaf { position: relative; border-radius: 6px; border: 2px solid var(--line); background: #fff; padding: 8px 4px 7px; min-height: 70px; display: grid; justify-items: center; align-content: center; gap: 1px; font-weight: 700; line-height: 1.1; font-size: 16px; } section .leaf + .leaf::before { content: ''; position: absolute; left: 50%; top: -16px; width: 2px; height: 14px; background: var(--line); }
-  .leaf small { position: absolute; right: 7px; top: 5px; font-size: 15px; color: var(--soft); font-weight: 400; } .leaf:hover, .leaf.at { border-color: var(--ink); } .known { background: var(--ink); color: #fff; border-color: var(--ink); } section .known + .leaf::before { background: var(--ink); } .open { border-color: var(--sea); box-shadow: 0 0 0 2px var(--sea); } .open small { color: var(--sea); font-weight: 700; } .far, .closed { background: transparent; color: #5d747b; } .closed { text-decoration: line-through; } .known.at { outline: 3px solid var(--you); }
-  .words { display: grid; grid-template-columns: auto repeat(4, 1fr); gap: 14px; align-items: center; margin-top: 16px; border-top: 1px solid var(--line); padding-top: 14px; } .words h2 { margin: 0; } .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; } .pair .leaf { min-height: 56px; padding: 6px 20px 6px 8px; justify-items: start; text-align: left; font-size: 15px; }
-  footer { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; align-items: center; margin-top: 16px; padding: 14px 18px; background: var(--stone2); border-radius: 6px; min-height: 104px; } h3 { font-size: 25px; } .what p { font-size: 18px; } .what span { color: var(--soft); } .but { color: var(--bad); } .go { font-size: 20px; padding: 12px 28px 15px; } .why { font-weight: 700; color: var(--soft); max-width: 220px; text-align: right; }
-  @media (max-width: 1000px) { .cols { grid-template-columns: repeat(7, 104px); overflow-x: auto; padding: 4px; } .words { grid-template-columns: 1fr 1fr; } .words h2 { grid-column: 1 / -1; text-align: left; } header { flex-wrap: wrap; gap: 4px 14px; } footer { grid-template-columns: 1fr; position: sticky; bottom: -24px; } .big { display: none; } .why { text-align: left; } .tome { padding: 16px; } }
+  .tome { position: relative; width: min(1200px, 100%); max-height: 96vh; overflow: auto; padding: 20px 26px 22px; }
+  header { display: flex; align-items: baseline; gap: 26px; margin-bottom: 12px; padding-right: 50px; } h1 { font-size: 36px; } header p { font-size: 18px; } header p b { font-size: 32px; } header small { color: var(--sea); font-size: 17px; font-weight: 700; } .close { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; display: grid; place-items: center; }
+  .shelf { display: grid; grid-template-columns: repeat(10, 1fr); gap: 7px; } .shelf div { display: grid; gap: 5px; }
+  .cover { position: relative; min-height: 78px; border-radius: 5px; border: 2px solid var(--line); border-left-width: 7px; background: #fff; padding: 6px 3px 5px; display: grid; justify-items: center; align-content: center; line-height: 1.12; font-size: 16px; } .cover b { font-weight: 700; } .cover small { font-size: 14px; color: #c5d9dc; } .cover:hover { border-color: var(--sea); }
+  .held { background: var(--ink); color: #fff; border-color: var(--ink); border-left-color: var(--you); } .held:hover { border-color: var(--ink); border-left-color: var(--you); } .locked, .full { background: transparent; color: #4f666e; } .choose .free { border-color: var(--sea); } .cover i { position: absolute; right: 5px; top: 5px; } .cover.at { outline: 3px solid var(--sea); outline-offset: 1px; } .cover em { position: absolute; right: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--you); }
+  .open { display: grid; grid-template-columns: 1fr 292px; gap: 18px; margin-top: 14px; } .tree { background: var(--stone2); border-radius: 6px; padding: 14px 16px 16px; } h2 { font-size: 26px; display: flex; gap: 14px; align-items: baseline; margin-bottom: 8px; } h2 small { font: 17px var(--body); color: var(--soft); }
+  .grid { position: relative; display: grid; grid-template-columns: repeat(var(--w), 1fr); grid-template-rows: repeat(3, 100px); } .grid svg { position: absolute; inset: 0; width: 100%; height: 100%; } path { fill: none; stroke: #9db1b3; stroke-width: 3; } path.lit { stroke: var(--ink); }
+  .leaf { position: relative; margin: 7px 14px; max-width: 190px; width: calc(100% - 28px); justify-self: center; border-radius: 6px; border: 2px solid #9db1b3; background: #fff; display: grid; justify-items: center; align-content: center; gap: 2px; font-weight: 700; line-height: 1.1; font-size: 16px; } .leaf small { position: absolute; right: 7px; top: 5px; font-size: 15px; color: var(--soft); font-weight: 400; } .leaf:hover, .leaf.at { border-color: var(--ink); } .known { background: var(--ink); color: #fff; border-color: var(--ink); } .known.at { outline: 3px solid var(--you); } .leaf.open { margin-top: 7px; border-color: var(--sea); box-shadow: 0 0 0 2px var(--sea); grid-template-columns: none; } .leaf.open small { color: var(--sea); font-weight: 700; } .leaf.far, .leaf.shut { background: #eef1ec; color: #4f666e; }
+  aside { display: flex; flex-direction: column; gap: 6px; padding: 8px 2px 4px; } .big { display: flex; align-items: center; gap: 12px; color: var(--soft); } h3 { font-size: 27px; } aside p { font-size: 18px; } .soft { color: var(--soft); } .do { margin-top: auto; } .go { width: 100%; font-size: 20px; padding: 12px 10px 15px; } .why { font-weight: 700; color: var(--soft); } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  footer { display: flex; flex-wrap: wrap; gap: 4px 30px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); } footer i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
+  @media (max-width: 1000px) { .shelf { grid-template-columns: repeat(10, 92px); overflow-x: auto; padding: 4px; } .open { grid-template-columns: 1fr; } header { flex-wrap: wrap; gap: 2px 16px; } .tome { padding: 14px; } .tree { padding: 10px; } .leaf { margin: 5px 3px; width: calc(100% - 6px); font-size: 14px; } .leaf :global(svg) { width: 20px; } aside { position: sticky; bottom: -14px; background: var(--stone); padding: 10px 4px; } .big { display: none; } }
 </style>

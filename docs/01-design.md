@@ -31,8 +31,8 @@ whitewashed towns with temples, forges and ox carts, and rumour of your miracles
 
 ## Arrival: a slow start
 
-Nobody believes in anything. You choose a nature (which makes one branch of the Tome a third cheaper) and **one small gift**:
-light rain, sprout, soothe, whisper or a light touch. Most people shrug at it. Somebody, somewhere, needs exactly that.
+Nobody believes in anything. You choose your first tome, and its first page is your **one small gift**:
+light rain, a small catch, courage, a light touch and so on. Most people shrug at it. Somebody, somewhere, needs exactly that.
 
 - **Small troubles** belong to one person: a dry field, an empty pot, a fever, a heavy heart, someone stranded, a fallen roof.
   They pray to nobody, so you find them only by coming close. The right gift wins that person for life, and their family listens.
@@ -40,21 +40,22 @@ light rain, sprout, soothe, whisper or a light touch. Most people shrug at it. S
 - **Stones** are piled up by the first four believers in a town, without being asked.
 - **Ilune arrives** once about 16 people follow you, **Korvan** later. They preach at home and in the town that listens least to you.
 
-## The Tome
+## The twenty tomes
 
-Everything you can do is a page in the Tome, bought with **Insight**. Insight comes from easing troubles, answering prayers,
-finding towns and old ruins, first shrines, laws, peace, and slowly from worship.
+Ten basic tomes, each with one advanced partner: Might/Titans, Sky/Tempest, Harvest/Eden, Stone/Earthquake, Sea/Deluge,
+Healing/Rebirth, Mind/Prophecy, War/Conquest, Faith/Temples, Crown/Empire.
 
-| Branch | Pages, in order |
-|---|---|
-| Hand | Light touch, Firm grip, Strong arm, Guardian, Star catcher |
-| Sky (Storm) | Light rain, Rain, Bolt, Twister, Tempest |
-| Earth (Nature) | Sprout, Raise stone, Bloom, Eden |
-| Life | Soothe, Heal, Ward, Second Dawn |
-| Mind | Whisper, Dream, Hush, Omen |
-| Altar | Shrines, Festivals, Missionaries, Temples, Grand temples |
-| Crown | Voice at court, Edicts, Crusades |
-| Word | Four either-or choices, each with a gift and a cost |
+- **Start:** one basic tome, with only its first and weakest page. That page always fits somebody's trouble in the first towns.
+- **More tomes:** a god may hold a second at 6 followers, then at 22, 42, 62, 82 and 100. Seven is the most. The best following ever counts, so losing people never closes a tome.
+- **Advanced tomes** open once four pages of the partner are known, and use a place like any other: deep or wide.
+- **For ever:** a tome once chosen cannot be swapped.
+- **Pages:** 7 or 8 in a basic tome, 5 in an advanced one, laid out as a small tree and paid for with **Insight**. A page is a miracle,
+  a request (something asked of a town or ruler), or a lasting blessing that works on the people who follow you.
+  A blessing in a town is as strong as the share of its people who follow the god who knows it (`boon` in `tome.ts`).
+- **Rivals** follow the same rules, and the Tome shows which they hold.
+- **Insight** comes from easing troubles, answering prayers, finding towns and ruins, and being worshipped.
+
+The full list of pages is `src/sim/tome.ts`; that file is the only place to edit names, costs and layout.
 
 ## Realms
 
@@ -112,7 +113,7 @@ after a good deed, or slap it after a bad one, and it learns which to repeat.
 ## Saves
 
 Three worlds, autosaved every 30 seconds, each with a spare copy. They are compressed and kept in the browser's database (IndexedDB), because the
-small `localStorage` allowance is shared by every game on the same site. Worlds from version 1 open with their powers written into the Tome.
+small `localStorage` allowance is shared by every game on the same site. Older worlds keep every power they had: `Sim.shelve` gives them each tome those pages belong to, however many that is.
 
 ## Devices
 

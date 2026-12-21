@@ -55,7 +55,8 @@ export const INFO: Record<BType, { name: string; cost: number; months: number; h
   shrine: { name: 'Shrine', cost: 8, months: 1.4, homes: 0, size: 0.8 },
   temple: { name: 'Temple', cost: 26, months: 2.6, homes: 0, size: 1.2 },
   grand: { name: 'Grand temple', cost: 60, months: 4, homes: 0, size: 1.5 },
+  wonder: { name: 'Wonder', cost: 105, months: 7, homes: 0, size: 1.5 },
 };
-export const isSacred = (t: BType) => t === 'cairn' || t === 'shrine' || t === 'temple' || t === 'grand';
+export const isSacred = (t: BType) => t === 'cairn' || t === 'shrine' || t === 'temple' || t === 'grand' || t === 'wonder';
 /** How far each kind of holy place reaches, in world units. */
-export const REACH: Partial<Record<BType, number>> = { cairn: 9, shrine: 15, temple: 24, grand: 40 };
+export const REACH: Partial<Record<BType, number>> = { cairn: 9, shrine: 15, temple: 24, grand: 40, wonder: 62 };

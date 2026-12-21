@@ -1,21 +1,25 @@
 import { INFO } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
+import { knows } from './tome';
 import { MONTH, YOU, type Mortal, type Need, type NeedKind } from './types';
 import type { V3 } from './vec';
 
 /** Small troubles: one person each. They ask no god, because they know of none. Look closely and you find them. */
 export const NEEDS: Record<NeedKind, { title: string; tip: string; done: string; note: string; by: string[]; lines: string[] }> = {
   parched: { title: 'A dry field', tip: 'Even light rain would do', done: 'has rain on a dry field', note: 'Rain fell on my field, and nowhere else', by: ['drizzle', 'rain'], lines: ['One more week like this and the barley is gone.', 'I carry water up here by hand. It is never enough.'] },
-  bread: { title: 'An empty pot', tip: 'Make something grow here', done: 'finds food at the door', note: 'Found figs growing by my door, overnight', by: ['sprout', 'bloom'], lines: ['The children ate yesterday. We will see about today.', 'I sold the goat. There is nothing else to sell.'] },
+  bread: { title: 'An empty pot', tip: 'Send any kind of food', done: 'finds food at the door', note: 'Found figs growing by my door, overnight', by: ['sprout', 'catch', 'bloom', 'shoal'], lines: ['The children ate yesterday. We will see about today.', 'I sold the goat. There is nothing else to sell.'] },
   ill: { title: 'A fever', tip: 'Soothe or heal them', done: 'rises from a fever', note: 'The fever left me between one breath and the next', by: ['soothe', 'heal'], lines: ['I am cold. Why am I so cold?', 'Do not let the children in here.'] },
   grief: { title: 'A heavy heart', tip: 'Whisper to them', done: 'is comforted by a voice', note: 'Someone spoke to me when I was alone', by: ['whisper', 'dream'], lines: ['I still set out two cups.', 'Is anyone there? No. Of course not.'] },
   stray: { title: 'Stranded', tip: 'Carry them home', done: 'is carried home through the air', note: 'Something lifted me up and set me down at home', by: ['touch'], lines: ['My ankle is broken. Nobody comes this way.', 'The path fell away behind me. I cannot get down.'] },
-  timber: { title: 'A fallen roof', tip: 'Bring a tree or a rock to the house', done: 'has timber for a new roof', note: 'A whole tree came down out of the sky, softly, for my roof', by: ['grip'], lines: ['The beam went in the night. We sleep under the stars now.', 'No trees left near town, and I have no cart.'] },
+  timber: { title: 'A fallen roof', tip: 'Bring wood or stone to the house', done: 'has what it takes for a new roof', note: 'What I needed for my roof was lying there in the morning', by: ['cut', 'grip', 'stones'], lines: ['The beam went in the night. We sleep under the stars now.', 'No trees left near town, and I have no cart.'] },
+  afraid: { title: 'Afraid', tip: 'Give them courage', done: 'is not afraid any more', note: 'I was afraid, and then I was not', by: ['courage'], lines: ['Raiders took the goats. They said they would be back.', 'I sleep with a knife. I do not really sleep.'] },
+  asking: { title: 'Someone asking', tip: 'Show them a small sign', done: 'saw a light with nobody holding it', note: 'I asked if anyone was there, and a light came', by: ['sign'], lines: ['If there is anybody up there, now would be the time.', 'My mother said the sky was empty. I am not sure.'] },
+  quarrel: { title: 'A quarrel', tip: 'Give them counsel', done: 'settles an old quarrel', note: 'I saw what was fair, as if someone had told me', by: ['counsel'], lines: ['He moved the boundary stone. I know he did.', 'Three winters, and my brother has not said a word to me.'] },
 };
 const KINDS = Object.keys(NEEDS) as NeedKind[];
 const fits = (kind: NeedKind, id: string) => NEEDS[kind].by.includes(id);
-export const canEase = (sim: Sim, n: Need) => NEEDS[n.kind].by.some((q) => sim.s.tome.includes(q));
+export const canEase = (sim: Sim, n: Need) => NEEDS[n.kind].by.some((q) => knows(sim, q));
 
 /** Where the trouble is now. */
 export function spotOf(sim: Sim, n: Need): V3 { return n.kind === 'parched' || n.kind === 'timber' ? n.at : (sim.mortal(n.who)?.p ?? n.at); }
@@ -34,7 +38,7 @@ export function spawnNeed(sim: Sim, town: number, kind: NeedKind): Need | null {
 /** At the start: your gift fits somebody, but not most of them. */
 export function firstNeeds(sim: Sim, gift: string) {
   const fit = KINDS.find((k) => fits(k, gift))!, others = KINDS.filter((k) => k !== fit && k !== 'timber');
-  sim.s.towns.forEach((t, i) => { spawnNeed(sim, t.id, i === 0 || i === 2 ? fit : others[(i + sim.s.seed) % others.length]); if (i < 2) spawnNeed(sim, t.id, others[(i + 2 + sim.s.seed) % others.length]); });
+  sim.s.towns.forEach((t, i) => { spawnNeed(sim, t.id, i === 0 || i === 2 ? fit : others[(i + sim.s.seed) % others.length]); if (i < 2) spawnNeed(sim, t.id, others[(i + 3 + sim.s.seed) % others.length]); });
 }
 export function stepNeeds(sim: Sim) {
   const { s, rng } = sim;
@@ -45,7 +49,7 @@ export function stepNeeds(sim: Sim) {
   // Always a few about; more often than not something you could do.
   const want = 7 - Math.min(3, Math.floor(sim.followers(YOU) / 40)); if (s.needs.length >= want || !rng.chance(0.16)) return;
   const n = (t: number) => s.needs.filter((q) => q.town === t).length, low = Math.min(...s.towns.map((t) => n(t.id))), t = rng.pick(s.towns.filter((q) => n(q.id) === low));
-  const w = KINDS.map((k) => [k, NEEDS[k].by.some((q) => s.tome.includes(q)) ? 3 : k === 'timber' ? 0.2 : 0.6] as [NeedKind, number]); spawnNeed(sim, t.id, rng.weighted(w));
+  const can = KINDS.filter((k) => NEEDS[k].by.some((q) => knows(sim, q))), w = KINDS.map((k) => [k, can.includes(k) ? Math.max(1.5, 9 / can.length) : k === 'timber' ? 0.2 : 0.6] as [NeedKind, number]); spawnNeed(sim, t.id, rng.weighted(w));
 }
 /** Something `id` happened at `at`. Anyone it was exactly right for will never forget it. */
 export function ease(sim: Sim, id: string, at: V3, r: number, g: number): number { let k = 0; for (const n of [...sim.s.needs]) if (fits(n.kind, id) && ground(spotOf(sim, n), at) < r) { relieve(sim, n, g); k++; } return k; }

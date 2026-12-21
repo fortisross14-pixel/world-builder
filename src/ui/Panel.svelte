@@ -8,8 +8,8 @@
   let { game }: { game: Game } = $props();
   const godName = (g: number) => (g < 0 ? 'no god' : g === 0 ? 'you' : ui.gods[g]?.name);
   const wins: Record<string, [string, string]> = { universal: ['Universal faith', 'Every town has raised holy ground to you.'], supreme: ['Supreme', 'Two of every three people alive follow you.'], guardian: ['Keeper of the living', 'Two hundred people live, fed and unafraid of tomorrow.'], crowns: ['God of kings', 'Every ruler on the planet kneels to you.'] };
-  const names = { chronicle: 'Chronicle', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'The Tome' };
-  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Books', 'T the Tome, R realms, C chronicle'], ['Views', 'F faith map, B borders, H hide everything']];
+  const names = { chronicle: 'Chronicle', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'Tomes' };
+  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Books', 'T tomes, R realms, C chronicle'], ['Views', 'F faith map, B borders, H hide everything']];
 </script>
 {#if ui.levelUp && !ui.panel}
   <div class="rise" role="status"><h1>{LEVELS[ui.levelUp - 1].name}</h1><p>{UNLOCKS[ui.levelUp - 1]}</p></div>

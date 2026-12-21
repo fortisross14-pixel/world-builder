@@ -5,14 +5,14 @@ export const GODS = 3;
 /** Seconds of play at normal speed in one month. */
 export const MONTH = 20;
 
-export type Domain = 'nature' | 'life' | 'storm' | 'mind';
-export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | 'dawn' | 'twister' | 'tempest' | 'dream' | 'omen' | 'drizzle' | 'sprout' | 'soothe' | 'whisper' | 'hush' | 'stones';
+export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | 'dawn' | 'twister' | 'tempest' | 'dream' | 'omen' | 'drizzle' | 'sprout' | 'soothe' | 'whisper' | 'hush' | 'stones'
+  | 'cut' | 'rampart' | 'catch' | 'shoal' | 'mist' | 'courage' | 'militia' | 'rally' | 'sign' | 'counsel' | 'starfall' | 'quake' | 'mountain' | 'valley' | 'flood' | 'part' | 'prophet';
 export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
-export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired';
-export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight';
-export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'palace';
+export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier';
+export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard';
+export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace';
 export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor';
-export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber';
+export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel';
 /** One person's small trouble. */
 export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
@@ -21,9 +21,9 @@ export interface War { id: number; a: number; b: number; from: number; to: numbe
 export type TownKind = 'farm' | 'port' | 'smiths' | 'scholars' | 'market';
 
 export interface God {
-  id: number; name: string; title: string; color: string; domain: Domain;
+  id: number; name: string; title: string; color: string;
   /** Rivals come later. */
-  arrived: boolean; since: number; second: Domain | null;
+  arrived: boolean; since: number;
   essence: number; divinity: number; level: number;
   /** Running totals of kind and cruel acts. */
   mercy: number; wrath: number;
@@ -31,7 +31,10 @@ export interface God {
   think: number;
   /** Seconds until a rival may strike again. */
   grudge: number;
-  teachings: string[];
+  /** Tomes held, pages known, and what buys more of them. */
+  books: string[]; pages: string[]; insight: number;
+  /** Most followers ever, which decides how many tomes may be held; and followers who died in the faith. */
+  peak: number; souls: number;
 }
 export interface LogLine { t: number; text: string }
 export interface Mortal {
@@ -39,7 +42,7 @@ export interface Mortal {
   traits: Trait[]; faith: number[]; fear: number[]; god: number;
   health: number; sick: boolean; happy: number; act: Act;
   p: V3; alt: number; path: number[]; pi: number; until: number; next: Act; lane: number; face: number;
-  spouse: number; parents: [number, number]; archon: boolean; log: LogLine[]; seen: number;
+  spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; log: LogLine[]; seen: number;
 }
 export interface Building {
   id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
@@ -95,6 +98,10 @@ export type Ev =
   | { e: 'shrug'; at: V3 }
   | { e: 'insight'; n: number; at: V3 | null }
   | { e: 'learnt'; id: string }
+  | { e: 'opened'; god: number; id: string }
+  | { e: 'slot'; n: number }
+  | { e: 'land'; at: V3; r: number }
+  | { e: 'quake'; at: V3; r: number }
   | { e: 'found'; at: V3; text: string }
   | { e: 'arrive'; god: number; at: V3 }
   | { e: 'crown'; realm: number; at: V3 }
@@ -109,13 +116,14 @@ export type Ev =
   | { e: 'buildings'; town: number };
 
 export interface State {
-  v: 2; seed: number; rng: number; t: number; nextId: number;
+  v: 3; seed: number; rng: number; t: number; nextId: number;
   gods: God[]; towns: Town[]; mortals: Mortal[]; vehicles: Vehicle[]; bodies: Body[]; crises: Crisis[]; zones: Zone[];
   guardian: Guardian; chronicle: Entry[]; goals: string[]; tutorial: number;
   cutTrees: number[]; goneRocks: number[]; grown: [number, number, number, number][];
   stats: { born: number; died: number; thrown: number; orbit: number; peak: number };
-  /** What buys pages of the Tome, and the pages bought. */
-  insight: number; tome: string[]; eased: number;
+  eased: number;
+  /** Hills raised, valleys sunk and seas parted, in order. */
+  shaped: [number, number, number, number, number, number][];
   /** Towns and ruins you have seen up close. */
   found: number[]; ruins: number[];
   needs: Need[]; realms: Realm[]; rel: number[][]; truce: number[][]; war: War | null; nextWar: number;

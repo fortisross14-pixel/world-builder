@@ -1,25 +1,25 @@
 import { FORGE, FIELDS, INFO, SPRING, PLOTS, REACH, SACRED, isSacred, route, slotPos } from './layout';
-import { DOMAINS, FIRST, LAST, LEVELS, MIRACLES, RIVALS, TOWNS, TRAITS } from './data';
+import { FIRST, LAST, LEVELS, MIRACLES, RIVALS, TOWNS, TRAITS } from './data';
 import { Planet, R, ground, toDir, toLocal } from './planet';
 import { Rng } from './rng';
 import {
-  GODS, MONTH, YOU, type Act, type BType, type Building, type Domain, type Entry, type Ev, type God, type Job, type LogLine,
+  GODS, MONTH, YOU, type Act, type BType, type Building, type Entry, type Ev, type God, type Job, type LogLine,
   type MiracleId, type Mortal, type State, type Town, type Trait, type Vehicle,
 } from './types';
 import { add, clamp, cross, dot, mad, mul, nlerp, norm, sub, type V3 } from './vec';
 import { stepBodies } from './bodies';
 import { stepZones } from './miracles';
 import { stepCrises } from './crises';
-import { preach, stepRivals } from './rivals';
+import { preach, stepRivals, studies } from './rivals';
 import { stepGuardian } from './guardian';
 import { firstNeeds, spawnNeed, stepNeeds } from './needs';
 import { founding, realmOf, stepRealms, stepWar } from './realms';
-import { TOME, knows } from './tome';
+import { LEAF, TOME, boon, firstOf, knows, slots } from './tome';
 
 export const STEP = 0.1;
 const PULSE = 2;
 
-export interface NewGame { seed: number; name: string; color: string; domain: Domain; gift?: string }
+export interface NewGame { seed: number; name: string; color: string; book?: string }
 
 export class Sim {
   s: State;
@@ -31,25 +31,25 @@ export class Sim {
   private pulseAt = 0;
 
   constructor(s: State, planet?: Planet) {
-    this.s = s; this.planet = planet ?? new Planet(s.seed, TOWNS.length); this.rng = new Rng(s.rng);
+    this.s = s; this.planet = planet ?? new Planet(s.seed, TOWNS.length); for (const [x, y, z, r, h] of s.shaped ?? []) this.planet.remould([x, y, z], r, h); this.rng = new Rng(s.rng);
     this.reindex();
   }
   static create(o: NewGame): Sim {
     const planet = new Planet(o.seed, TOWNS.length);
-    const god = (id: number, name: string, title: string, color: string, domain: Domain): God => ({
-      id, name, title, color, domain, arrived: !id, since: 0, second: null, essence: id ? 45 : 30, divinity: 0, level: 1, mercy: 0, wrath: 0, miracles: 0, answered: 0, think: 14 + id * 5, grudge: 0, teachings: id === 1 ? ['dread'] : id === 2 ? ['keep'] : [],
+    const god = (id: number, name: string, title: string, color: string, books: string[]): God => ({
+      id, name, title, color, arrived: !id, since: 0, essence: id ? 45 : 30, divinity: 0, level: 1, mercy: 0, wrath: 0, miracles: 0, answered: 0, think: 14 + id * 5, grudge: 0, books, pages: books.map((q) => firstOf(q).id), insight: 0, peak: 0, souls: 0,
     });
     const s: State = {
-      v: 2, seed: o.seed, rng: o.seed ^ 0x5bd1e995, t: 0, nextId: 1,
-      gods: [god(0, o.name, '', o.color, o.domain), ...RIVALS.map((r, i) => god(i + 1, r.name, r.title, r.color, r.domain))],
+      v: 3, seed: o.seed, rng: o.seed ^ 0x5bd1e995, t: 0, nextId: 1,
+      gods: [god(0, o.name, '', o.color, [o.book ?? 'sky']), ...RIVALS.map((r, i) => god(i + 1, r.name, r.title, r.color, []))],
       towns: [], mortals: [], vehicles: [], bodies: [], crises: [], zones: [],
       guardian: { awake: false, name: 'Bo', p: planet.sites[0].c, path: [], pi: 0, act: 'sleep', until: 0, target: 0, town: 0, want: { water: 0.5, heal: 0.4, wood: 0.5, dance: 0.6, sleep: 0.35, throw: 0.12, eat: 0.12, stomp: 0.12 }, last: '', lastT: -99, mood: 0.5, size: 1, carry: 0, saw: 0 },
       chronicle: [], goals: [], tutorial: 0, cutTrees: [], goneRocks: [], grown: [],
       stats: { born: 0, died: 0, thrown: 0, orbit: 0, peak: 0 }, nextCrisis: 70, nextCart: 5, crisisCount: 0,
-      insight: 0, tome: [o.gift ?? 'drizzle'], eased: 0, found: [], ruins: [], needs: [], realms: [], rel: [], truce: [], war: null, nextWar: 0,
+      eased: 0, shaped: [], found: [], ruins: [], needs: [], realms: [], rel: [], truce: [], war: null, nextWar: 0,
     };
     const sim = new Sim(s, planet);
-    sim.populate(); founding(sim); firstNeeds(sim, s.tome[0]);
+    sim.populate(); founding(sim); firstNeeds(sim, s.gods[YOU].pages[0]);
     return sim;
   }
 
@@ -140,6 +140,7 @@ export class Sim {
   has(t: Town, type: BType) { return t.buildings.some((b) => b.type === type && b.progress >= 1 && b.hp > 0.35 && b.fire < 0.5); }
   damage(t: Town, b: Building, amount: number, fire = 0) {
     if ((t.blessed.ward ?? 0) > this.s.t) { amount *= 0.25; fire = 0; }
+    if (isSacred(b.type) && b.god >= 0 && knows(this, 'sanct', b.god)) { b.fire = 0; return; } amount *= 1 - 0.5 * boon(this, t, 'thick'); if ((t.blessed.wall ?? 0) > this.s.t) amount *= 0.7;
     b.hp = Math.max(0, b.hp - amount); b.fire = Math.min(1, b.fire + fire);
     if (b.hp <= 0) this.demolish(t, b); else this.emit({ e: 'buildings', town: t.id });
   }
@@ -152,13 +153,14 @@ export class Sim {
     if (isSacred(b.type)) this.tell(`The ${INFO[b.type].name.toLowerCase()} of ${this.s.gods[b.god].name} in ${t.name} is destroyed.`, b.god === YOU ? 'loss' : 'world', at, true);
     this.emit({ e: 'buildings', town: t.id });
   }
-  homes(t: Town) { let n = 0; for (const b of t.buildings) if (b.progress >= 1) n += INFO[b.type].homes; return n; }
+  homes(t: Town) { let n = 0; for (const b of t.buildings) if (b.progress >= 1) n += this.room(t, b.type); return n; }
+  private room(t: Town, type: BType) { const n = INFO[type].homes; return n && boon(this, t, 'homes') > 0.4 ? n + 1 : n; }
   findHome(m: Mortal) {
     const t = this.s.towns[m.town]; const count = new Map<number, number>();
     for (const o of this.s.mortals) if (o.town === m.town && o.home) count.set(o.home, (count.get(o.home) ?? 0) + 1);
     const sp = m.spouse ? this.mortal(m.spouse) : null;
     if (sp?.home && sp.town === m.town) { m.home = sp.home; return; }
-    const open = t.buildings.filter((b) => INFO[b.type].homes && b.progress >= 1 && (count.get(b.id) ?? 0) < INFO[b.type].homes);
+    const open = t.buildings.filter((b) => INFO[b.type].homes && b.progress >= 1 && (count.get(b.id) ?? 0) < this.room(t, b.type));
     m.home = open.length ? this.rng.pick(open).id : 0;
   }
   doorOf(m: Mortal): [number, number] {
@@ -185,7 +187,7 @@ export class Sim {
       if (b.type === 'forum' || b.type === 'academy') want.push([b, 'forum', 4]);
     }
     const hungry = t.food < 14; want.sort((a, b) => (hungry && b[1] === 'farmer' ? 1 : 0) - (hungry && a[1] === 'farmer' ? 1 : 0));
-    let free = ps.filter((m) => m.age >= 16 && m.age <= 68 && !m.work && m.job !== 'priest');
+    let free = ps.filter((m) => m.age >= 16 && m.age <= 68 && !m.work && m.job !== 'priest' && m.job !== 'soldier');
     if (hungry && !free.length) { const o = ps.find((m) => m.job === 'forum' || m.job === 'granary'); if (o) { o.work = 0; free = [o]; } }
     for (const [b, job, n] of want) { for (let c = count(b.id); c < n && free.length; c++) { const m = free.shift()!; m.work = b.id; m.job = job; } }
     for (const m of free) m.job = 'builder';
@@ -203,8 +205,7 @@ export class Sim {
     const share = this.followers(g) / Math.max(1, this.s.mortals.length); let open = love > 0 ? (g === YOU ? 0.56 : 0.56 + 0.5 * Math.max(0, 1 - share * 3)) * (1 - 0.6 * share) : 1;
     if (m.traits.includes('skeptic')) open *= 0.55; if (m.traits.includes('devout')) open *= 1.3; if (m.traits.includes('curious')) open *= 1.2;
     if (m.age < 16) open *= 1.2;
-    if (love > 0) { if (this.taught(g, 'keep')) open *= 0.85; if (this.taught(g, 'dread')) open *= 0.85; }
-    if (love > 0 && this.s.realms.length) { const L = realmOf(this, m.town).law; if (L.ban.includes(g)) open *= 0.6; else if (L.faith >= 0) open *= L.faith === g ? 1.12 : 0.82; }
+        if (love > 0 && this.s.realms.length) { const L = realmOf(this, m.town).law; if (L.ban.includes(g)) open *= 0.6; else if (L.faith >= 0) open *= L.faith === g ? (this.taught(g, 'favour') ? 1.45 : 1.12) : 0.82; }
     let rival = 0; for (let o = 0; o < GODS; o++) if (o !== g) rival = Math.max(rival, m.faith[o]);
     const hold = 1 / (1 + (rival / 42) * (m.traits.includes('loyal') ? 1.9 : 1));
     let moved = 0;
@@ -224,7 +225,7 @@ export class Sim {
     const p = this.primary(m);
     if (p === m.god) return;
     const was = m.god; m.god = p;
-    if (m.job === 'priest' && was >= 0) { m.job = 'builder'; m.work = 0; }
+    if ((m.job === 'priest' || m.job === 'soldier') && was >= 0) { m.job = 'builder'; m.work = 0; } if (was >= 0) m.prophet = false;
     if (p >= 0) {
       this.emit({ e: 'convert', at: m.p, god: p, id: m.id });
       this.note(m, was >= 0 ? `Left ${this.s.gods[was].name} for ${this.s.gods[p].name}` : `Began to follow ${this.s.gods[p].name}`);
@@ -254,7 +255,7 @@ export class Sim {
     const god = this.s.gods[g]; if (love > 0) god.mercy += love * 0.12 * Math.max(0.2, fresh); if (fear > 0) god.wrath += fear * 0.15;
     return total;
   }
-  taught(g: number, k: string) { return this.s.gods[g].teachings.includes(k); }
+  taught(g: number, k: string) { return this.s.gods[g].pages.includes(k); }
   /** -1 is a terror, 1 is a saint. */
   alignment(g: number) { const q = this.s.gods[g]; return (q.mercy - q.wrath) / (q.mercy + q.wrath + 6); }
   census(t: Town) {
@@ -265,9 +266,10 @@ export class Sim {
   followers(g: number) { let n = 0; for (const t of this.s.towns) n += t.followers[g]; return n; }
   population() { return this.s.mortals.length; }
   /** Essence a month from worship. */
-  income(g: number) { let e = 0; for (const m of this.s.mortals) { if (m.god === g) e += this.worth(m); else if (m.faith[g] > 14 && this.taught(g, 'altars')) e += 0.25; } return 4 + Math.pow(e, 0.8); }
-  worth(m: Mortal) { const g = m.god; return Math.pow(clamp((this.score(m, g) + (this.taught(g, 'dread') ? 0.3 * m.fear[g] : 0)) / 100), 1.4) * (m.job === 'priest' ? 4 : 1) * 1.15 * (m.act === 'worship' ? (this.taught(g, 'work') ? 1.4 : 2.2) : 1); }
-  maxEssence(g: number) { let e = (g ? 110 : 40 + Math.min(70, this.followers(g) * 2)) - (this.taught(g, 'build') ? 30 : 0); for (const t of this.s.towns) { const b = this.sacredDone(t, g); if (b) e += { cairn: 0, shrine: 12, temple: 32, grand: 70 }[b.type as 'shrine'] ?? 0; } return e; }
+  income(g: number) { let e = 0, more = Math.min(10, this.taught(g, 'ancestors') ? this.s.gods[g].souls * 0.25 : 0); if (this.taught(g, 'offerings')) for (const t of this.s.towns) if (this.sacredDone(t, g)) more += 1.2; if (this.taught(g, 'tithe')) for (const r of this.s.realms) if (r.crowned && r.law.faith === g) more += 5;
+    for (const m of this.s.mortals) { if (m.god === g) e += this.worth(m); else if (m.faith[g] > 14 && this.taught(g, 'altars')) e += 0.25; } return 4 + Math.pow(e, 0.8) + more; }
+  worth(m: Mortal) { const g = m.god; return Math.pow(clamp((this.score(m, g) + (this.taught(g, 'dread') ? 0.3 * m.fear[g] : 0)) / 100), 1.4) * (m.job === 'priest' ? 4 : 1) * 1.15 * (m.act === 'worship' ? 2.2 : 1) * (this.taught(g, 'plenty') && this.s.towns[m.town].food > 12 ? 1.2 : 1); }
+  maxEssence(g: number) { let e = (g ? 110 : 40 + Math.min(70, this.followers(g) * 2)), hold = this.taught(g, 'offerings') ? 12 : 0; for (const t of this.s.towns) { const b = this.sacredDone(t, g); if (b) e += ({ cairn: 0, shrine: 12, temple: 32, grand: 70, wonder: 130 }[b.type as 'shrine'] ?? 0) + hold; } return e; }
   /** 1 on home ground, 1.7 beyond a god's reach. */
   reachCost(g: number, at: V3) { return this.inReach(g, at) || (g === YOU && this.followers(g) < 5) ? 1 : 1.7; }
   inReach(g: number, at: V3) { return this.reaches(g).some((q) => ground(q.d, at) <= q.r); }
@@ -279,15 +281,8 @@ export class Sim {
     });
     return out;
   }
-  powers(g: number): MiracleId[] {
-    if (g === YOU) return TOME.filter((l) => l.miracle && knows(this, l.id)).map((l) => l.miracle!);
-    const q = this.s.gods[g], out: MiracleId[] = ['rain', 'heal', 'bolt', DOMAINS[q.domain].powers[0]];
-    if (q.level >= 3) out.push(DOMAINS[q.domain].powers[1]);
-    if (q.second && q.level >= 4) out.push(DOMAINS[q.second].powers[0]);
-    if (q.second && q.level >= 5) out.push(DOMAINS[q.second].powers[1]);
-    return out;
-  }
-  cost(g: number, k: MiracleId, at: V3 | null) { return Math.round(MIRACLES[k].cost * (at && !MIRACLES[k].tiny ? this.reachCost(g, at) : 1) * (this.taught(g, 'mercy') && (k === 'bolt' || k === 'tempest' || k === 'twister') ? 1.6 : 1)); }
+  powers(g: number): MiracleId[] { return this.s.gods[g].pages.flatMap((q) => LEAF[q]?.miracle ?? []); }
+  cost(g: number, k: MiracleId, at: V3 | null) { return Math.round(MIRACLES[k].cost * (at && !MIRACLES[k].tiny ? this.reachCost(g, at) : 1) * (this.taught(g, 'fork') && (k === 'bolt' || k === 'tempest' || k === 'twister') ? 0.67 : 1)); }
 
   // ---------- movement ----------
   /** Send someone somewhere in their town, by the streets. */
@@ -339,7 +334,9 @@ export class Sim {
     const holy = m.god >= 0 ? this.sacred(t, m.god) : null;
     if (m.god >= 0) w.push(['worship', (this.score(m, m.god) / 100) * (holy && holy.type !== 'cairn' ? 2 : 1.2) + (m.job === 'priest' ? 9 : 0) + (t.festival > s.t && (t.festivalGod === m.god || rng.chance(0.3)) ? 7 : 0)]);
     else if (t.festival > s.t) w.push(['curious', 3]);
+    if (m.job === 'soldier' && !m.sick) w.push(['guard', 7]);
     const go = rng.weighted(w);
+    if (go === 'guard') { const a = rng.range(0, 6.28), r = rng.range(8.2, 10.8); this.goLocal(m, Math.cos(a) * r, Math.sin(a) * r, 'guard', rng.range(8, 16)); return; }
     if (go === 'home') { this.goLocal(m, ...this.doorOf(m), 'home', rng.range(4, 10)); return; }
     if (go === 'work') {
       const b = t.buildings.find((q) => q.id === m.work); if (!b) return;
@@ -378,7 +375,7 @@ export class Sim {
   }
   private stepVehicle(c: Vehicle, dt: number): boolean {
     if (c.act !== 'drive') return true;
-    let d = (c.kind === 'cart' ? 1.7 : 2.2) * dt;
+    let d = (c.kind === 'cart' ? 1.7 : 2.2) * dt * (this.s.gods.some((g) => (this.s.towns[c.from].share[g.id] > 0.3 || this.s.towns[c.to].share[g.id] > 0.3) && this.taught(g.id, 'trade')) ? 1.5 : 1);
     while (d > 0) {
       if (c.seg >= c.path.length - 1) { this.arrive(c); return false; }
       const a = c.path[c.seg], b = c.path[c.seg + 1], L = ground(a, b);
@@ -397,7 +394,9 @@ export class Sim {
         if (h.job !== 'priest') h.job = 'builder';
       } else if (m.town !== c.to) { m.town = c.to; m.home = 0; m.work = 0; if (m.job !== 'child' && m.job !== 'retired') m.job = 'builder'; this.findHome(m); this.note(m, `Moved to ${t.name}`); }
     }
-    t.food += c.cargo;
+    t.food += c.cargo; const from = this.s.towns[c.from], lead = from ? from.share.indexOf(Math.max(...from.share)) : -1;
+    if (c.mission < 0 && boon(this, t, 'trade') > 0.3) { t.food += 2; t.materials = Math.min(120, t.materials + 2); }
+    if (c.mission < 0 && lead >= 0 && from.share[lead] > 0.35 && this.taught(lead, 'roads')) for (let i = 0; i < 2; i++) { const m = this.rng.pick(this.people(t.id)); if (m && m.god !== lead) { this.sway(m, lead, 9); this.note(m, `A trader from ${from.name} spoke of ${this.s.gods[lead].name}`); } }
   }
 
   // ---------- town life ----------
@@ -406,31 +405,34 @@ export class Sim {
     this.arrivals();
     for (const g of s.gods) {
       if (!g.arrived) continue; const cap = this.maxEssence(g.id), inc = this.income(g.id) * dt * (g.id ? 0.9 : 1);
-      g.essence = Math.min(Math.max(cap, g.essence), g.essence + inc); g.divinity += inc * 0.55; if (g.id !== YOU) preach(this, g.id, dt); if (g.id === YOU) s.insight += Math.max(0, inc - 4 * dt) * 0.07;
+      g.essence = Math.min(Math.max(cap, g.essence), g.essence + inc); g.divinity += inc * 0.55; const f = this.followers(g.id), had = slots(this, g.id); g.peak = Math.max(g.peak, f); const n = slots(this, g.id); if (n > had && g.id === YOU) this.emit({ e: 'slot', n });
+      if (g.id !== YOU) { preach(this, g.id, dt); g.insight += dt * (0.9 + f * 0.035); studies(this, g); } else g.insight += Math.max(0, inc - 4 * dt) * 0.07 * (this.taught(YOU, 'lore') ? 1.33 : 1); if (this.taught(g.id, 'oracle')) for (const t of s.towns) if (this.sacredDone(t, g.id)) g.insight += dt * 0.6;
       while (g.level < LEVELS.length && g.divinity >= LEVELS[g.level].at) {
         g.level++; if (g.id === YOU) { this.emit({ e: 'level', level: g.level }); this.tell(`${g.name} becomes a ${LEVELS[g.level - 1].name.toLowerCase()}.`, 'you', null, true); }
-        else { this.tell(`${g.name} ${g.title} grows stronger.`, 'rival'); if (g.level === 4) g.second = 'mind'; }
+        else { this.tell(`${g.name} ${g.title} grows stronger.`, 'rival'); }
       }
     }
     for (const t of s.towns) this.townPulse(t, dt);
     stepNeeds(this); stepRealms(this, dt);
-    const gone: Mortal[] = [], laws = s.towns.map((t) => realmOf(this, t.id).law);
+    const doubt = s.gods.filter((g) => g.arrived && this.taught(g.id, 'doubt')).map((g) => g.id), gone: Mortal[] = [], laws = s.towns.map((t) => realmOf(this, t.id).law);
     for (const m of s.mortals) {
       const t = s.towns[m.town]; m.age += dt / 12;
       const holy = m.god >= 0 ? this.sacredDone(t, m.god) : null, law = laws[m.town];
       for (let g = 0; g < GODS; g++) {
         // Without holy ground belief fades; with it, belief settles at a steady level.
-        const site = this.sacredDone(t, g); const rest = !site ? 0 : { cairn: 34, shrine: 46, temple: 62, grand: 76 }[site.type as 'shrine']! - (this.taught(g, 'altars') ? 8 : 0) + (law.faith === g ? 8 : 0) - (law.ban.includes(g) ? 12 : 0);
-        const f = m.faith[g]; if (f > rest) m.faith[g] = Math.max(rest, f - dt * (m.traits.includes('loyal') ? 0.8 : 1.5) * (this.taught(g, 'word') ? 1.33 : 1) * (this.taught(g, 'keep') ? 0.5 : 1)); else if (g === m.god) m.faith[g] = Math.min(rest, f + dt * 1.6);
+        const site = this.sacredDone(t, g); const rest = !site ? 0 : { cairn: 34, shrine: 46, temple: 62, grand: 76, wonder: 84 }[site.type as 'shrine']! + (law.faith === g ? 8 : 0) - (law.ban.includes(g) ? 12 : 0);
+        const f = m.faith[g]; if (f > rest) m.faith[g] = Math.max(rest, f - dt * (m.traits.includes('loyal') ? 0.8 : 1.5) * (this.taught(g, 'keep') ? 0.5 : 1) * (doubt.some((o) => o !== g && this.sacredDone(t, o)) ? 1.8 : 1)); else if (g === m.god) m.faith[g] = Math.min(rest, f + dt * 1.6);
         m.fear[g] = Math.max(0, m.fear[g] - dt * (this.taught(g, 'dread') ? 2.5 : 5));
       }
-      if (m.act === 'worship' && m.god >= 0) { m.faith[m.god] = Math.min(100, m.faith[m.god] + dt * (holy ? 2.6 : 1.4)); }
-      const wantHappy = clamp(0.3 + (t.hungry ? -0.25 : 0.2) + (t.flowing ? 0.12 : -0.12) + (m.sick ? -0.25 : 0.1) + (m.home ? 0.1 : -0.15) + ((t.blessed.eden ?? 0) > s.t ? 0.12 : 0) + (t.festival > s.t ? 0.2 : 0) - (m.god >= 0 ? m.fear[m.god] * 0.004 : 0));
+      if (m.act === 'worship' && m.god >= 0) { m.faith[m.god] = Math.min(100, m.faith[m.god] + dt * (holy ? 2.6 : 1.4) * (this.taught(m.god, 'hymns') ? 2 : 1)); }
+      const my = (k: string) => m.god >= 0 && this.taught(m.god, k);
+      if (m.prophet && m.god >= 0 && this.near(m) && rng.chance(0.55)) { const o = rng.pick(s.mortals.filter((q) => q !== m && q.town === m.town && q.god !== m.god && ground(q.p, m.p) < 5)); if (o) { this.sway(o, m.god, 9); this.note(o, `Heard the prophet ${m.name.split(' ')[0]}`); } }
+      const wantHappy = clamp(0.3 + (t.hungry ? -0.25 : 0.2) + (t.flowing ? 0.12 : -0.12) + (m.sick ? -0.25 : 0.1) + (m.home ? 0.1 : -0.15) + ((t.blessed.eden ?? 0) > s.t ? 0.12 : 0) + (t.festival > s.t ? 0.2 : 0) + (my('quiet') ? 0.1 : 0) - (m.god >= 0 ? m.fear[m.god] * 0.004 : 0));
       m.happy += (wantHappy - m.happy) * dt * 0.8;
       const ward = (t.blessed.ward ?? 0) > s.t;
-      if (m.sick) { m.health -= dt * (ward ? 0 : 0.075); if (rng.chance(dt * (this.has(t, 'healer') && t.flowing ? 0.3 : 0.1) * (ward ? 4 : 1))) { m.sick = false; this.note(m, 'Got over the sickness'); } }
+      if (m.sick) { m.health -= dt * (ward ? 0 : 0.075); if (rng.chance(dt * (this.has(t, 'healer') && t.flowing ? 0.3 : 0.1) * (ward ? 4 : 1) * (my('herbs') ? 2 : 1))) { m.sick = false; this.note(m, 'Got over the sickness'); } }
       else m.health = Math.min(1, m.health + dt * (t.hungry ? -0.1 : 0.12));
-      if (m.age > 70 && rng.chance(dt * 0.012 * (m.age - 68))) { gone.push(m); continue; }
+      const old = my('long') ? 10 : 0; if (m.age > 70 + old && rng.chance(dt * 0.012 * (m.age - 68 - old))) { gone.push(m); continue; }
       if (m.health <= 0) gone.push(m);
       if (m.age >= 16 && m.job === 'child') { m.job = 'builder'; }
     }
@@ -444,12 +446,12 @@ export class Sim {
     const s = this.s, [, k, i] = s.gods, f = this.followers(YOU), T = s.t / MONTH; if (!i.arrived && (f >= 16 || T > 40)) this.comes(2); else if (i.arrived && !k.arrived && T - i.since / MONTH > 9 && (f >= 36 || T > 62)) this.comes(1);
   }
   comes(g: number) {
-    const { s, rng } = this, god = s.gods[g], t = [...s.towns].sort((a, b) => a.share[YOU] + a.share[3 - g] * 0.6 - b.share[YOU] - b.share[3 - g] * 0.6)[0]; god.arrived = true; god.since = s.t; god.essence = 70; god.think = 12;
+    const { s, rng } = this, god = s.gods[g], t = [...s.towns].sort((a, b) => a.share[YOU] + a.share[3 - g] * 0.6 - b.share[YOU] - b.share[3 - g] * 0.6)[0]; god.arrived = true; god.since = s.t; god.essence = 70; god.think = 12; god.insight = 12;
     for (const m of rng.shuffle(this.people(t.id).filter((q) => q.age > 15 && q.god !== YOU)).slice(0, 15)) { m.faith[g] = rng.range(46, 66); this.recheck(m); } const x = SACRED.find((q) => !t.buildings.some((b) => b.slot === 100 + q)); if (x != null) this.place(t, 'shrine', 100 + x, g, 1); this.census(t);
     const at = this.planet.sites[t.id].c; this.tell(`${god.name} ${god.title} comes to ${t.name}. You are not alone here any more.`, 'rival', at, true); this.emit({ e: 'arrive', god: g, at });
   }
   /** Insight buys pages of the Tome. */
-  wisdom(n: number, at: V3 | null = null) { this.s.insight += n; this.emit({ e: 'insight', n, at }); }
+  wisdom(n: number, at: V3 | null = null) { if (this.taught(YOU, 'lore')) n = Math.round(n * 1.33); this.s.gods[YOU].insight += n; this.emit({ e: 'insight', n, at }); }
   /** You have come close enough to see this town for what it is. */
   discover(town: number): boolean { const s = this.s; if (s.found.includes(town)) return false; s.found.push(town); const t = s.towns[town], at = this.planet.sites[town].c; this.tell(`${s.gods[YOU].name} looks down on ${t.name} for the first time.`, 'you', at); this.emit({ e: 'found', at, text: t.name }); this.wisdom(1, at); return true; }
   study(i: number): boolean { const s = this.s, at = this.planet.ruins[i]; if (!at || s.ruins.includes(i)) return false; s.ruins.push(i); this.tell(`Old stones, older than any god here. ${s.gods[YOU].name} reads them.`, 'you', at); this.wisdom(2, at); return true; }
@@ -457,28 +459,28 @@ export class Sim {
     const { s, rng } = this; const ps = this.people(t.id); if (!ps.length) return;
     const drought = s.crises.some((c) => !c.done && c.kind === 'drought' && c.town === t.id);
     const eden = (t.blessed.eden ?? 0) > s.t;
-    t.moisture += (Math.max(eden ? 0.7 : 0, drought ? 0.05 : t.wet) - t.moisture) * dt * (drought ? 0.7 : 0.3);
+    t.moisture += (Math.max(eden ? 0.7 : 0, drought ? 0.05 : t.wet + 0.16 * boon(this, t, 'climate')) - t.moisture) * dt * (drought ? 0.7 : 0.3);
     const spring = t.buildings.find((b) => b.type === 'spring')!; const was = t.flowing; t.flowing = spring.progress >= 1 && spring.hp > 0.35 && spring.fire < 0.5;
     if (was !== t.flowing) this.emit({ e: 'buildings', town: t.id });
-    const pull = (m: Mortal) => (m.god >= 0 && this.taught(m.god, 'work') ? 1.33 : 1), sum = (job: Job) => ps.reduce((n, m) => n + (m.job === job && !m.sick ? pull(m) : 0), 0);
-    const farmers = sum('farmer'), lead = t.share.indexOf(Math.max(...t.share)), brood = t.share[lead] > 0.3 && this.taught(lead, 'fruitful');
-    t.food += farmers * (0.12 + t.moisture) * 0.74 * (eden ? 2 : 1) * dt; t.food -= ps.length * 0.1 * dt * (brood ? 1.1 : 1);
-    t.food = clamp(t.food, 0, 60 + ps.length); t.hungry = t.food < 0.5;
-    const makers = sum('forge'); if (this.has(t, 'forge')) t.materials = Math.min(120, t.materials + (0.6 + makers * 0.62) * (t.flowing ? 1 : 0.3) * dt);
+    const pull = (m: Mortal) => (m.god >= 0 && this.taught(m.god, 'work') ? 1.25 : 1), sum = (job: Job, page: string, k: number) => ps.reduce((n, m) => n + (m.job === job && !m.sick ? pull(m) * (m.god >= 0 && this.taught(m.god, page) ? k : 1) : 0), 0);
+    const farmers = sum('farmer', 'seed', 1.25), silt = (t.blessed.silt ?? 0) > s.t ? 1.6 : 1, wet = this.planet.sites[t.id].coastal ? boon(this, t, 'nets') * ps.length * 0.022 : 0, wild = boon(this, t, 'orchard');
+    t.food += farmers * (0.12 + t.moisture) * 0.74 * (eden ? 2 : 1) * silt * dt + wet * dt; t.food -= ps.length * 0.1 * dt * (1 - 0.33 * boon(this, t, 'honey')); if (wild > 0.05) t.food += Math.min(20, s.grown.filter((q) => ground([q[0], q[1], q[2]], this.planet.sites[t.id].c) < 17).length) * 0.09 * wild * dt;
+    t.food = clamp(t.food, 0, 60 + ps.length + 60 * boon(this, t, 'granary')); t.hungry = t.food < 0.5;
+    const makers = sum('forge', 'quarry', 1.33); if (this.has(t, 'forge')) t.materials = Math.min(120, t.materials + (0.6 + makers * 0.62) * (t.flowing ? 1 : 0.3) * dt);
     for (const k in t.novelty) t.novelty[k] = Math.max(0, t.novelty[k] - dt * 0.07);
     // Construction runs on the people standing at the site.
     for (const b of [...t.buildings]) {
       if (b.progress < 1) {
-        let hands = 0; for (const m of ps) if (m.act === 'build') { const [x, z] = this.local(t.id, m.p); if (Math.hypot(x - b.x, z - b.z) < INFO[b.type].size + 1.2) hands += pull(m); }
+        let hands = 0; for (const m of ps) if (m.act === 'build') { const [x, z] = this.local(t.id, m.p); if (Math.hypot(x - b.x, z - b.z) < INFO[b.type].size + 1.2) hands += pull(m) * (m.god >= 0 && this.taught(m.god, 'backs') ? 1.5 : 1); }
         b.progress = Math.min(1, b.progress + (dt / INFO[b.type].months) * (0.15 + Math.min(1.7, hands * 0.32)));
         if (b.progress >= 1) this.finish(t, b);
         this.emit({ e: 'buildings', town: t.id });
       }
       if (b.fire > 0) {
-        b.fire = Math.min(1, b.fire + dt * 0.5); this.damage(t, b, dt * 0.36 * b.fire);
-        if (rng.chance(dt * 1.0 * b.fire)) { const o = t.buildings.filter((q) => q !== b && q.fire <= 0 && q.type !== 'field' && Math.hypot(q.x - b.x, q.z - b.z) < 3); if (o.length) { rng.pick(o).fire = 0.25; } }
-        if (rng.chance(dt * 0.35)) b.fire = 0;
-      } else if (b.hp < 1 && b.progress >= 1) { const before = b.hp; b.hp = Math.min(1, b.hp + dt * (b.type === 'spring' ? 0.05 : 0.1)); if (before < 0.7 && b.hp >= 0.7) this.emit({ e: 'buildings', town: t.id }); }
+        const damp = boon(this, t, 'firewatch'); b.fire = Math.min(1, b.fire + dt * 0.5 * (1 - damp)); this.damage(t, b, dt * 0.36 * b.fire);
+        if (rng.chance(dt * 1.0 * b.fire * (1 - 0.8 * damp))) { const o = t.buildings.filter((q) => q !== b && q.fire <= 0 && q.type !== 'field' && Math.hypot(q.x - b.x, q.z - b.z) < 3); if (o.length) { rng.pick(o).fire = 0.25; } }
+        if (rng.chance(dt * (0.35 + 1.4 * damp))) b.fire = 0;
+      } else if (b.hp < 1 && b.progress >= 1) { const before = b.hp; b.hp = Math.min(1, b.hp + dt * (b.type === 'spring' ? 0.05 + 0.3 * boon(this, t, 'springs') : 0.1) * (1 + 3 * boon(this, t, 'mend'))); if (before < 0.7 && b.hp >= 0.7) this.emit({ e: 'buildings', town: t.id }); }
     }
     // Rumour passes from mouth to mouth; beacon fires carry it onward.
     for (const n of t.news) {
@@ -494,6 +496,7 @@ export class Sim {
     // The first believers pile up stones where it happened, without being asked.
     for (const g of s.gods) if (g.arrived && t.followers[g.id] >= 4 && !this.sacred(t, g.id)) { const x = SACRED.find((q) => !t.buildings.some((b) => b.slot === 100 + q)); if (x == null) continue; const b = this.place(t, 'cairn', 100 + x, g.id, 1), at = this.at(t.id, b.x, b.z); this.emit({ e: 'built', at, type: 'cairn', god: g.id }); this.tell(`People in ${t.name} pile up stones and pray to ${g.name}.`, g.id === YOU ? 'you' : 'rival', at, true); if (g.id === YOU) this.wisdom(3, at); }
     if (!rng.chance(dt * 1.4)) return;
+    this.tidings(t, ps, eden);
     // About monthly: jobs, homes, growth, families, moves.
     this.assignJobs(t);
     for (const m of ps) if (!m.home) this.findHome(m);
@@ -506,20 +509,21 @@ export class Sim {
         if (slot != null) { t.materials -= INFO[want].cost; this.place(t, want, slot); }
       }
     }
+    const away = s.gods.some((g) => this.taught(g.id, 'gates') && t.share[g.id] < 0.4);
     for (const m of ps) {
       if (!m.spouse && m.age > 19 && m.age < 50 && rng.chance(0.12)) {
         const o = ps.find((q) => q !== m && !q.spouse && q.age > 19 && Math.abs(q.age - m.age) < 9 && !q.parents.includes(m.id) && !m.parents.includes(q.id) && !(q.parents[0] && q.parents[0] === m.parents[0]));
         if (o) { m.spouse = o.id; o.spouse = m.id; this.note(m, `Married ${o.name}`); this.note(o, `Married ${m.name}`); }
       }
-      if (m.spouse > m.id && m.age < 43 && m.happy > 0.4 && ps.length < this.homes(t) && !t.hungry && rng.chance(m.god >= 0 && this.taught(m.god, 'fruitful') ? 0.16 : 0.075)) {
+      if (m.spouse > m.id && m.age < 43 && m.happy > 0.4 && ps.length < this.homes(t) && !t.hungry && rng.chance(m.god >= 0 && this.taught(m.god, 'fruitful') ? 0.15 : 0.075)) {
         const o = this.mortal(m.spouse); if (!o || o.town !== t.id) continue;
         const c = this.spawn(t, 0, m.name.split(' ').slice(1).join(' ')); c.parents = [m.id, o.id]; c.home = m.home; c.p = m.p; c.until = s.t + 2;
-        for (let g = 0; g < GODS; g++) c.faith[g] = (m.faith[g] + o.faith[g]) * 0.3; c.god = this.primary(c);
+        for (let g = 0; g < GODS; g++) c.faith[g] = (m.faith[g] + o.faith[g]) * (this.taught(g, 'cradle') ? 0.5 : 0.3); c.god = this.primary(c);
         this.note(m, `Had a child, ${c.name.split(' ')[0]}`); this.note(o, `Had a child, ${c.name.split(' ')[0]}`); s.stats.born++; this.emit({ e: 'birth', at: c.p });
       }
-      if (m.age > 19 && m.act !== 'lost' && m.job !== 'priest' && !m.archon && rng.chance((m.happy < 0.33 ? 0.12 : 0.004) * (m.traits.includes('restless') ? 2.5 : 1))) {
-        const o = [...s.towns].filter((q) => q !== t && this.homes(q) > q.pop).sort((a, b) => b.happy - a.happy)[0];
-        if (o && (o.happy > t.happy + 0.04 || m.traits.includes('restless')) && this.near(m)) {
+      if (m.age > 19 && m.act !== 'lost' && m.job !== 'priest' && m.job !== 'soldier' && !m.archon && rng.chance((m.happy < 0.33 ? 0.12 : 0.004 + (away ? 0.012 : 0)) * (m.god >= 0 && this.taught(m.god, 'order') ? 0.25 : 1) * (m.traits.includes('restless') ? 2.5 : 1))) {
+        const pull = (q: Town) => q.happy + 0.3 * boon(this, q, 'gates'), o = [...s.towns].filter((q) => q !== t && this.homes(q) > q.pop).sort((a, b) => pull(b) - pull(a))[0];
+        if (o && (pull(o) > pull(t) + 0.04 || m.traits.includes('restless')) && this.near(m)) {
           const fam = ps.filter((q) => (q === m || q.id === m.spouse || (q.age < 18 && q.parents.includes(m.id))) && this.near(q)); this.dispatch(t.id, o.id, 'mule', fam);
         }
       }
@@ -527,10 +531,23 @@ export class Sim {
     // A priest for every temple.
     for (let g = 0; g < GODS; g++) {
       const b = this.sacredDone(t, g); if (!b || b.type === 'cairn') continue;
-      const max = b.type === 'shrine' ? 1 : b.type === 'temple' ? 2 : 3; const have = ps.filter((m) => m.job === 'priest' && m.god === g).length;
-      if (have < max) { const c = ps.filter((m) => m.god === g && m.age > 17 && m.job !== 'priest' && !m.archon).sort((a, q) => q.faith[g] - a.faith[g])[0]; if (c && c.faith[g] > 45) this.ordain(c, b); }
+      const max = (b.type === 'shrine' ? 1 : b.type === 'temple' ? 2 : 3) + (this.taught(g, 'priests') ? 1 : 0); const have = ps.filter((m) => m.job === 'priest' && m.god === g).length;
+      if (have < max) { const c = ps.filter((m) => m.god === g && m.age > 17 && m.job !== 'priest' && m.job !== 'soldier' && !m.archon).sort((a, q) => q.faith[g] - a.faith[g])[0]; if (c && c.faith[g] > 45) this.ordain(c, b); }
     }
     t.history.push([...t.share]); if (t.history.length > 60) t.history.shift();
+  }
+  /** Slow blessings, about once a month. */
+  private tidings(t: Town, ps: Mortal[], eden: boolean) {
+    const { s, rng } = this, market = boon(this, t, 'market'); if (market > 0.15) { if (t.food < t.materials) t.food += 2.5 * market; else t.materials = Math.min(120, t.materials + 2.5 * market); }
+    for (const { id: g, arrived } of s.gods) {
+      if (!arrived) continue; if (eden && this.taught(g, 'paradise') && t.share[g] >= Math.max(...t.share) - 0.01) for (const m of ps) if (rng.chance(0.4)) this.sway(m, g, 9);
+      const b = this.sacredDone(t, g); if (b && b.type !== 'cairn' && b.type !== 'shrine' && this.taught(g, 'pilgrims')) for (let i = 0; i < 2; i++) { const o = rng.pick(s.mortals.filter((m) => m.town !== t.id && m.god !== g && m.age > 15)); if (o) { this.sway(o, g, 15); this.note(o, `Made a pilgrimage to ${t.name}`); } }
+    }
+  }
+  /** Change the shape of the world, for good. */
+  reshape(at: V3, r: number, h: number) {
+    const s = this.s; this.planet.remould(at, r, h); s.shaped.push([...at, r, h, 0]); if (h < 0) { this.planet.trees.forEach((q, i) => { if (!s.cutTrees.includes(i) && ground(q.d, at) < r && !this.planet.isLand(q.d)) s.cutTrees.push(i); }); s.grown = s.grown.filter((q) => this.planet.isLand([q[0], q[1], q[2]])); }
+    this.emit({ e: 'land', at, r }); this.emit({ e: 'trees' });
   }
   near(m: Mortal) { return !['held', 'air', 'ride', 'lost', 'march', 'siege', 'fight'].includes(m.act); }
   ordain(m: Mortal, b: Building) { m.job = 'priest'; m.work = b.id; this.note(m, `Became a priest of ${this.s.gods[b.god].name}`); }
@@ -540,16 +557,18 @@ export class Sim {
       t.buildings = t.buildings.filter((o) => o === b || !(isSacred(o.type) && o.god === b.god));
       for (const m of this.s.mortals) if (m.job === 'priest' && m.town === t.id && m.god === b.god) m.work = b.id;
       this.tell(`${t.name} completes a ${INFO[b.type].name.toLowerCase()} to ${this.s.gods[b.god].name}.`, b.god === YOU ? 'you' : 'rival', at, true);
-      this.s.gods[b.god].divinity += b.type === 'shrine' ? 25 : b.type === 'temple' ? 60 : 140; if (b.god === YOU) this.wisdom(b.type === 'shrine' ? 5 : b.type === 'temple' ? 10 : 18, at);
+      this.s.gods[b.god].divinity += b.type === 'shrine' ? 25 : b.type === 'temple' ? 60 : b.type === 'grand' ? 140 : 300; if (b.god === YOU) this.wisdom(b.type === 'shrine' ? 5 : b.type === 'temple' ? 10 : b.type === 'grand' ? 18 : 30, at);
       this.spectacle(b.god, at, 12, 7, 0, `Saw the new ${INFO[b.type].name.toLowerCase()} open`, 'opening');
     }
     for (const m of this.people(t.id)) if (m.act === 'build') { m.act = 'cheer'; m.until = this.s.t + 3; }
   }
   kill(m: Mortal, why: string) {
-    const i = this.s.mortals.indexOf(m); if (i < 0) return;
+    const i = this.s.mortals.indexOf(m); if (i < 0) return; const mine = (k: string) => m.god >= 0 && this.taught(m.god, k);
+    if (why !== 'old age' && why !== 'being thrown into space' && mine('phoenix') && this.rng.chance(0.34)) { m.health = 0.6; m.sick = false; this.note(m, 'Died, and got up again'); this.emit({ e: 'convert', at: m.p, god: m.god, id: m.id }); return; }
     this.s.mortals.splice(i, 1); this.byId.delete(m.id); this.s.stats.died++;
     const t = this.s.towns[m.town]; this.emit({ e: 'death', at: m.p, id: m.id });
     t.graves.push({ t: this.s.t, m: structuredClone(m) }); if (t.graves.length > 8) t.graves.shift();
+    if (m.god >= 0) { this.s.gods[m.god].souls++; if (mine('farewell')) for (const o of this.people(m.town)) if (o.id === m.spouse || o.parents.includes(m.id) || m.parents.includes(o.id)) this.sway(o, m.god, 16); if (mine('martyr') && (m.prophet || m.job === 'priest')) { for (const o of this.people(m.town)) this.sway(o, m.god, 10); this.tell(`${t.name} mourns ${m.name}, a martyr of ${this.s.gods[m.god].name}.`, m.god === YOU ? 'you' : 'rival', m.p, true); } }
     const sp = m.spouse ? this.mortal(m.spouse) : null; if (sp) { sp.spouse = 0; sp.happy = Math.max(0, sp.happy - 0.3); this.note(sp, `Lost ${m.name.split(' ')[0]} to ${why}`); }
     if (m.archon || m.job === 'priest') this.tell(`${m.name}, ${m.archon ? 'archon' : 'priest'} in ${t.name}, dies of ${why} at ${Math.floor(m.age)}.`, 'world', m.p);
     for (const c of this.s.vehicles) { const k = c.riders.indexOf(m.id); if (k >= 0) c.riders.splice(k, 1); }
@@ -586,14 +605,24 @@ export class Sim {
   }
   save(): string { this.s.rng = this.rng.s; return JSON.stringify(this.s, (_, v) => (typeof v === 'number' && v % 1 ? Math.round(v * 1e5) / 1e5 : v)); }
   static load(json: string): Sim {
-    const s = JSON.parse(json) as State; if ((s.v as number) === 1) return Sim.upgrade(s); if (s.v !== 2) throw new Error('This save is from a different version.');
+    const s = JSON.parse(json) as State, v = s.v as number; if (v === 1) return Sim.upgrade(s); if (v === 2) return new Sim(Sim.shelve(s)); if (v !== 3) throw new Error('This save is from a different version.');
     return new Sim(s);
   }
   /** Worlds from the first version keep everything they had; what those gods could do is written into their Tome. */
   private static upgrade(s: State): Sim {
-    const old = s as unknown as { gods: (God & { offer?: string[] })[] }, me = old.gods[0], dom = { nature: ['sprout', 'stones', 'bloom', 'eden'], life: ['ward', 'dawn'], storm: ['twister', 'tempest'], mind: ['whisper', 'dream', 'omen'] };
-    s.v = 2; for (const g of old.gods) { g.arrived = true; g.since = 0; delete g.offer; } const d = dom[me.domain], more = me.second ? dom[me.second] : []; const has = new Set(['touch', 'grip', 'arm', 'star', 'drizzle', 'rain', 'bolt', 'soothe', 'heal', 'shrine', 'festival', 'mission', 'temple', 'grand', ...(me.level >= 3 ? ['guardian', ...d] : d.slice(0, -1)), ...(me.level >= 5 ? more : more.slice(0, -1)), ...me.teachings]);
-    Object.assign(s, { insight: 4 + me.level * 3, tome: [...has], eased: 1, found: s.towns.map((t) => t.id), ruins: [], needs: [], realms: [], rel: [], truce: [], war: null, nextWar: 0 }); s.tutorial = 99; const sim = new Sim(s); founding(sim); s.nextWar = s.t + 24 * MONTH; for (const t of s.towns) spawnNeed(sim, t.id, 'parched'); return sim;
+    const old = s as unknown as { v: number; gods: (God & { offer?: string[]; domain: 'nature'; second: 'nature' | null; teachings: string[] })[] }, me = old.gods[0], dom = { nature: ['sprout', 'stones', 'bloom', 'eden'], life: ['ward', 'dawn'], storm: ['twister', 'tempest'], mind: ['whisper', 'dream', 'omen'] };
+    old.v = 2; for (const g of old.gods) { g.arrived = true; g.since = 0; delete g.offer; } const d = dom[me.domain], more = me.second ? dom[me.second] : []; const has = new Set(['touch', 'grip', 'arm', 'star', 'drizzle', 'rain', 'bolt', 'soothe', 'heal', 'shrine', 'festival', 'mission', 'temple', 'grand', ...(me.level >= 3 ? ['guardian', ...d] : d.slice(0, -1)), ...(me.level >= 5 ? more : more.slice(0, -1)), ...me.teachings]);
+    Object.assign(s, { insight: 4 + me.level * 3, tome: [...has], eased: 1, found: s.towns.map((t) => t.id), ruins: [], needs: [], realms: [], rel: [], truce: [], war: null, nextWar: 0 }); s.tutorial = 99; Sim.shelve(s); const sim = new Sim(s); founding(sim); s.nextWar = s.t + 24 * MONTH; for (const t of s.towns) spawnNeed(sim, t.id, 'parched'); return sim;
+  }
+  /** From one Tome to twenty: every page a god knew stays known, and the tomes it belongs to are theirs, however many that is. */
+  private static shelve(s: State): State {
+    const old = s as unknown as { v: number; insight?: number; tome?: string[]; gods: (God & { domain?: string; second?: unknown; teachings?: string[] })[] };
+    for (const g of old.gods) {
+      g.pages = g.id === YOU ? (old.tome ?? []).filter((q) => LEAF[q]) : g.id === 1 ? ['drizzle', 'rain', 'bolt', 'dread', 'twister', 'sign', 'festival', 'mission', 'temple'] : ['soothe', 'heal', 'mercy', 'ward', 'sign', 'keep', 'festival', 'mission', 'temple'];
+      if (g.id === YOU && !g.pages.length) g.pages = ['drizzle']; g.books = [...new Set(g.pages.map((q) => LEAF[q].book))]; g.insight = g.id === YOU ? (old.insight ?? 0) : 10; g.souls = 0; g.peak = s.towns.reduce((n, t) => n + t.followers[g.id], 0); if (g.id === YOU) g.peak = Math.max(g.peak, s.stats.peak); delete g.domain; delete g.second; delete g.teachings;
+      for (const b of g.books) { const f = firstOf(b).id; if (!g.pages.includes(f)) g.pages.push(f); }
+    }
+    delete old.insight; delete old.tome; s.shaped = []; s.v = 3; return s;
   }
 }
 export { R, cross, dot, mad };

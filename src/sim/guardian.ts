@@ -2,6 +2,7 @@ import { fling } from './bodies';
 import { INFO } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
+import { knows } from './tome';
 import { MONTH, YOU, type MiracleId } from './types';
 import { add, mul, type V3 } from './vec';
 
@@ -18,7 +19,7 @@ export const DEEDS: Record<string, { kind: number; doing: string; did: string }>
 };
 const LESSON: Partial<Record<MiracleId, [string, number]>> = { rain: ['water', 0.09], drizzle: ['water', 0.05], soothe: ['heal', 0.05], sprout: ['wood', 0.04], bloom: ['wood', 0.08], heal: ['heal', 0.09], ward: ['heal', 0.05], eden: ['water', 0.08], bolt: ['stomp', 0.09], tempest: ['stomp', 0.12], twister: ['throw', 0.12] };
 
-export function teach(sim: Sim, deed: string, by: number) { const w = sim.s.guardian.want; w[deed] = Math.min(1, Math.max(0.02, (w[deed] ?? 0.2) + by)); }
+export function teach(sim: Sim, deed: string, by: number) { const w = sim.s.guardian.want; w[deed] = Math.min(1, Math.max(0.02, (w[deed] ?? 0.2) + by * (knows(sim, 'friend') ? 2 : 1))); }
 /** It copies the miracles it sees you perform. */
 export function watch(sim: Sim, k: MiracleId) { const l = LESSON[k]; if (l && sim.s.guardian.awake) teach(sim, l[0], l[1]); }
 export function praise(sim: Sim, good: boolean): string {
@@ -32,8 +33,8 @@ export function nature(sim: Sim) { const w = sim.s.guardian.want; let a = 0, n =
 
 export function stepGuardian(sim: Sim, dt: number) {
   const s = sim.s, g = s.guardian;
-  if (!g.awake) { if (s.tome.includes('guardian')) { const home = [...s.towns].sort((a, b) => b.followers[YOU] - a.followers[YOU])[0]; g.awake = true; g.p = sim.at(home.id, 5, 11); g.until = s.t + 4; g.act = 'wake'; g.town = home.id; sim.emit({ e: 'guardian', what: 'wake', at: g.p }); sim.tell(`${g.name}, a Guardian, wakes outside ${home.name}.`, 'you', g.p, true); } return; }
-  g.size = Math.min(1.7, g.size + dt / (MONTH * 60));
+  if (!g.awake) { if (knows(sim, 'guardian')) { const home = [...s.towns].sort((a, b) => b.followers[YOU] - a.followers[YOU])[0]; g.awake = true; g.p = sim.at(home.id, 5, 11); g.until = s.t + 4; g.act = 'wake'; g.town = home.id; sim.emit({ e: 'guardian', what: 'wake', at: g.p }); sim.tell(`${g.name}, a Guardian, wakes outside ${home.name}.`, 'you', g.p, true); } return; }
+  const big = knows(sim, 'giant'); g.size = Math.min(big ? 2.6 : 1.7, g.size + (dt / (MONTH * 60)) * (big ? 4 : 1));
   if (g.path.length) { if (sim.advance(g, 2.6 * dt)) { g.until = s.t + (g.act === 'sleep' ? 14 : 3.4); } return; }
   if (s.t < g.until) return;
   if (g.act.startsWith('go:')) { const d = g.act.slice(3); g.act = d; g.until = s.t + (d === 'sleep' ? 14 : 4); if (d === 'wood' && g.carry) { g.carry = 0; const t = s.towns[g.town]; t.materials += 9; sim.emit({ e: 'give', at: g.p, text: '+9 materials' }); } perform(sim, d); return; }
@@ -50,10 +51,10 @@ export function stepGuardian(sim: Sim, dt: number) {
 }
 
 function perform(sim: Sim, d: string) {
-  const s = sim.s, g = s.guardian, t = s.towns[g.town], tame = `Saw ${g.name} the Guardian`; g.last = d; g.lastT = s.t;
+  const s = sim.s, g = s.guardian, t = s.towns[g.town], tame = `Saw ${g.name} the Guardian`, awe = knows(sim, 'giant') ? 1.6 : 1; g.last = d; g.lastT = s.t;
   sim.emit({ e: 'guardian', what: d, at: g.p });
-  if (d === 'water') { const dry = t.moisture < 0.42; t.moisture = Math.min(1, t.moisture + 0.22); for (const c of s.crises) if (!c.done && c.kind === 'drought' && c.town === t.id) c.helper = YOU; for (const b of t.buildings) if (b.fire > 0) { b.fire = 0; for (const c of s.crises) if (!c.done && c.kind === 'fire' && c.town === t.id) c.helper = YOU; } sim.spectacle(YOU, g.p, 9, dry ? 9 : 3, 0, tame + ' water the fields', 'g-water'); } else if (d === 'heal') { let n = 0; for (const m of s.mortals) if (ground(m.p, g.p) < 6 && (m.sick || m.health < 0.6)) { m.sick = false; m.health = 1; n++; } if (n) for (const c of s.crises) if (!c.done && c.kind === 'sickness' && c.town === t.id) c.helper = YOU; sim.spectacle(YOU, g.p, 8, n ? 9 : 2, 0, tame + ' heal the sick', 'g-heal'); } else if (d === 'wood') sim.spectacle(YOU, g.p, 8, 4, 0, tame + ' bring wood', 'g-wood');
-  else if (d === 'dance') sim.spectacle(YOU, g.p, 9, 6, 0, tame + ' dance', 'g-dance');
+  if (d === 'water') { const dry = t.moisture < 0.42; t.moisture = Math.min(1, t.moisture + 0.22); for (const c of s.crises) if (!c.done && c.kind === 'drought' && c.town === t.id) c.helper = YOU; for (const b of t.buildings) if (b.fire > 0) { b.fire = 0; for (const c of s.crises) if (!c.done && c.kind === 'fire' && c.town === t.id) c.helper = YOU; } sim.spectacle(YOU, g.p, 9, (dry ? 9 : 3) * awe, 0, tame + ' water the fields', 'g-water'); } else if (d === 'heal') { let n = 0; for (const m of s.mortals) if (ground(m.p, g.p) < 6 && (m.sick || m.health < 0.6)) { m.sick = false; m.health = 1; n++; } if (n) for (const c of s.crises) if (!c.done && c.kind === 'sickness' && c.town === t.id) c.helper = YOU; sim.spectacle(YOU, g.p, 8, (n ? 9 : 2) * awe, 0, tame + ' heal the sick', 'g-heal'); } else if (d === 'wood') sim.spectacle(YOU, g.p, 8, 4 * awe, 0, tame + ' bring wood', 'g-wood');
+  else if (d === 'dance') sim.spectacle(YOU, g.p, 9, 6 * awe, 0, tame + ' dance', 'g-dance');
   else if (d === 'eat') { const n = Math.min(t.food, 9); t.food -= n; g.mood = Math.min(1, g.mood + 0.1); sim.emit({ e: 'give', at: g.p, text: `-${Math.round(n)} food` }); sim.spectacle(YOU, g.p, 8, 0, 8, tame + ' eat our food', 'g-eat'); } else if (d === 'throw') { const v = s.mortals.filter((m) => sim.near(m) && ground(m.p, g.p) < 5); if (v.length) { const m = sim.rng.pick(v); fling(sim, 'person', m.id, add(mul(m.p, 11), mul(sim.planet.sites[t.id].e, sim.rng.range(-7, 7))), YOU); } sim.spectacle(YOU, g.p, 9, 0, 12, tame + ' throw someone', 'g-throw'); } else if (d === 'stomp') { const b = t.buildings.find((q) => q.id === g.target); if (b && INFO[b.type]) sim.damage(t, b, 0.4); sim.spectacle(YOU, g.p, 9, 0, 13, tame + ' stomp on a building', 'g-stomp'); sim.emit({ e: 'impact', at: g.p, speed: 12, kind: 'rock' }); }
 }
 void toDir;

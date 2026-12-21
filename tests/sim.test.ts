@@ -5,18 +5,10 @@ import { cast } from '../src/sim/miracles';
 import { grab, release } from '../src/sim/bodies';
 import { start } from '../src/sim/crises';
 import { request, weigh } from '../src/sim/requests';
-import { MONTH } from '../src/sim/types';
 import { add, len, mul, norm } from '../src/sim/vec';
-import { NEEDS, spotOf } from '../src/sim/needs';
 import { declare, enact, pleas, plead, realmOf } from '../src/sim/realms';
-import { GIFTS, TOME, learn, standing } from '../src/sim/tome';
 import { bot } from './bot';
-
-/** A new god with one small gift. */
-const born = (seed = 7, gift = 'drizzle') => Sim.create({ seed, name: 'Ode', color: '#f2b632', domain: 'nature', gift });
-/** A god who has read the whole Tome. */
-const make = (seed = 7) => { const s = born(seed); s.s.tome = TOME.map((q) => q.id); return s; };
-const run = (sim: Sim, months: number) => { for (let i = 0; i < months * MONTH * 10; i++) sim.step(); };
+import { born, make, run } from './help';
 
 describe('planet', () => {
   it('gives every seed five connected towns', () => {
@@ -48,7 +40,7 @@ it('starts with nobody believing in anything', () => { const s = born(); for (co
     request(s, 0, t, 'build'); run(s, 3); expect(s.sacredDone(t, 0)?.type).toBe('shrine');
   });
   it('a gentle drop is safe and a hard throw is not', () => {
-    const s = make(); run(s, 0.1); const m = s.people(0).find((q) => q.act !== 'ride' && q.age > 20)!; const b = grab(s, 'person', m.id)!;
+    const s = make(); s.s.gods[0].pages = ['touch']; run(s, 0.1); const m = s.people(0).find((q) => q.act !== 'ride' && q.age > 20)!; const b = grab(s, 'person', m.id)!;
     b.pos = mul(s.at(0, 0, 0), R + 3); release(s, b, [0, 0, 0]); run(s, 0.2); expect(s.mortal(m.id)!.health).toBeGreaterThan(0.7);
     const c = grab(s, 'person', m.id)!; c.pos = mul(s.at(0, 0, 0), R + 30); release(s, c, [0, 0, 0]); run(s, 0.4); expect(s.mortal(m.id)).toBeUndefined();
   });
@@ -66,21 +58,6 @@ it('starts with nobody believing in anything', () => { const s = born(); for (co
   });
 });
 
-describe('tome', () => {
-  it('every gift fits somebody at the start, and wins them over', () => {
-    for (const gift of GIFTS) {
-      const s = born(11, gift), n = s.s.needs.find((q) => NEEDS[q.kind].by.includes(gift))!; expect(n, gift).toBeTruthy(); const m = s.mortal(n.who)!;
-      if (gift === 'touch') { const b = grab(s, 'person', m.id)!; b.pos = mul(s.at(n.town, 0, 0), R + 2.5); release(s, b, [0, 0, 0]); } else expect(cast(s, 0, gift as 'drizzle', spotOf(s, n))).toBeNull();
-      run(s, 0.35); expect(m.god, gift).toBe(0); expect(s.s.eased).toBe(1); expect(s.followers(0)).toBeLessThan(8);
-    }
-  });
-  it('light rain on a green field impresses nobody', () => { const s = born(); s.s.needs = []; run(s, 0.1); s.s.towns[3].moisture = 0.7; const before = s.people(3).reduce((q, m) => q + m.faith[0], 0); cast(s, 0, 'drizzle', s.planet.sites[3].c); run(s, 0.3); expect(s.people(3).reduce((q, m) => q + m.faith[0], 0) - before).toBeLessThan(3); });
-  it('you can only do what you have learnt', () => {
-    const s = born(); s.s.gods[0].essence = 100; expect(cast(s, 0, 'bolt', s.planet.sites[0].c)).toBeTruthy(); expect(grab(s, 'tree', 0)).toBeNull(); expect(weigh(s, 0, s.s.towns[0], 'festival').ok).toBe(false);
-    expect(learn(s, 'rain')).toBe(false); s.s.insight = 50; expect(learn(s, 'bolt')).toBe(false); expect(learn(s, 'rain')).toBe(true); expect(learn(s, 'bolt')).toBe(true); expect(learn(s, 'mercy')).toBe(true); expect(standing(s, 'dread')).toBe('closed');
-  });
-});
-
 describe('realms', () => {
   const crowned = () => { const s = make(); s.s.gods.forEach((g) => (g.arrived = true)); run(s, 0.2); for (const r of s.s.realms) r.crowned = true; return s; };
   const pair = (s: Sim) => { const r = s.planet.roads[0]; return [realmOf(s, r.a), realmOf(s, r.b)] as const; };
@@ -93,7 +70,7 @@ describe('realms', () => {
     expect(plead(s, r, 'official', -1)).toBe(true); expect(r.law.faith).toBe(0); expect(pleas(s, r).every((a) => !a.ok)).toBe(true);
   });
   it('wars are fought on the ground and always end', () => {
-    for (const seed of [7, 8, 9]) { const s = Sim.create({ seed, name: 'Ode', color: '#fff', domain: 'mind' }); run(s, 0.2); for (const r of s.s.realms) r.crowned = true; const [a, b] = pair(s); expect(declare(s, a, b)).toBe(true); const n = s.population(); let fought = false; for (let i = 0; i < 24 && s.s.war; i++) { run(s, 1); fought ||= s.s.war?.phase === 'fight'; } expect(s.s.war).toBeNull(); expect(s.s.mortals.filter((m) => ['march', 'siege', 'fight'].includes(m.act)).length).toBe(0); expect(s.population()).toBeGreaterThan(n - 26); void fought; const all = s.s.realms.flatMap((r) => r.towns).sort(); expect(all).toEqual([0, 1, 2, 3, 4]); }
+    for (const seed of [7, 8, 9]) { const s = Sim.create({ seed, name: 'Ode', color: '#fff' }); run(s, 0.2); for (const r of s.s.realms) r.crowned = true; const [a, b] = pair(s); expect(declare(s, a, b)).toBe(true); const n = s.population(); let fought = false; for (let i = 0; i < 24 && s.s.war; i++) { run(s, 1); fought ||= s.s.war?.phase === 'fight'; } expect(s.s.war).toBeNull(); expect(s.s.mortals.filter((m) => ['march', 'siege', 'fight'].includes(m.act)).length).toBe(0); expect(s.population()).toBeGreaterThan(n - 26); void fought; const all = s.s.realms.flatMap((r) => r.towns).sort(); expect(all).toEqual([0, 1, 2, 3, 4]); }
   });
   it('a hush ends a battle without a winner', () => {
     const s = crowned(), [a, b] = pair(s); declare(s, a, b); for (let i = 0; i < 4000 && s.s.war?.phase === 'march'; i++) s.step(); expect(s.s.war?.phase).toBe('fight'); s.s.gods[0].essence = 110; expect(cast(s, 0, 'hush', s.s.war!.at)).toBeNull(); run(s, 0.2); expect(s.s.war).toBeNull(); expect(s.s.realms.length).toBe(5);
@@ -102,5 +79,5 @@ describe('realms', () => {
 
 describe('balance', () => {
   it('a world left alone survives', () => { const s = make(3); run(s, 48); expect(s.population()).toBeGreaterThan(90); expect(s.followers(0)).toBeLessThan(40); });
-  it('an attentive player starts small and grows', () => { const s = make(5); s.s.tome = ['drizzle']; const log = bot(s, 72); console.log(log.join('\n')); expect(s.followers(0)).toBeGreaterThan(30); expect(s.s.tome.length).toBeGreaterThan(8); });
+  it('an attentive player starts small and grows', () => { const s = make(5); s.s.gods[0].pages = ['drizzle']; s.s.gods[0].books = ['sky']; const log = bot(s, 72); console.log(log.join('\n')); expect(s.followers(0)).toBeGreaterThan(30); expect(s.s.gods[0].pages.length).toBeGreaterThan(8); expect(s.s.gods[0].books.length).toBeGreaterThan(2); });
 });

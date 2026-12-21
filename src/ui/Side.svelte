@@ -19,12 +19,13 @@
       <p class="faith"><b>{Math.round(s.share[0] * 100)}%</b> follow you</p>
       {#if s.trouble.length}<p class="trouble">{s.trouble.join('. ')}</p>{/if}
       <div class="stats"><div><b>{s.food}</b>Food</div><div><b>{s.materials}</b>Wood and stone</div><div><b>{mood(s.happy)}</b>Mood</div></div>
+      {#if s.soldiers}<p class="men"><b>{s.soldiers}</b> of your soldiers</p>{/if}
       {#if s.blessed.length}<p class="bless">{s.blessed.join(', ')}</p>{/if}
       {#if s.asks.length}<h3>Ask of them</h3>{/if}
       {#each s.asks as a}
         {@const no = a.v.why.find((w) => !w.ok)}
         <button class="btn ask" disabled={!a.v.ok} onclick={() => game.ask(s.id, a.ask)}><span>{a.v.name}</span>{#if no}<small>{no.text}</small>{/if}</button>
-        {#if a.ask === 'mission' && ui.sendFrom && a.v.ok}<div class="dest">{#each s.others as o}<button class="btn" onclick={() => game.ask(s.id, 'mission', o.id)}>{o.name} <small>{Math.round(o.share * 100)}%</small></button>{/each}</div>{/if}
+        {#if ui.sendFrom === a.ask && a.v.ok}<div class="dest">{#each s.others.filter((o) => a.ask !== 'army' || s.marks.includes(o.id)) as o}<button class="btn" onclick={() => game.ask(s.id, a.ask, o.id)}>{o.name} <small>{Math.round(o.share * 100)}%</small></button>{/each}</div>{/if}
       {/each}
       {#if s.archon}<button class="link" onclick={() => game.goPerson(s.archon!.id)}>{s.realm.crowned ? 'Ruler' : 'Archon'} {s.archon.name}, {s.archon.god === 0 ? 'follows you' : s.archon.god < 0 ? 'follows no god' : `follows ${godName(s.archon.god)}`}</button>{/if}
       {#each s.pleas as a}<button class="btn ask" disabled={!a.ok} onclick={() => game.plead(s.realm.id, a)}><span>{a.name}</span>{#if !a.ok}<small>{a.why}</small>{/if}</button>{/each}
@@ -51,7 +52,7 @@
   .side { position: fixed; right: 18px; top: 84px; width: 324px; max-height: calc(100vh - 210px); overflow: auto; padding: 20px 20px 22px; animation: in .2s ease-out; } @keyframes in { from { transform: translateX(24px); opacity: 0; } }
   .close { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; } h2 { font-size: 30px; padding-right: 34px; } h3 { font-size: 19px; margin: 16px 0 8px; } .sub { color: var(--soft); margin: 4px 0 12px; }
   blockquote { font: 400 19px/1.35 var(--head); margin: 8px 0; } .tip { font-weight: 700; margin-bottom: 14px; color: var(--soft); } .tip.can { color: var(--good); } .realm { border-left: 6px solid var(--c); padding-left: 10px; margin: 0 0 12px; font-weight: 700; } .realm small { display: block; font-weight: 400; font-size: 16px; }
-  .faith { margin: 6px 0; } .faith b { font-size: 28px; } .trouble { color: var(--bad); font-weight: 700; } .bless { color: var(--good); font-weight: 700; margin-top: 10px; } .doing { margin-bottom: 12px; font-weight: 700; }
+  .men { margin-top: 10px; } .faith { margin: 6px 0; } .faith b { font-size: 28px; } .trouble { color: var(--bad); font-weight: 700; } .bless { color: var(--good); font-weight: 700; margin-top: 10px; } .doing { margin-bottom: 12px; font-weight: 700; }
   .stats { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; margin-top: 12px; font-size: 15px; color: var(--soft); } .stats b { display: block; font-size: 20px; color: var(--ink); }
   .ask { width: 100%; text-align: left; margin-bottom: 7px; padding-inline: 14px; } .ask span { display: block; } .ask small { font-weight: 400; font-size: 15px; } .ask:disabled { opacity: 1; color: var(--soft); } .dest { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; } .dest .btn { padding-inline: 8px; background: #fff; }
   .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; text-align: left; color: var(--sea); font-weight: 700; } .holy { display: flex; align-items: center; gap: 8px; } .holy i { width: 12px; height: 12px; border-radius: 50%; }

@@ -82,11 +82,11 @@ function removeVehicle(sim: Sim, id: number, hurt = 1) {
 }
 
 /** Break things and people around a point. */
-export function blast(sim: Sim, at: V3, r: number, power: number, fire: number, god: number, why: string) {
+export function blast(sim: Sim, at: V3, r: number, power: number, fire: number, god: number, why: string, spare = false) {
   const t = sim.townAt(at, 18);
   if (t) for (const b of [...t.buildings]) { const g = ground(sim.at(t.id, b.x, b.z), at) - INFO[b.type].size * 0.7; if (g < r) sim.damage(t, b, power * clamp(1.1 - g / r, 0.25, 1), fire * clamp(1 - g / r)); }
   for (const m of [...sim.s.mortals]) {
-    if (m.act === 'held' || m.act === 'ride' || m.act === 'air') continue; const g = ground(m.p, at);
+    if (m.act === 'held' || m.act === 'ride' || m.act === 'air' || (spare && m.god === god)) continue; const g = ground(m.p, at);
     if (g < r) { m.health -= power * 1.3 * (1 - g / r); if (m.health <= 0) { sim.kill(m, why); continue; } fling(sim, 'person', m.id, add(mul(norm(add(m.p, mul(at, -0.98))), 3), mul(m.p, 3 + power * 4)), god); }
   }
 }
@@ -97,7 +97,7 @@ function land(sim: Sim, b: Body, d: V3) {
   const thrown = b.cast; drop(sim, b);
   if (b.kind === 'person') {
     const m = sim.mortal(b.ref); if (!m) return; m.p = d; m.alt = 0; m.act = 'idle'; m.until = s.t + 0.8; m.path = [];
-    const hard = speed - (sea ? 14 : SAFE);
+    const hard = thrown < 0 && b.god >= 0 && knows(sim, 'soft', b.god) ? 0 : speed - (sea ? 14 : SAFE);
     if (hard > 0) {
       m.health -= hard / 13; if (thrown >= 0) { sim.sway(m, thrown, -14, 30); sim.note(m, `Was thrown by ${s.gods[thrown].name}`); sim.spectacle(thrown, d, 9, 0, 11, `Saw ${m.name.split(' ')[0]} thrown through the air`, 'throw'); }
       if (m.health <= 0) { sim.kill(m, 'a long fall'); return; }
@@ -129,11 +129,11 @@ function land(sim: Sim, b: Body, d: V3) {
   // Trees and rocks: a gift if set down gently, a weapon if not.
   if (sea) return;
   if (speed > SAFE + 5) {
-    blast(sim, d, b.kind === 'rock' ? 1.7 : 1.3, b.kind === 'rock' ? 0.5 * b.s + 0.1 : 0.3, 0, thrown, b.kind === 'rock' ? 'a falling rock' : 'a falling tree');
+    const heft = thrown >= 0 && knows(sim, 'heft', thrown) ? 2 : 1; blast(sim, d, (b.kind === 'rock' ? 1.7 : 1.3) * (heft > 1 ? 1.25 : 1), (b.kind === 'rock' ? 0.5 * b.s + 0.1 : 0.3) * heft, 0, thrown, b.kind === 'rock' ? 'a falling rock' : 'a falling tree');
     if (thrown >= 0 && t) sim.spectacle(thrown, d, 9, 0, 13, `Saw a ${b.kind} thrown at the town`, 'throw'); return;
   }
   if (t) {
-    const n = b.kind === 'tree' ? 4 : 6; t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
+    const n = (b.kind === 'tree' ? 4 : 6) * (b.god >= 0 && knows(sim, 'haul', b.god) ? 2 : 1); t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
     if (b.god >= 0 && ease(sim, 'grip', d, 3.4, b.god)) return;
     if (b.god >= 0) sim.spectacle(b.god, d, 7, t.materials < 20 ? 6 : 3, 0, `Watched a ${b.kind} float down as a gift`, 'gift'); return;
   }
@@ -150,6 +150,7 @@ function settle(sim: Sim, id: number, d: V3, god: number) {
   if (t.id !== m.town) { sim.note(m, `Was carried to ${t.name}`); m.town = t.id; m.home = 0; m.work = 0; m.archon = false; if (m.job !== 'child' && m.job !== 'retired') m.job = 'builder'; sim.findHome(m); }
   const [x, z] = sim.local(t.id, d); let best = null, bd = 1.1;
   for (const b of t.buildings) { const g = Math.hypot(b.x - x, b.z - z) - INFO[b.type].size; if (g < bd) { bd = g; best = b; } }
+  if (god >= 0 && knows(sim, 'palm', god) && s.t - m.seen > 30) { sim.sway(m, god, 9); m.seen = s.t; sim.note(m, 'Was set down as gently as a child'); }
   if (!best || m.age < 16) return;
   const say = (text: string) => { sim.emit({ e: 'give', at: d, text }); sim.note(m, text); };
   if (best.progress < 1) { m.act = 'build'; m.until = s.t + MONTH; say('Set to building'); return; }
