@@ -6,7 +6,7 @@ import { GODS, MONTH, YOU, type Mortal, type Realm, type Town, type War } from '
 import { add, mul, norm, type V3 } from './vec';
 
 /** Towns grow into realms. Rulers make laws, sign treaties and march on each other; you may only ask. */
-export const REALM_COLORS = ['#8a5a34', '#6b7d2c', '#3d6a94', '#8b4a7e', '#4f5560'];
+export const REALM_COLORS = ['#d0673a', '#8aa62c', '#3f82cc', '#b8539f', '#7c8499'];
 const ARMED = ['march', 'siege', 'fight', 'held', 'air'];
 
 export const realmOf = (sim: Sim, town: number): Realm => sim.s.realms.find((r) => r.towns.includes(town))!;
@@ -102,7 +102,7 @@ export function stepWar(sim: Sim, dt: number) {
       sim.emit({ e: 'war', phase: 'fight', at: w.at, text: `Battle at ${t.name}` });
     } return;
   }
-  const guard = live(w.guard), A = men.filter((m) => m.act !== 'held' && m.act !== 'air'), B = guard.filter((m) => m.act !== 'held' && m.act !== 'air'); const safe = (t.blessed.ward ?? 0) > s.t ? 0.35 : 1;
+  const guard = live(w.guard), all = [...men, ...guard]; if (all.length) w.lead = norm(all.reduce<V3>((q, m) => add(q, m.p), [0, 0, 0])); const A = men.filter((m) => m.act !== 'held' && m.act !== 'air'), B = guard.filter((m) => m.act !== 'held' && m.act !== 'air'); const safe = (t.blessed.ward ?? 0) > s.t ? 0.35 : 1;
   const hit = (xs: Mortal[], ys: Mortal[], k: number) => { for (const x of xs) { if (x.act === 'siege' || (x.act === 'fight' && sim.rng.chance(0.15) && !x.path.length)) { const y = ys.find((q) => q.act === 'fight') ?? ys[0]; if (y && ground(x.p, y.p) > 0.7) { x.path = [...norm(add(y.p, [sim.rng.range(-0.008, 0.008), sim.rng.range(-0.008, 0.008), sim.rng.range(-0.008, 0.008)]))]; x.pi = 0; x.act = 'march'; x.next = 'fight'; x.until = 999; } else x.act = 'fight'; } const near = ys.filter((q) => ground(q.p, x.p) < 1.5); if (!near.length) continue; const y = sim.rng.pick(near); y.health -= sim.rng.range(0.01, 0.075) * k * (x.traits.includes('brave') ? 1.3 : 1); if (y.health <= 0 && sim.mortal(y.id)) { sim.kill(y, 'battle'); w.fallen = (w.fallen ?? 0) + 1; } } };
   hit(A, B, (w.holy >= 0 ? 1.2 : 1) * safe); hit(B, A, 1.12);
   const ma = live(w.men).length, mb = live(w.guard).length; if (ma < w.n * 0.5) finish(sim, w, 'held'); else if (mb < w.gn * 0.5) finish(sim, w, 'taken'); else if (s.t - w.t0 > 5 * MONTH) finish(sim, w, 'held');

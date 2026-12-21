@@ -23,6 +23,7 @@ void pose(inout vec3 p, inout vec3 n, float part){
   else if (q < 3.5 && q > 2.5) { if (arm) { a = -2.9 + sin(t * 17.0 + sg) * 0.4; } if (leg) { a = sin(t * 15.0) * sg * 1.0; y = 0.12; } }
   else if (q < 4.5 && q > 3.5) { if (arm) { a = -1.6 + sin(t * 11.0 + sg * 2.0) * 0.9; s = sg * 0.6; } if (leg) { a = sin(t * 9.0) * sg * 0.8; y = 0.12; } }
   else if (q < 5.5 && q > 4.5) { p.y += abs(sin(t * 6.0)) * 0.09; if (arm) { a = -2.8; s = sg * 0.2 * sin(t * 12.0); } }
+  else if (q > 6.5) { float c = max(0.0, sin(t * 6.0)); if (arm) a = sg > 0.0 ? -0.5 - c * 1.1 : -0.9; if (leg) { a = sg * (0.25 + c * 0.35); y = 0.12; } p.z += c * 0.05; }
   else if (q > 5.5) { if (arm && sg > 0.0) a = -1.3 + sin(t * 7.0) * 1.0; if (part < 0.5 || part > 2.5) { p.yz = rot(0.14) * (p.yz - vec2(0.1, 0.0)) + vec2(0.1, 0.0); } }
   else if (arm) a = sin(t * 1.5) * 0.08;
   if (leg || arm) { p = limb(p, y, a, s); n.yz = rot(a) * n.yz; }

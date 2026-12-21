@@ -441,7 +441,7 @@ export class Sim {
   }
   /** Other gods notice this world once somebody here has started to pray. */
   private arrivals() {
-    const s = this.s, [, k, i] = s.gods, f = this.followers(YOU), T = s.t / MONTH; if (!i.arrived && (f >= 16 || T > 28)) this.comes(2); else if (i.arrived && !k.arrived && T - i.since / MONTH > 9 && (f >= 36 || T > 46)) this.comes(1);
+    const s = this.s, [, k, i] = s.gods, f = this.followers(YOU), T = s.t / MONTH; if (!i.arrived && (f >= 16 || T > 40)) this.comes(2); else if (i.arrived && !k.arrived && T - i.since / MONTH > 9 && (f >= 36 || T > 62)) this.comes(1);
   }
   comes(g: number) {
     const { s, rng } = this, god = s.gods[g], t = [...s.towns].sort((a, b) => a.share[YOU] + a.share[3 - g] * 0.6 - b.share[YOU] - b.share[3 - g] * 0.6)[0]; god.arrived = true; god.since = s.t; god.essence = 70; god.think = 12;
@@ -584,7 +584,7 @@ export class Sim {
     }
     s.rng = this.rng.s;
   }
-  save(): string { this.s.rng = this.rng.s; return JSON.stringify(this.s); }
+  save(): string { this.s.rng = this.rng.s; return JSON.stringify(this.s, (_, v) => (typeof v === 'number' && v % 1 ? Math.round(v * 1e5) / 1e5 : v)); }
   static load(json: string): Sim {
     const s = JSON.parse(json) as State; if ((s.v as number) === 1) return Sim.upgrade(s); if (s.v !== 2) throw new Error('This save is from a different version.');
     return new Sim(s);

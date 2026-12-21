@@ -41,6 +41,7 @@ export class Audio {
       case 'failed': [4, 2, 0].forEach((n, i) => T(this.deg(n - 7), i * 0.2, 0.9, 0.12, { type: 'triangle' })); break;
       case 'built': [0, 4, 7].forEach((n) => T(this.deg(n), 0, 1.6, 0.09, { type: 'triangle', attack: 0.02 })); T(90, 0, 0.3, 0.3, { to: 60 }); break;
       case 'level': [0, 2, 4, 6, 7, 9, 11].forEach((n, i) => T(this.deg(n), i * 0.085, 2, 0.1, { type: 'triangle' })); [-7, -3, 0].forEach((n) => T(this.deg(n), 0.5, 3, 0.09, { attack: 0.3 })); break;
+      case 'horn': for (const [n, a] of [[-7, 0], [-3, 0.42]]) { T(this.deg(n), a, 0.9, 0.13, { type: 'sawtooth', attack: 0.06 }); T(this.deg(n) * 1.005, a, 0.9, 0.08, { type: 'sawtooth', attack: 0.06 }); } break;
       case 'joy': T(300, 0, 0.16, 0.16, { type: 'triangle', to: 460 }); T(380, 0.17, 0.22, 0.16, { type: 'triangle', to: 560 }); break;
       case 'sad': T(330, 0, 0.5, 0.15, { type: 'triangle', to: 170 }); break;
       case 'roar': T(130, 0, 0.9, 0.22, { type: 'sawtooth', to: 70 }); this.hiss(t, 0.8, 0.2, 700, 200); break;

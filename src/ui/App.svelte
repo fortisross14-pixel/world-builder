@@ -7,7 +7,7 @@
   import Side from './Side.svelte';
   import Panel from './Panel.svelte';
   let canvas: HTMLCanvasElement, labels: HTMLDivElement, game = $state.raw<Game | null>(null), tip = $state('');
-  onMount(() => { setTimeout(() => { try { const g = new Game(canvas, labels); g.boot(); game = g; (window as unknown as { __game: Game }).__game = g; } catch (e) { console.error(e); ui.error = 'This browser could not start 3D graphics.'; } }, 30); });
+  onMount(() => { setTimeout(() => { try { const g = new Game(canvas, labels); void g.boot().catch((e) => { console.error(e); ui.error = 'The game could not start.'; }); game = g; (window as unknown as { __game: Game }).__game = g; } catch (e) { console.error(e); ui.error = 'This browser could not start 3D graphics.'; } }, 30); });
   const prayers = $derived([...ui.prayers].sort((a, b) => +b.urgent - +a.urgent || a.left - b.left).slice(0, 3));
   const shown = $derived(ui.powers.find((p) => p.id === (tip || ui.armed)));
 </script>
@@ -19,7 +19,7 @@
 {#if game && ui.screen === 'play'}
   {#if !ui.hideHud}
     <header style:--you={ui.gods[0]?.color}>
-      <button class="slab me" onclick={() => (ui.panel = 'goals')} aria-label="Ways to win">
+      <button class="slab me" onclick={() => game!.open('goals')} aria-label="Ways to win">
         <span class="lv"><b>{ui.followers}</b> of {ui.pop} follow you</span>
         <span class="shares">{#each ui.shares as v, i}<i style:width="{v * 100}%" style:background={ui.gods[i]?.color}></i>{/each}</span>
         <span class="rank"><span>{ui.levelName}</span><span class="bar"><i style:width="{ui.levelK * 100}%"></i></span></span>
@@ -29,12 +29,14 @@
         <span class="date">{ui.date}</span>
         <button class={[(ui.speed === 0) && 'on']} aria-label="Pause" title="Pause (Space)" onclick={() => game!.setSpeed(0)}><Icon name="pause" size={22} /></button>
         {#each [1, 3, 8] as s}<button class={[(ui.speed === s) && 'on']} aria-label="Speed {s}" onclick={() => game!.setSpeed(s)}>{s}×</button>{/each}
-        <button class={[(ui.overlay) && 'on']} aria-label="Faith map" title="Faith map (F)" onclick={() => game!.toggleOverlay()}><Icon name="map" size={23} /></button>
-        <button aria-label="Chronicle" title="Chronicle (C)" onclick={() => { ui.panel = 'chronicle'; game!.refresh(true); }}><Icon name="book" size={23} /></button>
+        <button class={[(ui.overlay === 1) && 'on']} aria-label="Faith map" title="Faith map (F)" onclick={() => game!.toggleOverlay(1)}><Icon name="map" size={23} /></button>
+        <button class={[(ui.overlay === 2) && 'on']} aria-label="Realms" title="Realms (R)" onclick={() => game!.open('realms')}><Icon name="crown" size={24} /></button>
+        <button aria-label="Chronicle" title="Chronicle (C)" onclick={() => game!.open('chronicle')}><Icon name="book" size={23} /></button>
         <button aria-label="Settings" title="Settings (Esc)" onclick={() => (ui.panel = 'settings')}><Icon name="gear" size={23} /></button>
       </nav>
     </header>
     <aside aria-label="Prayers">
+      {#if ui.war}<button class="slab prayer war" onclick={() => game!.goWar()}><b>{ui.war.text}</b><span>{ui.war.line}</span></button>{/if}
       {#each prayers as p (p.id)}
         <button class={['slab prayer', (p.urgent) && 'urgent']} onclick={() => game!.goPrayer(p.id)}><b>{p.title} in {p.town}</b><span>{p.tip}</span><span class="bar"><i style:width="{p.left * 100}%"></i></span></button>
       {/each}
@@ -42,10 +44,11 @@
     <Side {game} />
     <footer style:--you={ui.gods[0]?.color}>
       <p class={['say', (ui.aim && !/^\d/.test(ui.aim)) && 'no']}>{#if ui.holding}{ui.holding}{:else if shown}<b>{shown.name}</b> {ui.armed && !tip ? ui.aim || shown.line : shown.line}{/if}</p>
-      <div class="slab powers">
+      <div class="slab powers" style:--n={ui.powers.length + (ui.guardian ? 1 : 0)}>
         <div class="ess" title="Essence, from the faithful"><span><b>{ui.essence}</b> / {ui.max}</span><small>Essence, +{Math.round(ui.income)} a month</small><div class="bar"><i style:width="{(ui.essence / ui.max) * 100}%"></i></div></div>
+        <button class={['pw tome', ui.canLearn > 0 && 'ready']} aria-label="The Tome, {ui.insight} insight" onclick={() => game!.open('tome')}><kbd>T</kbd><Icon name="book" size={34} /><span>Tome</span><small>{ui.insight} insight</small></button>
         {#each ui.powers as p, i}
-          <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.cost} essence" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}><kbd>{i + 1}</kbd><Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.cost}</small></button>
+          <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.cost} essence" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}>{#if i < 9}<kbd>{i + 1}</kbd>{/if}<Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.cost}</small></button>
         {/each}
         {#if ui.guardian}<button class="pw beast" aria-label="Visit {ui.guardianName}" onclick={() => game!.goGuardian()}><kbd>G</kbd><Icon name="beast" size={34} /><span>{ui.guardianName}</span><small>Visit</small></button>{/if}
       </div>
@@ -63,8 +66,8 @@
   aside { position: fixed; left: 18px; top: 142px; width: 252px; display: grid; gap: 9px; } .prayer { text-align: left; padding: 11px 16px 15px; display: grid; gap: 4px; animation: p .3s ease-out; } @keyframes p { from { transform: translateX(-30px); opacity: 0; } } .prayer:hover { background: #fff; } .prayer b { font-size: 18px; } .prayer .bar { margin-top: 5px; height: 6px; } .urgent b { color: var(--bad); } .urgent .bar i { background: var(--bad); }
   footer { position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); display: grid; justify-items: center; gap: 8px; pointer-events: none; width: max-content; max-width: calc(100vw - 16px); } .say { min-height: 26px; color: #fff; font-size: 19px; text-align: center; text-shadow: 0 1px 4px #04141b, 0 0 12px #04141b; } .say.no { color: #ffc9bd; }
   .powers { pointer-events: auto; display: flex; gap: 4px; padding: 8px 10px 11px; max-width: 100%; overflow-x: auto; } .ess { width: 168px; padding: 8px 14px 0 8px; } .ess b { font-size: 30px; line-height: 1; } .ess small { display: block; margin: 3px 0 8px; color: var(--soft); font-size: 15px; } .ess i { background: var(--you); }
-  .pw { position: relative; width: 92px; padding: 9px 4px 6px; border-radius: 5px; display: grid; justify-items: center; gap: 1px; font-weight: 700; flex: none; line-height: 1.15; } .pw small { font-weight: 400; color: var(--soft); font-size: 15px; } .pw:hover { background: #fff; } .pw.on { background: var(--ink); color: #fff; } .pw.on small { color: #cfe0e2; } .pw.poor { color: #6b8187; } kbd { position: absolute; left: 7px; top: 4px; font: 14px var(--body); color: var(--soft); } .on kbd { color: #cfe0e2; } .beast { border-left: 1px solid var(--line); }
+  .pw { position: relative; width: clamp(66px, calc((100vw - 330px) / var(--n)), 92px); padding: 9px 4px 6px; border-radius: 5px; display: grid; justify-items: center; gap: 1px; font-weight: 700; flex: none; line-height: 1.15; } .pw small { font-weight: 400; color: var(--soft); font-size: 15px; } .pw:hover { background: #fff; } .pw.on { background: var(--ink); color: #fff; } .pw.on small { color: #cfe0e2; } .pw.poor { color: #6b8187; } kbd { position: absolute; left: 7px; top: 4px; font: 14px var(--body); color: var(--soft); } .on kbd { color: #cfe0e2; } .beast { border-left: 1px solid var(--line); } .tome { width: 96px; border-right: 1px solid var(--line); border-radius: 5px 0 0 5px; } .ready { color: var(--sea); } .ready small { color: var(--sea); font-weight: 700; } .ready::after { content: ''; position: absolute; right: 26px; top: 6px; width: 11px; height: 11px; border-radius: 50%; background: var(--you); box-shadow: 0 0 0 2px #fff; animation: g 1.4s ease-in-out infinite alternate; } @keyframes g { to { transform: scale(1.4); } } .war b { color: var(--bad); }
   .toasts { position: fixed; left: 50%; bottom: 178px; transform: translateX(-50%); display: grid; gap: 6px; justify-items: center; pointer-events: none; } .toasts p { background: #0b232be0; color: #fff; padding: 8px 18px 10px; border-radius: 5px; animation: t .25s ease-out; text-align: center; } .toasts .good { color: #d3ffe0; } .toasts .bad { color: #ffd0c6; } @keyframes t { from { transform: translateY(12px); opacity: 0; } }
   @media (max-width: 1080px) { .hint { position: fixed; bottom: 172px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 90vw; } .date { display: none; } }
-  @media (max-width: 760px) { header { left: 8px; right: 8px; top: 8px; flex-wrap: wrap; gap: 6px; } .me { width: 100%; padding: 8px 12px 11px; gap: 4px; } .rank { display: none; } nav { width: 100%; justify-content: space-between; padding: 2px 6px 5px; } .hint { position: static; transform: none; font-size: 17px; padding: 8px 12px 11px; width: 100%; } aside { left: 8px; right: 8px; width: auto; top: 200px; pointer-events: none; } .prayer { pointer-events: auto; padding: 7px 12px 10px; width: 62%; } .prayer:nth-child(n+2) { display: none; } .ess { width: 104px; flex: none; } .pw { width: 72px; } kbd { display: none; } footer { bottom: 8px; } }
+  @media (max-width: 760px) { header { left: 8px; right: 8px; top: 8px; flex-wrap: wrap; gap: 6px; } .me { width: 100%; padding: 8px 12px 11px; gap: 4px; } .rank { display: none; } nav { width: 100%; justify-content: space-between; padding: 2px 6px 5px; } .hint { position: static; transform: none; font-size: 17px; padding: 8px 12px 11px; width: 100%; } aside { left: 8px; right: 8px; width: auto; top: 200px; pointer-events: none; } .prayer { pointer-events: auto; padding: 7px 12px 10px; width: 62%; } .prayer:nth-child(n+2):not(.war) { display: none; } .ess { width: 104px; flex: none; } .pw { width: 72px; } kbd { display: none; } footer { bottom: 8px; } }
 </style>

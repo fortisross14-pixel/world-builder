@@ -1,6 +1,6 @@
 # Of Gods and Men: design
 
-A god game on one tiny planet, in classical antiquity. You are the least of three gods. People live in
+A god game on one tiny planet, in classical antiquity. You arrive as an unknown power, in a world that has never prayed. People live in
 whitewashed towns with temples, forges and ox carts, and rumour of your miracles travels by road and beacon fire. The full brief is in
 [00-original-brief.md](00-original-brief.md); this page says how it became a game.
 
@@ -29,21 +29,41 @@ whitewashed towns with temples, forges and ox carts, and rumour of your miracles
 | Ox carts and caravans | Carry grain, settlers and missionaries along the roads. You can lift a stranded one out of a ditch |
 | Archon | One persuaded archon makes a town far easier to ask |
 
-## Teachings: the deep layer
+## Arrival: a slow start
 
-At levels 2, 3 and 5 you choose one of three Teachings. Each changes a rule for good and costs something, so
-two games with the same domain play differently.
+Nobody believes in anything. You choose a nature (which makes one branch of the Tome a third cheaper) and **one small gift**:
+light rain, sprout, soothe, whisper or a light touch. Most people shrug at it. Somebody, somewhere, needs exactly that.
 
-| Teaching | Gives | Costs |
-|---|---|---|
-| Spread the word | Rumour is 60% stronger | Faith fades a third faster |
-| Keep the faith | Faith fades half as fast | New hearts are 15% harder to win |
-| Tremble | Fear lasts twice as long and feeds you more | Kindness moves people 15% less |
-| Be fruitful | Families grow much faster | They eat a tenth more |
-| Build for the ages | Holy places cost 40% less | You hold 30 less essence |
-| Every altar is mine | Rivals' followers who half believe in you pay essence too | Faith at your altars settles lower |
-| Mercy first | Answered prayers move people half again as much | Bolts and storms cost 60% more |
-| Work is prayer | Your followers farm, forge and build faster | Worship itself yields less |
+- **Small troubles** belong to one person: a dry field, an empty pot, a fever, a heavy heart, someone stranded, a fallen roof.
+  They pray to nobody, so you find them only by coming close. The right gift wins that person for life, and their family listens.
+- **Whole towns cry out** (drought, fire, falling star) only once a few people are known to be heard, and mostly about things you can answer.
+- **Stones** are piled up by the first four believers in a town, without being asked.
+- **Ilune arrives** once about 16 people follow you, **Korvan** later. They preach at home and in the town that listens least to you.
+
+## The Tome
+
+Everything you can do is a page in the Tome, bought with **Insight**. Insight comes from easing troubles, answering prayers,
+finding towns and old ruins, first shrines, laws, peace, and slowly from worship.
+
+| Branch | Pages, in order |
+|---|---|
+| Hand | Light touch, Firm grip, Strong arm, Guardian, Star catcher |
+| Sky (Storm) | Light rain, Rain, Bolt, Twister, Tempest |
+| Earth (Nature) | Sprout, Raise stone, Bloom, Eden |
+| Life | Soothe, Heal, Ward, Second Dawn |
+| Mind | Whisper, Dream, Hush, Omen |
+| Altar | Shrines, Festivals, Missionaries, Temples, Grand temples |
+| Crown | Voice at court, Edicts, Crusades |
+| Word | Four either-or choices, each with a gift and a cost |
+
+## Realms
+
+- After about three years a town's leader may be **crowned**, and a palace goes up. The style follows their character: league, republic, tyranny or kingdom.
+- **Laws** follow the ruler's own belief: an official god (easier faith, cheaper holy places), or a ban (harder faith, no building).
+- Towns warm or cool to each other by shared faith, laws, hunger and their rulers' tempers. Friends join by treaty; the enemies of three-town realms multiply. Miserable towns, or towns ruled against their faith, break away.
+- **War** is fought on the ground by real townspeople, who walk the road and may die. You can carry soldiers off, scatter them, ward the town, hush the field, ask a believing ruler for peace, or ignore it.
+- **Conquest does not convert.** The town keeps its gods, and may in time change its conqueror's.
+- You never command a ruler. You ask, and only one who believes in you (or fears you) listens.
 
 ## The loop
 
@@ -66,26 +86,33 @@ Essence per follower rises faster than faith does, so a few devoted people match
 
 | Miracle | Domain | Main use |
 |---|---|---|
-| Rain | All | Ends drought, puts out fire |
-| Heal | All | Cures the sick and hurt |
-| Bolt | All | Punishes, or splits rock to free a dry spring |
+| Light rain, Sprout, Soothe, Whisper | One each | Tiny and cheap: one field, one tree, one person |
+| Rain | Storm | Ends drought, puts out fire |
+| Heal | Life | Cures the sick and hurt |
+| Bolt | Storm | Punishes, or splits rock to free a dry spring |
+| Raise stone | Nature | Building material out of bare ground |
 | Bloom / Eden | Nature | Food and forest at once / a town of doubled harvests |
 | Ward / Second Dawn | Life | Shields a town / raises the recent dead |
 | Twister / Tempest | Storm | A funnel you steer / a field of lightning |
+| Hush | Mind | Ends a battle with no winner |
 | Dream / Omen | Mind | Moves a few minds deeply / writes your sign on the sky for everyone alive |
-
-You pick one domain at the start and a second at level 4.
 
 ## The Guardian
 
-At level 3 a giant animal wakes to serve you. It is not controlled: it watches what you do and copies it. Stroke it
+With the Guardian page a giant animal wakes to serve you. It is not controlled: it watches what you do and copies it. Stroke it
 after a good deed, or slap it after a bad one, and it learns which to repeat.
 
 ## Goals (optional, play goes on after each)
 
+- **God of kings**: every realm keeps you as its official god.
 - **Universal faith**: sacred ground in every town.
 - **Supreme**: two thirds of all people follow you.
 - **Guardian of the living**: 200 people alive, none of them hungry, with you as the leading god.
+
+## Saves
+
+Three worlds, autosaved every 30 seconds, each with a spare copy. They are compressed and kept in the browser's database (IndexedDB), because the
+small `localStorage` allowance is shared by every game on the same site. Worlds from version 1 open with their powers written into the Tome.
 
 ## Devices
 
@@ -101,9 +128,9 @@ shadow baked in. The hand and the Guardian are fused sculpts with bones. Followe
 
 | Question | Choice |
 |---|---|
-| Start as custom god or unformed spirit? | Custom, in one short screen |
+| Start as custom god or unformed spirit? | Both: a name and a colour, but no faith and one small gift |
 | Servant controlled or guided? | Guided, by praise and scolding |
-| How many domains? | Two |
+| How many domains? | All are open; your own is a third cheaper |
 | Can gods die? | No. They are forgotten and can come back |
 | Does victory end the game? | No |
 | Reshape terrain? | Not yet |

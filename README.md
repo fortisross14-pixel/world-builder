@@ -1,6 +1,6 @@
 # Of Gods and Men
 
-A god game set in the ancient world. You are one of three gods over a small living planet with five towns. Bring rain, heal, throw lightning, carry people and trees in your hand, answer prayers, raise a Guardian, and win the faith of the people.
+A god game set in the ancient world. You arrive as an unknown power over a small living planet of five towns, where nobody has ever prayed, with one small gift. Find the people who need it, learn everything else from the Tome, and hold your own when rival gods, kings and wars arrive.
 
 Made for a laptop with a mouse or trackpad. Touch works too.
 
@@ -11,6 +11,7 @@ Made for a laptop with a mouse or trackpad. Touch works too.
 | Pick up | Press and hold a person, tree, rock or cart, then let go |
 | Throw | Let go while moving |
 | Miracles | Keys 1 to 9, then click |
+| Books | T the Tome, R realms, C chronicle, F faith map, B borders |
 | Time | Space pauses, comma and full stop change speed |
 
 ## Working on it

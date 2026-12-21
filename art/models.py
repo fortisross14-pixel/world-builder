@@ -239,7 +239,7 @@ def person(b, long=False):
 def person_f(b): person(b, True)
 
 def soldier(b):
-    person(b); b.ball(0, .004, .306, .079, 'gold', sz=.86, sub=2, part=5); b.box(0, .012, .385, .02, .15, .055, 'white', GOD, bevel=.008, part=5, cut=0); b.cyl(0, 0, .13, .094, .1, 'gold', r2=.078, n=12, bevel=.01, cut=0)
+    person(b); b.ball(0, .004, .306, .079, 'gold', sz=.86, sub=2, part=5); b.box(0, .012, .385, .02, .15, .055, 'white', GOD, bevel=.008, part=5, cut=0); b.cyl(0, 0, .1, .097, .13, 'white', GOD, r2=.078, n=12, bevel=.01, cut=0)
     b.cyl(-.105, -.06, .14, .082, .02, 'white', GOD, n=18, rx=math.pi / 2, bevel=.006, part=3, cut=0); b.ball(-.105, -.078, .15, .022, 'gold', sub=1, part=3)
     beam(b, (.09, -.03, -.0), (.09, -.045, .5), .009, 'wood', part=4); b.cyl(.09, -.046, .5, .02, .07, 'stone', r2=.002, n=6, bevel=0, part=4, cut=0)
 def palace(b):

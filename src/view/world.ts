@@ -8,6 +8,7 @@ import { R, ground, toDir } from '../sim/planet';
 import type { Sim } from '../sim/sim';
 import { YOU, type Building, type Ev, type Mortal, type Town, type Zone } from '../sim/types';
 import { clamp, type V3 } from '../sim/vec';
+import { realmOf } from '../sim/realms';
 import { nature } from '../sim/guardian';
 import { Beast } from './beast';
 import { Rig } from './camera';
@@ -20,7 +21,7 @@ import { G, REACHES, Terrain, makeRoads } from './terrain';
 const LINEN = ['#e9dcc3', '#d9cdb8', '#cdb79a', '#b9b39f', '#c9a98a', '#a9a89a'].map((c) => new T.Color(c));
 const WALLS = ['#fff3df', '#f6dfbd', '#f1cfa8', '#fbf6ec', '#eec6a4', '#f3e3c8', '#e8d2c0'].map((c) => new T.Color(c));
 const WHITE = new T.Color('#ffffff'), STONE = new T.Color('#e9e2d2');
-const POSE: Record<string, number> = { idle: 0, walk: 1, worship: 2, panic: 3, held: 4, air: 4, cheer: 5, work: 6, build: 6, lost: 3, play: 5 };
+const POSE: Record<string, number> = { idle: 0, walk: 1, worship: 2, panic: 3, held: 4, air: 4, cheer: 5, work: 6, build: 6, lost: 3, play: 5, siege: 0, fight: 7 };
 const m4 = new T.Matrix4(), va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3(), col = new T.Color();
 const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a)); return t * t * (3 - 2 * t); };
 interface Ghost { p: T.Vector3; f: T.Vector3; seen: number }
@@ -60,7 +61,7 @@ export class World {
   }
   setQuality(q: number) { this.quality = q; this.sun.castShadow = q >= 1; this.fx.density = q === 0 ? 0.6 : 1; this.makeComposer(); this.resize(this.w, this.h); this.treesDirty = true; }
   resize(w: number, h: number) { this.w = w; this.h = h; const dpr = Math.min(devicePixelRatio, [1, 1.5, 2][this.quality]); this.gl.setPixelRatio(dpr); this.gl.setSize(w, h, false); this.composer.setPixelRatio(dpr); this.composer.setSize(w, h); this.rig.cam.aspect = w / h; this.rig.cam.fov = w < h ? 52 : 38; this.rig.cam.updateProjectionMatrix(); this.fx.resize(h * dpr); }
-  private pool(name: string, map = this.pools, shadow = true) { let p = map.get(name); if (!p) { p = new Pool(this.scene, this.models[name].geo, name.startsWith('person') ? this.folk : this.mat, 24, shadow); map.set(name, p); } return p; }
+  private pool(name: string, map = this.pools, shadow = true) { let p = map.get(name); if (!p) { p = new Pool(this.scene, this.models[name].geo, (name.startsWith('person') || name === 'soldier') ? this.folk : this.mat, 24, shadow); map.set(name, p); } return p; }
   /** World position of a town-plan spot. */
   spot(town: number, x: number, z: number, h = 0) { return this.fx.on(this.sim.at(town, x, z), h); }
   private place(name: string, town: number, x: number, z: number, rot: number, s: number, sy: number, tint: T.Color, god: T.Color, seed: number, map = this.pools, w = 1) {
@@ -77,17 +78,18 @@ export class World {
     let n = 0; for (let i = 137; i < P.count && n < 9; i += 1471) { const d = P.dir(i), h = P.heights[i]; if (h < 0.5 || h > 2.4 || P.sites.some((s) => ground(s.c, d) < 16) || P.roads.some((r) => r.path.some((q) => ground(q, d) < 2.5))) continue; n++; const up = new T.Vector3(...d); this.pool('ruin', this.still).add(stand(up.clone().multiplyScalar(R + h), up, new T.Vector3(0.3, 0.8, 0.5).cross(up).normalize(), 1.2), WHITE, WHITE, 0, 0, i / 9000); }
     for (const p of this.still.values()) p.end();
   }
+  private parched(town: number, x: number, z: number) { const n = this.sim.s.needs.find((q) => q.kind === 'parched' && q.town === town); return !!n && ground(n.at, this.sim.at(town, x, z)) < 0.5; }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
       for (const b of town.buildings) {
         const name = b.type === 'house' ? NAMES[b.v % 3] : b.type === 'insula' ? NAMES[3 + (b.v % 2)] : b.type; let tint = WALLS[b.v % WALLS.length].clone();
-        if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
-        const g = b.progress, s = 1; const sy = g < 1 ? 0.08 + g * 0.92 : b.type === 'field' ? 0.45 + clamp(town.moisture * 1.3) * 0.75 : b.hp < 0.35 && !isSacred(b.type) ? 0.75 : 1;
-        this.place(name, town.id, b.x, b.z, b.rot, s, sy, tint, b.god >= 0 ? this.gods[b.god] : flag, (b.v % 100) / 100);
+        if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.parched(town.id, b.x, b.z) ? 0 : town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
+        const g = b.progress, s = 1; const sy = g < 1 ? 0.08 + g * 0.92 : b.type === 'field' ? 0.45 + clamp(this.parched(town.id, b.x, b.z) ? 0 : town.moisture * 1.3) * 0.75 : b.hp < 0.35 && !isSacred(b.type) ? 0.75 : 1;
+        this.place(name, town.id, b.x, b.z, b.rot, s, sy, tint, b.type === 'palace' ? new T.Color(realmOf(this.sim, town.id).color) : b.god >= 0 ? this.gods[b.god] : flag, (b.v % 100) / 100);
         if (g < 1 && b.type !== 'field') { const q = INFO[b.type].size * 2.1; this.place('scaffold', town.id, b.x, b.z, b.rot, q, Math.max(0.7, this.models[name].height * 0.85 * Math.min(1, g + 0.35)), WHITE, WHITE, 0); }
       }
     }
@@ -100,15 +102,17 @@ export class World {
     for (const n of [...N, 'rock']) this.pool(n).end(); this.treeAt.copy(F); this.treeDist = near; this.treesDirty = false;
   }
   private crowd(dt: number) {
-    const s = this.sim.s, P = this.sim.planet, a = this.pool('person'), b = this.pool('person_f'); a.begin(); b.begin(); const far = this.rig.dist, big = 1.12 + smooth(24, 80, far) * 0.9, F = this.rig.focus, k = 1 - Math.exp(-dt * 13); const horizon = far < 60 ? Math.cos(clamp((far * 1.6 + 14) / R, 0, 1.4)) : 0.1;
+    const s = this.sim.s, P = this.sim.planet, a = this.pool('person'), b = this.pool('person_f'), sol = this.pool('soldier'), ban = this.pool('banner'); a.begin(); b.begin(); sol.begin(); ban.begin(); const war = s.war, side = new Map<number, T.Color>(); if (war) for (const [ids, q] of [[war.men, war.a], [war.guard, war.b]] as const) { const c = new T.Color(s.realms.find((r) => r.id === q)?.color ?? '#888').lerp(WHITE, 0.12); ids.forEach((i) => side.set(i, c)); } let flags = 0; const far = this.rig.dist, big = 1.12 + smooth(24, 80, far) * 0.9, F = this.rig.focus, k = 1 - Math.exp(-dt * 13); const horizon = far < 60 ? Math.cos(clamp((far * 1.6 + 14) / R, 0, 1.4)) : 0.1;
     if (far < 105) for (const m of s.mortals) {
       if (m.act === 'ride' || (m.act === 'home' && !m.path.length)) { this.ghosts.delete(m.id); continue; } const up = va.set(...m.p); if (up.dot(F) < horizon) { this.ghosts.delete(m.id); continue; }
       const to = vb.copy(up).multiplyScalar(R + Math.max(P.heightAt(m.p), -0.12) + m.alt); let g = this.ghosts.get(m.id); if (!g) { g = { p: to.clone(), f: new T.Vector3(Math.sin(m.face), Math.cos(m.face), 0.3).cross(up).normalize(), seen: 0 }; this.ghosts.set(m.id, g); }
       vc.subVectors(to, g.p); const mv = vc.length(); if (mv > 0.004 && m.alt < 0.1) { vc.addScaledVector(up, -vc.dot(up)); if (vc.lengthSq() > 1e-7) g.f.lerp(vc.normalize(), 1 - Math.exp(-dt * 9)); } else if (m.act === 'worship' || m.act === 'build') { const h = this.faceOf(m); if (h) g.f.lerp(h.sub(g.p).normalize(), dt * 5); }
-      g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const c = col.copy(LINEN[m.id % LINEN.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45);
-      const sz = (m.age < 16 ? 0.55 + (m.age / 16) * 0.42 : m.job === 'priest' ? 1.1 : 1) * big * (m.id === this.selected ? 1.12 : 1); (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.8 : 1);
+      g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const c = col.copy(LINEN[m.id % LINEN.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45); const arms = side.get(m.id); if (arms && !['march', 'siege', 'fight', 'held', 'air'].includes(m.act)) side.delete(m.id);
+      const sz = (m.age < 16 ? 0.55 + (m.age / 16) * 0.42 : m.job === 'priest' ? 1.1 : 1) * big * (m.id === this.selected ? 1.12 : 1); if (arms && side.has(m.id)) { if (flags++ % 6 === 0) ban.add(stand(vc.copy(g.p).addScaledVector(vb.crossVectors(up, g.f), 0.35), up.clone(), g.f, big * 0.85), arms, arms, 0, 0, seed); if (m.act === 'fight' && Math.random() < dt * 1.6) this.fx.burst(g.p.clone().addScaledVector(up, 0.25), 3, '#ffe9b0', { speed: 1.2, up: 1.2, glow: 1.4, size: 0.09, life: 0.35, gravity: 4 }); // One townsperson stands for a small squad.
+        const file = vb.crossVectors(up, g.f).normalize().clone(), squad = m.act === 'held' || m.act === 'air' ? 1 : 3; for (let i = 0; i < squad; i++) sol.add(stand(g.p.clone().addScaledVector(file, [0, 0.3, -0.27][i] * big).addScaledVector(g.f, [0, -0.22, -0.3][i] * big), up.clone(), g.f, sz * 1.02), arms, arms, 0, m.path.length ? 1 : (POSE[m.act] ?? 0), (seed + i * 0.31) % 1, 1.15); continue; }
+      (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.8 : 1);
     }
-    a.end(); b.end();
+    a.end(); b.end(); sol.end(); ban.end();
     for (const n of ['mule', 'cart', 'caravan', 'meteor']) this.pool(n).begin(); const dyn = { tree: this.pool('tree_a', this.loose), rock: this.pool('rock', this.loose) }; dyn.tree.begin(); dyn.rock.begin();
     for (const v of s.vehicles) { const up = va.set(...v.p), to = vb.copy(up).multiplyScalar(R + Math.max(0.05, P.heightAt(v.p)) + v.alt); let g = this.carts.get(v.id); if (!g) { g = { p: to.clone(), f: new T.Vector3(...v.face), seen: 0 }; this.carts.set(v.id, g); } g.p.lerp(to, v.act === 'held' ? 1 : k); g.f.lerp(vc.set(...v.face).normalize(), 1 - Math.exp(-dt * 6)); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const u2 = up.clone(); if (v.act === 'stuck') u2.addScaledVector(vc.crossVectors(up, g.f), 0.5).normalize(); this.pool(v.kind).add(stand(g.p, u2, g.f, 1.3 * (1 + smooth(30, 90, far) * 0.6)), v.mission >= 0 ? this.gods[v.mission] : LINEN[v.tint % LINEN.length], WHITE, 0, 0, (v.id % 50) / 50); }
     for (const q of s.bodies) { if (q.kind === 'person' || q.kind === 'vehicle') continue; const p = new T.Vector3(...q.pos), up = p.clone().normalize(), f = new T.Vector3(0.3, 0.5, 0.8).cross(up).normalize(); if (!q.held) { f.applyAxisAngle(up, q.age * 3); up.applyAxisAngle(f, q.age * (q.kind === 'meteor' ? 1.4 : 4)); } const n = q.kind === 'meteor' ? this.pool('meteor') : q.kind === 'tree' ? dyn.tree : dyn.rock; f.addScaledVector(up, -f.dot(up)).normalize(); n.add(stand(p, up, f, q.s * (q.kind === 'meteor' ? 1 + smooth(40, 150, far) * 1.6 : 1.15)), WHITE, WHITE, 0, 0, 0.5); if (q.kind === 'meteor') { for (let i = 0; i < 3; i++) this.fx.spark(p.clone().add(new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), new T.Vector3(...q.vel).multiplyScalar(-0.12), new T.Color(i ? '#ff8a3a' : '#ffd27a').multiplyScalar(1.7), 1.2 + far * 0.02, 1, 0.8, 0, -0.5); } }
@@ -169,7 +173,7 @@ export class World {
     const su = (this.sky.material as T.ShaderMaterial).uniforms, alt = rig.cam.position.length() - R; this.sky.position.copy(rig.cam.position); su.uUp.value.copy(rig.cam.position).normalize(); su.uAir.value = 1 - smooth(18, 78, alt); su.uDay.value = day; (this.rim.material as T.ShaderMaterial).uniforms.uA.value = 0.35 + 0.65 * smooth(20, 80, alt);
     // Holy ground.
     let i = 0; for (const g of s.gods) for (const q of this.sim.reaches(g.id)) if (i < REACHES) { G.uReach.value[i].set(q.d[0], q.d[1], q.d[2], q.r); G.uReachG.value[i++] = g.id; } for (; i < REACHES; i++) G.uReach.value[i].w = -1;
-    this.gods.forEach((c, k) => G.uGodCol.value[k].copy(c)); G.uShow.value += (this.overlay - G.uShow.value) * Math.min(1, dt * 6); s.towns.forEach((q, k) => { const c = this.sim.planet.sites[k].c; G.uTown.value[k].set(c[0], c[1], c[2], q.moisture < 0.42 ? (0.42 - q.moisture) * 3 : (0.62 - q.moisture) * 1.6 * (q.moisture > 0.62 ? 1 : 0)); });
+    this.gods.forEach((c, k) => G.uGodCol.value[k].copy(c)); G.uShow.value += ((this.overlay === 1 ? 1 : 0) - G.uShow.value) * Math.min(1, dt * 6); G.uRealms.value += ((this.overlay === 2 ? 1 : 0) - G.uRealms.value) * Math.min(1, dt * 6); s.realms.forEach((q) => q.towns.forEach((i) => { G.uRealmC.value[i].set(q.color); G.uRealmI.value[i] = q.id; })); s.towns.forEach((q, k) => { const c = this.sim.planet.sites[k].c; G.uTown.value[k].set(c[0], c[1], c[2], q.moisture < 0.42 ? (0.42 - q.moisture) * 3 : (0.62 - q.moisture) * 1.6 * (q.moisture > 0.62 ? 1 : 0)); });
     if (this.dirty ? t - this.lastBuild > 0.15 : t - this.lastBuild > 1.2) this.buildings(t); if (this.treesDirty || this.treeAt.distanceTo(F) * R > 3 + rig.dist * 0.08 || Math.abs(this.treeDist - rig.dist) > this.treeDist * 0.2) this.trees();
     this.crowd(dt); this.zones(dt, t); this.wardsAndBeams(dt); this.ambient(dt, t);
     this.beast.update(dt, t, s.guardian, R + this.sim.planet.surface(s.guardian.p), nature(this.sim), rig.cam.position); this.fx.update(dt);

@@ -1,9 +1,10 @@
 # Roadmap
 
-**Round 1: the core (this version).** Planet, five towns, about 130 people, the hand, 11 miracles, two rivals, prayers,
+**Round 1: the core (done).** Planet, five towns, about 130 people, the hand, 11 miracles, two rivals, prayers,
 shrines and temples, Teachings, the Guardian, saves.
 
-**Round 2: nations.** Towns form kingdoms with rulers, borders and laws. Official religion, bans, treaties, war.
+**Round 2: arrival, Tome and nations (this version).** A world without faith, one small gift, everything else learnt from the Tome.
+Towns form realms with rulers, borders and laws. Official religion, bans, treaties, war. Three save slots, installable.
 
 **Round 3: schisms.** Rival readings of your Teachings, sects, reformers, prophets with their own following.
 
