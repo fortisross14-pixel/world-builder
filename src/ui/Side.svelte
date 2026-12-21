@@ -1,0 +1,58 @@
+<script lang="ts">
+  import { ui } from '../state.svelte';
+  import type { Game } from '../game';
+  import Icon from './Icon.svelte';
+  let { game }: { game: Game } = $props();
+  let more = $state(false);
+  const godName = (g: number) => (g < 0 ? 'No god' : g === 0 ? 'You' : (ui.gods[g]?.name.split(' ')[0] ?? ''));
+  const mood = (h: number) => (h > 0.7 ? 'Joyful' : h > 0.5 ? 'Content' : h > 0.3 ? 'Uneasy' : 'Miserable');
+</script>
+{#if ui.sel}
+  {@const s = ui.sel}
+  <section class="slab side" aria-label={s.name}>
+    <button class="close" aria-label="Close" onclick={() => game.close()}><Icon name="x" size={22} /></button>
+    <h2>{s.name}</h2>
+    {#if s.kind === 'town'}
+      <p class="sub">{s.line}, {s.pop} people</p>
+      <div class="shares">{#each s.share as v, i}<i style:width="{v * 100}%" style:background={ui.gods[i]?.color}></i>{/each}</div>
+      <p class="faith"><b>{Math.round(s.share[0] * 100)}%</b> follow you</p>
+      {#if s.trouble.length}<p class="trouble">{s.trouble.join('. ')}</p>{/if}
+      <div class="stats"><div><b>{s.food}</b>Food</div><div><b>{s.materials}</b>Wood and stone</div><div><b>{mood(s.happy)}</b>Mood</div></div>
+      {#if s.blessed.length}<p class="bless">{s.blessed.join(', ')}</p>{/if}
+      <h3>Ask of them</h3>
+      {#each s.asks as a}
+        {@const no = a.v.why.find((w) => !w.ok)}
+        <button class="btn ask" disabled={!a.v.ok} onclick={() => game.ask(s.id, a.ask)}><span>{a.v.name}</span>{#if no}<small>{no.text}</small>{/if}</button>
+        {#if a.ask === 'mission' && ui.sendFrom && a.v.ok}<div class="dest">{#each s.others as o}<button class="btn" onclick={() => game.ask(s.id, 'mission', o.id)}>{o.name} <small>{Math.round(o.share * 100)}%</small></button>{/each}</div>{/if}
+      {/each}
+      {#if s.archon}<button class="link" onclick={() => game.goPerson(s.archon!.id)}>Archon {s.archon.name}, {s.archon.god === 0 ? 'follows you' : s.archon.god < 0 ? 'follows no god' : `follows ${godName(s.archon.god)}`}</button>{/if}
+      {#each s.holy as h}<p class="holy"><i style:background={ui.gods[h.god]?.color}></i>{h.name}{h.rising < 1 ? `, ${Math.floor(h.rising * 100)}% built` : ''}</p>{/each}
+    {:else if s.kind === 'person'}
+      <p class="sub">{s.line}</p>
+      <p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>
+      {#each s.faith as f, i}<div class="meter"><span>{godName(i)}</span><div class="bar"><i style:width="{Math.min(100, f)}%" style:background={ui.gods[i]?.color}></i></div></div>{/each}
+      {#if s.fear > 5}<div class="meter"><span>Fear of you</span><div class="bar"><i style:width="{Math.min(100, s.fear)}%" style:background="#6b4a8c"></i></div></div>{/if}
+      <ul class="traits">{#each s.traits as t}<li><b>{t.name}</b> {t.line}</li>{/each}</ul>
+      <div class="two"><button class="btn" onclick={() => game.followToggle()}>{s.following ? 'Stop following' : 'Follow'}</button><button class="btn" onclick={() => (more = !more)} aria-expanded={more}>{more ? 'Less' : 'Their life'}</button></div>
+      {#if more}{#if s.family}<p class="sub">{s.family}</p>{/if}<ul class="log">{#each s.log as l}<li>{l.text}<small>{l.when}</small></li>{/each}</ul>{/if}
+    {:else}
+      <p class="sub">{s.doing}</p>
+      <div class="nature"><span>Cruel</span><div><i style:left="{(s.nature + 1) * 50}%"></i></div><span>Kind</span></div>
+      {#if s.last}<p class="doing">Just now: {s.last}</p>{/if}
+      <div class="two"><button class="btn main" onclick={() => game.petBeast(true)}>Stroke</button><button class="btn" onclick={() => game.petBeast(false)}>Scold</button></div>
+      <button class="link" onclick={() => (more = !more)}>{more ? 'Hide what it likes' : 'What does it like doing?'}</button>
+      {#if more}{#each s.wants as w}<div class="meter"><span>{w.name}</span><div class="bar"><i style:width="{Math.min(1, w.k) * 100}%" style:background={w.good < 0 ? '#b3322f' : '#23714f'}></i></div></div>{/each}{/if}
+    {/if}
+  </section>
+{/if}
+<style>
+  .side { position: fixed; right: 18px; top: 84px; width: 324px; max-height: calc(100vh - 210px); overflow: auto; padding: 20px 20px 22px; animation: in .2s ease-out; } @keyframes in { from { transform: translateX(24px); opacity: 0; } }
+  .close { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; } h2 { font-size: 30px; padding-right: 34px; } h3 { font-size: 19px; margin: 16px 0 8px; } .sub { color: var(--soft); margin: 4px 0 12px; }
+  .faith { margin: 6px 0; } .faith b { font-size: 28px; } .trouble { color: var(--bad); font-weight: 700; } .bless { color: var(--good); font-weight: 700; margin-top: 10px; } .doing { margin-bottom: 12px; font-weight: 700; }
+  .stats { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; margin-top: 12px; font-size: 15px; color: var(--soft); } .stats b { display: block; font-size: 20px; color: var(--ink); }
+  .ask { width: 100%; text-align: left; margin-bottom: 7px; padding-inline: 14px; } .ask span { display: block; } .ask small { font-weight: 400; font-size: 15px; } .ask:disabled { opacity: 1; color: var(--soft); } .dest { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; } .dest .btn { padding-inline: 8px; background: #fff; }
+  .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; text-align: left; color: var(--sea); font-weight: 700; } .holy { display: flex; align-items: center; gap: 8px; } .holy i { width: 12px; height: 12px; border-radius: 50%; }
+  .meter { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; margin: 5px 0; } .traits, .log { list-style: none; padding: 0; margin: 12px 0; } .traits b { text-transform: capitalize; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .two .btn { padding-inline: 6px; } .log li { padding: 7px 0; border-top: 1px solid var(--line); } .log small { display: block; color: var(--soft); font-size: 14px; }
+  .nature { display: flex; align-items: center; gap: 10px; margin: 12px 0 16px; } .nature div { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #b3322f, #c9d4cf 50%, #23714f); position: relative; } .nature i { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; }
+  @media (max-width: 760px) { .side { left: 8px; right: 8px; width: auto; top: auto; bottom: 104px; max-height: 44vh; } }
+</style>

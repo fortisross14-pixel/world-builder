@@ -11,7 +11,7 @@ export class Rig {
   /** Where we are and where we are heading: focus point, zoom, and heading along the ground. */
   focus = new T.Vector3(0, 0, 1); goal = new T.Vector3(0, 0, 1); head = new T.Vector3(0, 1, 0);
   dist = 175; want = 175; tilt = 0; shake = 0; shakeScale = 1; calm = false; h = 0;
-  spin = 0;
+  spin = 0; side = 0; /** How far to push the picture right, as a share of its width: leaves room for the title. */ sideGoal = 0;
   constructor(private planet: Planet) {}
   set(d: V3, dist: number) { this.turnTo(tmp.set(...d)); this.want = dist; }
   /** Move the goal, carrying the heading along so north never flips. */
@@ -37,7 +37,7 @@ export class Rig {
     // Never dip under a hill.
     const l = c.position.length(), cd = c.position.clone().divideScalar(l), floor = R + this.planet.surface([cd.x, cd.y, cd.z]) + 1; if (l < floor) c.position.setLength(floor);
     c.up.copy(this.head).multiplyScalar(Math.sin(p)).addScaledVector(n, Math.cos(p)); const far = smooth(70, 165, this.dist); c.lookAt(P.multiplyScalar(1 - far * 0.92));
-    c.near = clamp(this.dist * 0.03, 0.15, 5); c.updateProjectionMatrix();
+    c.near = clamp(this.dist * 0.03, 0.15, 5); this.side += (this.sideGoal - this.side) * (1 - Math.exp(-dt * 5)); if (Math.abs(this.side) > 0.001) c.setViewOffset(1000 * c.aspect, 1000, -this.side * 1000 * c.aspect, 0, 1000 * c.aspect, 1000); else if (c.view) c.clearViewOffset(); else c.updateProjectionMatrix();
     this.shake = Math.max(0, this.shake - dt * 1.5); const s = this.shake * this.shake * this.shakeScale;
     if (s > 0.0005) { c.rotateX(Math.sin(t * 43) * Math.sin(t * 17) * 0.012 * s); c.rotateY(Math.sin(t * 37 + 1) * Math.sin(t * 23) * 0.012 * s); c.rotateZ(Math.sin(t * 31 + 2) * 0.012 * s); }
     c.updateMatrixWorld();

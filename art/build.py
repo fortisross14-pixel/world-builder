@@ -1,8 +1,9 @@
 """Rebuild the game's models:  python art/build.py [name ...]   (needs: pip install bpy numpy)
 Models are cached as .blend files in art/.cache (open any of them in Blender) and packed into src/assets/models.bin."""
-import os, sys
+import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bpy
+import rigs
 from kit import Build
 from models import MODELS
 here = os.path.dirname(os.path.abspath(__file__)); tmp = os.environ.get('ART_TMP', os.path.join(here, '.cache')); os.makedirs(tmp, exist_ok=True)
@@ -11,12 +12,12 @@ for name, fn in MODELS.items():
     out = os.path.join(tmp, name + '.blend')
     if args and name not in args and os.path.exists(out): continue
     b = Build(name); fn(b); ob = b.finish(ground=name not in ('cloud', 'meteor', 'person', 'person_f', 'hand'), strength=.5 if name in ('cloud', 'person', 'person_f', 'hand', 'guardian') else .74, dist=.5 if 'person' in name or name in ('mule', 'caravan', 'cart', 'field') else 1.1)
+    if name in rigs.BONES: json.dump([[b[0], b[1], list(b[2])] for b in rigs.BONES[name]], open(os.path.join(tmp, name + '.bones.json'), 'w'))
     bpy.ops.wm.save_as_mainfile(filepath=out); print('MODEL', name, len(ob.data.vertices), 'verts', flush=True)
 
 # Pack everything small: 16 bytes a vertex (20 when rigged), then 16-bit triangles.
-import json, struct
+import struct
 import numpy as np
-import rigs
 head, blob = [], b''
 for name in MODELS:
     bpy.ops.wm.open_mainfile(filepath=os.path.join(tmp, name + '.blend')); ob = bpy.data.objects[name]; me = ob.data; me.calc_loop_triangles(); n = len(me.loops)
@@ -26,7 +27,7 @@ for name in MODELS:
     # Same corner, same normal: share one shade, so the baked light has no speckle and vertices can be merged.
     _, grp = np.unique(np.column_stack([vi, np.round(no * 6), np.floor(uv * 8)]).astype(np.int32), axis=0, return_inverse=True); grp = grp.ravel(); cnt = np.bincount(grp)
     rgb = np.stack([np.bincount(grp, rgb[:, k]) / cnt for k in range(3)], 1)[grp]; no = np.stack([np.bincount(grp, no[:, k]) / cnt for k in range(3)], 1)[grp]; no /= np.maximum(np.linalg.norm(no, axis=1, keepdims=True), 1e-6)
-    lo = co.min(0); sc = float((co.max(0) - lo).max()) / 65535; rig = rigs.BONES.get(name)
+    lo = co.min(0); sc = float((co.max(0) - lo).max()) / 65535; side = os.path.join(tmp, name + '.bones.json'); rig = json.load(open(side)) if os.path.exists(side) else None
     rec = np.zeros(n, dtype=[('p', '<u2', 3), ('code', 'u1'), ('part', 'u1'), ('n', 'i1', 4), ('c', 'u1', 4)] + ([('b', 'u1', 2), ('w', 'u1', 2)] if rig else []))
     rec['p'] = np.round((co - lo) / sc); rec['code'] = np.floor(uv[:, 0] * 8); rec['part'] = np.floor((1 - uv[:, 1]) * 8); rec['n'][:, :3] = np.round(no * 127); rec['c'][:, :3] = np.round(np.clip(rgb[:, :3], 0, 1) * 255)
     if rig:

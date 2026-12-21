@@ -79,7 +79,9 @@ export class World {
   }
   private buildings(t: number) {
     const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
+    const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
+      if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
       for (const b of town.buildings) {
         const name = b.type === 'house' ? NAMES[b.v % 3] : b.type === 'insula' ? NAMES[3 + (b.v % 2)] : b.type; let tint = WALLS[b.v % WALLS.length].clone();
@@ -161,7 +163,7 @@ export class World {
   hit(x: number, y: number): T.Vector3 | null { const r = this.ray(x, y), h = this.sim.planet.raycast(r.o, r.d); return h ? new T.Vector3(...h) : null; }
 
   frame(dt: number, t: number, speed: number) {
-    const s = this.sim.s, rig = this.rig; U.uTime.value = t; this.sunA += dt * 0.02 * Math.min(2, speed); const sun = U.uSun.value.set(Math.cos(this.sunA), 0.34, Math.sin(this.sunA)).normalize(); rig.update(dt, t); const F = rig.focus, day = smooth(-0.16, 0.28, F.dot(sun));
+    const s = this.sim.s, rig = this.rig; U.uTime.value = t; this.sunA += dt * 0.02 * Math.min(2, speed); const sun = U.uSun.value.set(Math.cos(this.sunA), 0.12 + rig.focus.y * 1.05, Math.sin(this.sunA)).normalize(); /* the sun leans to the half you are looking at, so no town lives in the dark */ rig.update(dt, t); const F = rig.focus, day = smooth(-0.16, 0.28, F.dot(sun));
     const P = F.clone().multiplyScalar(R + rig.h), size = clamp(rig.dist * 0.95, 11, 62); this.sun.intensity = 3.1; this.sun.position.copy(P).addScaledVector(sun, 90); this.sun.target.position.copy(P); const sc = this.sun.shadow.camera; if (Math.abs(sc.right - size) > size * 0.04) { sc.left = sc.bottom = -size; sc.right = sc.top = size; sc.near = 10; sc.far = 190; sc.updateProjectionMatrix(); } const nearDay = smooth(-0.05, 0.12, F.dot(sun)); this.sun.color.set('#ff9a5a').lerp(new T.Color('#fff2dc'), smooth(0.02, 0.42, F.dot(sun))); this.sun.intensity = rig.dist > 80 ? 3.1 : 3.1 * nearDay;
     this.fill.position.copy(rig.cam.position); this.fill.target.position.set(0, 0, 0); this.amb.intensity = 0.7 + day * 0.35; this.amb.color.set('#7f97dd').lerp(new T.Color('#cfdcf2'), day); this.fill.intensity = 0.75 - day * 0.35;
     const su = (this.sky.material as T.ShaderMaterial).uniforms, alt = rig.cam.position.length() - R; this.sky.position.copy(rig.cam.position); su.uUp.value.copy(rig.cam.position).normalize(); su.uAir.value = 1 - smooth(18, 78, alt); su.uDay.value = day; (this.rim.material as T.ShaderMaterial).uniforms.uA.value = 0.35 + 0.65 * smooth(20, 80, alt);

@@ -1,0 +1,23 @@
+:root { --ink: #12303a; --soft: #48636b; --stone: #f1f4f0; --stone2: #dfe6e1; --line: #c4cfca; --sea: #17697a; --you: #f0b63a; --bad: #b3322f; --good: #23714f; --head: 'Marcellus', serif; --body: 'GFS Neohellenic', 'Trebuchet MS', sans-serif; }
+* { box-sizing: border-box; margin: 0; }
+html, body, #app { height: 100%; overflow: hidden; background: #0b1a22; }
+body { font: 17px/1.35 var(--body); color: var(--ink); word-spacing: -.12em; font-variant-numeric: lining-nums; -webkit-font-smoothing: antialiased; user-select: none; -webkit-user-select: none; }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+h1, h2, h3 { font-family: var(--head); font-weight: 400; line-height: 1.1; }
+canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; }
+:focus-visible { outline: 3px solid var(--you); outline-offset: 2px; }
+.slab { background: var(--stone); border-radius: 6px; box-shadow: 0 1px 0 #fff inset, 0 -3px 0 #cfd9d3 inset, 0 10px 28px #06141a59; }
+.btn { min-height: 44px; padding: 8px 18px 11px; border-radius: 6px; background: var(--stone2); box-shadow: 0 -3px 0 #c0ccc6 inset; font-weight: 700; transition: transform .12s, background .12s; }
+.btn:hover { background: #fff; } .btn:active { transform: translateY(2px); }
+.btn.main { background: var(--sea); color: #fff; box-shadow: 0 -3px 0 #0f4c59 inset; } .btn.main:hover { background: #1d7f93; }
+.btn:disabled { opacity: .55; cursor: default; transform: none; background: var(--stone2); }
+.bar { height: 8px; border-radius: 4px; background: #c9d4cf; overflow: hidden; } .bar i { display: block; height: 100%; background: var(--sea); border-radius: 4px; transition: width .3s; }
+.shares { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: #c9d4cf; } .shares i { display: block; transition: width .4s; }
+.labels { position: fixed; inset: 0; pointer-events: none; overflow: hidden; }
+.labels > * { position: absolute; left: 0; top: 0; will-change: transform; }
+.tag { pointer-events: auto; min-width: 84px; padding: 9px 12px 8px; color: #fff; text-align: center; text-shadow: 0 1px 4px #04141bcc, 0 0 12px #04141b99; } .tag b { font: 400 19px/1 var(--head); display: block; }
+.tag i { display: flex; height: 6px; width: 70px; margin: 5px auto 0; background: #0b232bb8; border-radius: 3px; overflow: hidden; box-shadow: 0 0 0 1.5px #0b232bb8; } .tag u { height: 100%; transition: width .4s; } .tag:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.mark { pointer-events: auto; padding: 7px 13px 8px; border-radius: 5px; font-weight: 700; font-size: 16px; line-height: 1.1; background: #fff; color: var(--bad); box-shadow: 0 4px 14px #06141a80; white-space: nowrap; } .mark::after { content: ''; position: absolute; left: 50%; bottom: -6px; margin-left: -7px; border: 7px solid transparent; border-top-color: #fff; border-bottom: 0; }
+.mark.meteor, .mark.fire { background: var(--bad); color: #fff; } .mark.meteor::after, .mark.fire::after { border-top-color: var(--bad); }
+.float { font-weight: 700; font-size: 18px; white-space: nowrap; color: #fff; text-shadow: 0 1px 4px #04141b, 0 0 8px #04141b; } .float.good { color: #c9ffd9; } .float.bad { color: #ffc4b8; } .float.you, .float.faith { color: #ffe39a; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01s !important; transition-duration: .01s !important; } }

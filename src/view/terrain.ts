@@ -4,7 +4,7 @@ import { clamp } from '../sim/vec';
 import { U } from './paint';
 
 const lin = (h: string) => new T.Color(h);
-const C = { sand: lin('#ecd9a0'), grass: lin('#8fbe5a'), lush: lin('#5f9f4b'), dry: lin('#d3bd76'), hill: lin('#a3a56b'), rock: lin('#a59b8c'), snow: lin('#f7f8fb'), sea: lin('#d8c58d'), town: lin('#d6c594'), cold: lin('#b9c9a5') };
+const C = { sand: lin('#ecd9a0'), grass: lin('#8fbe5a'), lush: lin('#5f9f4b'), dry: lin('#d3bd76'), hill: lin('#a3a56b'), rock: lin('#a59b8c'), snow: lin('#e6ebf0'), sea: lin('#d8c58d'), town: lin('#d6c594'), cold: lin('#b9c9a5') };
 export const REACHES = 15, PULSES = 8;
 export const G = {
   uReach: { value: Array.from({ length: REACHES }, () => new T.Vector4(0, 0, 0, -1)) },
@@ -47,7 +47,7 @@ export class Terrain {
       c.copy(C.sea);
       if (h > -0.1) {
         c.copy(C.sand).lerp(C.grass, clamp((h - 0.16) * 5)); if (h > 0.3) { c.lerp(C.lush, clamp(f * 1.1) * 0.85); c.lerp(C.dry, clamp(0.62 - f * 3 - lat * 0.5) * (0.35 + j * 0.4)); }
-        c.lerp(C.cold, clamp((lat - 0.68) * 4)); c.lerp(C.hill, clamp((h - 1.7) * 0.8)); c.lerp(C.rock, clamp((h - 2.7) * 1.1)); c.lerp(C.snow, clamp((h - 4.1 + (lat - 0.4) * 2.4) * 1.4)); c.lerp(C.snow, clamp((lat - 0.86) * 9));
+        c.lerp(C.cold, clamp((lat - 0.68) * 4)); c.lerp(C.hill, clamp((h - 1.7) * 0.8)); c.lerp(C.rock, clamp((h - 2.7) * 1.1)); c.lerp(C.snow, clamp((h - 5.3 + (lat - 0.4) * 2.8) * 1.3)); c.lerp(C.snow, clamp((lat - 0.86) * 9));
         let near = 99; for (const s of planet.sites) near = Math.min(near, ground(d, s.c)); c.lerp(C.town, clamp((8.6 - near) * 0.5) * 0.75);
       } else c.lerp(lin('#3d7f92'), clamp(-h * 0.5));
       const v = 0.94 + j * 0.1; col.set([c.r * v, c.g * v, c.b * v], i * 3);
