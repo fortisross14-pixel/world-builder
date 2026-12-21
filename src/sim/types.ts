@@ -1,0 +1,103 @@
+import type { V3 } from './vec';
+
+export const YOU = 0;
+export const GODS = 3;
+/** Seconds of play at normal speed in one month. */
+export const MONTH = 20;
+
+export type Domain = 'nature' | 'life' | 'storm' | 'mind';
+export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | 'dawn' | 'twister' | 'tempest' | 'dream' | 'omen';
+export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
+export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired';
+export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play';
+export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand';
+export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor';
+export type TownKind = 'farm' | 'port' | 'smiths' | 'scholars' | 'market';
+
+export interface God {
+  id: number; name: string; title: string; color: string; domain: Domain; second: Domain | null;
+  essence: number; divinity: number; level: number;
+  /** Running totals of kind and cruel acts. */
+  mercy: number; wrath: number;
+  miracles: number; answered: number;
+  think: number;
+  /** Seconds until a rival may strike again. */
+  grudge: number;
+  teachings: string[];
+  /** Teachings on offer, waiting for a choice. */
+  offer: string[];
+}
+export interface LogLine { t: number; text: string }
+export interface Mortal {
+  id: number; name: string; age: number; town: number; home: number; job: Job; work: number;
+  traits: Trait[]; faith: number[]; fear: number[]; god: number;
+  health: number; sick: boolean; happy: number; act: Act;
+  p: V3; alt: number; path: number[]; pi: number; until: number; next: Act; lane: number; face: number;
+  spouse: number; parents: [number, number]; archon: boolean; log: LogLine[]; seen: number;
+}
+export interface Building {
+  id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
+  progress: number; hp: number; fire: number; v: number;
+}
+export interface News { god: number; love: number; fear: number; left: number; hop: number; text: string }
+export interface Town {
+  id: number; name: string; kind: TownKind; buildings: Building[];
+  food: number; materials: number; moisture: number; wet: number; flowing: boolean;
+  novelty: Record<string, number>; blessed: Record<string, number>;
+  news: News[]; festival: number; festivalGod: number;
+  share: number[]; followers: number[]; devotion: number[]; pop: number; happy: number; refusedAt: number;
+  graves: { t: number; m: Mortal }[]; history: number[][]; hungry: boolean;
+}
+export interface Vehicle {
+  id: number; kind: 'mule' | 'cart' | 'caravan'; from: number; to: number; path: V3[]; seg: number; along: number;
+  p: V3; alt: number; face: V3; act: 'drive' | 'held' | 'air' | 'stuck'; riders: number[]; cargo: number; tint: number; mission: number;
+}
+export type BodyKind = 'person' | 'vehicle' | 'tree' | 'rock' | 'meteor';
+export interface Body {
+  id: number; kind: BodyKind; ref: number; pos: V3; vel: V3; held: boolean; god: number; s: number; age: number; cast: number;
+}
+export interface Crisis {
+  id: number; kind: CrisisKind; town: number; who: number; text: string; t0: number; until: number;
+  at: V3; ref: number; body: number; done: '' | 'won' | 'lost'; helper: number; claimed: number;
+}
+export interface Zone {
+  id: number; kind: MiracleId; god: number; at: V3; r: number; t: number; dur: number; tick: number; hits: number[]; aim: V3;
+}
+export interface Guardian {
+  awake: boolean; name: string; p: V3; path: number[]; pi: number; act: string; until: number; target: number; town: number;
+  /** What it has learned: how much it wants to do each thing. */
+  want: Record<string, number>; last: string; lastT: number; mood: number; size: number; carry: number; saw: number;
+}
+export interface Entry { t: number; text: string; kind: 'you' | 'rival' | 'world' | 'loss'; at: V3 | null; big: boolean }
+
+export type Ev =
+  | { e: 'cast'; kind: MiracleId; god: number; at: V3; r: number }
+  | { e: 'strike'; at: V3; god: number }
+  | { e: 'impact'; at: V3; speed: number; kind: BodyKind }
+  | { e: 'splash'; at: V3 }
+  | { e: 'swayed'; at: V3; god: number; amount: number; witnesses: number; townId: number; fear: boolean; label: string }
+  | { e: 'convert'; at: V3; god: number; id: number }
+  | { e: 'death'; at: V3; id: number }
+  | { e: 'birth'; at: V3 }
+  | { e: 'built'; at: V3; type: BType; god: number }
+  | { e: 'broken'; at: V3; type: BType }
+  | { e: 'crisis'; id: number }
+  | { e: 'solved'; id: number; god: number }
+  | { e: 'failed'; id: number }
+  | { e: 'level'; level: number }
+  | { e: 'trees'; }
+  | { e: 'grab'; kind: BodyKind }
+  | { e: 'give'; at: V3; text: string }
+  | { e: 'say'; text: string; tone: 'good' | 'bad' | 'info'; at?: V3 }
+  | { e: 'goal'; id: string }
+  | { e: 'guardian'; what: string; at: V3 }
+  | { e: 'buildings'; town: number };
+
+export interface State {
+  v: 1; seed: number; rng: number; t: number; nextId: number;
+  gods: God[]; towns: Town[]; mortals: Mortal[]; vehicles: Vehicle[]; bodies: Body[]; crises: Crisis[]; zones: Zone[];
+  guardian: Guardian; chronicle: Entry[]; goals: string[]; tutorial: number;
+  cutTrees: number[]; goneRocks: number[]; grown: [number, number, number, number][];
+  stats: { born: number; died: number; thrown: number; orbit: number; peak: number };
+  nextCrisis: number; nextCart: number; crisisCount: number;
+}

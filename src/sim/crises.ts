@@ -1,0 +1,84 @@
+import { PRAYERS } from './data';
+import { INFO } from './layout';
+import { R, ground, toDir } from './planet';
+import type { Sim } from './sim';
+import { MONTH, YOU, type Crisis, type CrisisKind, type Mortal } from './types';
+import { add, mul, norm, sub, type V3 } from './vec';
+
+const LENGTH: Record<CrisisKind, number> = { drought: 9, fire: 4, sickness: 6, dry: 7, lost: 6, cart: 5, meteor: 1.6 };
+
+export function stepCrises(sim: Sim) {
+  const s = sim.s;
+  if (s.crisisCount === 0 && s.t > 3) start(sim, 'drought', 0);
+  else if (s.t > s.nextCrisis) {
+    const live = s.crises.filter((c) => !c.done).length, cap = s.gods[YOU].level >= 3 ? 3 : 2;
+    s.nextCrisis = s.t + sim.rng.range(38, 68);
+    if (live < cap) direct(sim);
+  }
+  for (const c of s.crises) if (!c.done) check(sim, c);
+  if (s.crises.length > 14) s.crises = s.crises.filter((c) => !c.done || s.t - c.until < 20);
+}
+
+function direct(sim: Sim) {
+  const s = sim.s, busy = new Set(s.crises.filter((c) => !c.done).map((c) => c.town));
+  // The first few teach one new thing each.
+  const lesson: [CrisisKind, number][] = [['drought', 0], ['lost', 0], ['fire', 0], ['cart', 4]];
+  if (s.crisisCount < lesson.length) { const [k, t] = lesson[s.crisisCount]; if (!busy.has(t)) { start(sim, k, t); return; } }
+  const w: [readonly [CrisisKind, number], number][] = [];
+  for (const t of s.towns) {
+    if (busy.has(t.id) || t.pop < 6) continue; const mine = 0.6 + t.share[0];
+    w.push([['drought', t.id], (t.moisture < 0.5 ? 1.3 : 0.5) * mine], [['fire', t.id], mine], [['sickness', t.id], 0.9 * mine], [['dry', t.id], t.flowing ? 0.9 * mine : 0], [['lost', t.id], 0.7 * mine], [['cart', t.id], (t.food < 20 ? 1.2 : 0.4) * mine], [['meteor', t.id], s.t > 11 * MONTH ? 0.75 * mine : 0]);
+  }
+  if (w.length) { const [k, t] = sim.rng.weighted(w); start(sim, k, t); }
+}
+
+export function start(sim: Sim, kind: CrisisKind, town: number): Crisis | null {
+  const { s, rng, planet } = sim, t = s.towns[town], ps = sim.people(town).filter((m) => sim.near(m)); if (!ps.length) return null;
+  const adults = ps.filter((m) => m.age > 18); let who: Mortal = rng.pick(adults.length ? adults : ps);
+  const fan = adults.filter((m) => m.god === YOU); if (fan.length && rng.chance(0.65)) who = rng.pick(fan);
+  let at: V3 = planet.sites[town].c, ref = 0, body = 0, name = '';
+  const wild = (min: number, max: number): V3 | null => { for (let i = 0; i < 60; i++) { const a = rng.range(0, 6.28), r = rng.range(min, max), d = toDir(planet.sites[town], Math.cos(a) * r, Math.sin(a) * r); if (planet.heightAt(d) > 0.2 && !sim.townAt(d, 13)) return d; } return null; };
+  if (kind === 'fire') {
+    const c = t.buildings.filter((b) => b.progress >= 1 && INFO[b.type].homes); if (!c.length) return null; const b = rng.pick(c); b.fire = 0.55; ref = t.buildings.length; at = sim.at(town, b.x, b.z); sim.emit({ e: 'buildings', town });
+  } else if (kind === 'sickness') { for (const m of ps) if (rng.chance(0.34)) { m.sick = true; sim.note(m, 'Fell sick'); } } else if (kind === 'dry') { const b = t.buildings.find((q) => q.type === 'spring')!; b.hp = 0.13; at = sim.at(town, b.x, b.z); sim.emit({ e: 'buildings', town }); } else if (kind === 'lost') {
+    const kids = ps.filter((m) => m.age > 4 && m.age < 17); const d = wild(15, 21); if (!kids.length || !d) return null;
+    const k = rng.pick(kids); k.p = d; k.act = 'lost'; k.path = []; ref = k.id; name = k.name.split(' ')[0]; at = near(sim, d, 2.5); const p = sim.mortal(k.parents[0]); if (p) who = p; sim.note(k, 'Got lost out past the fields');
+  } else if (kind === 'cart') { const d = wild(14, 20); if (!d) return null; const other = planet.roads.find((r) => r.a === town || r.b === town)!; const c = sim.dispatch(other.a === town ? other.b : other.a, town, 'cart', [], 18); c.p = d; c.act = 'stuck'; ref = c.id; at = d; } else if (kind === 'meteor') {
+    const c = planet.sites[town], T = LENGTH.meteor * MONTH, end = mul(at, R + planet.surface(at)), from = add(end, mul(norm(add(c.c, add(mul(c.e, 0.9), mul(c.n, 0.5)))), 68));
+    body = s.nextId++; s.bodies.push({ id: body, kind: 'meteor', ref: body, pos: from, vel: mul(sub(end, from), 1 / T), held: false, god: -1, s: 1.5, age: 0, cast: -1 });
+  }
+  const text = rng.pick(PRAYERS[kind].lines).replace('{c}', name || 'My girl');
+  const c: Crisis = { id: s.nextId++, kind, town, who: who.id, text, t0: s.t, until: s.t + LENGTH[kind] * MONTH, at, ref, body, done: '', helper: -1, claimed: -1 };
+  s.crises.push(c); s.crisisCount++; sim.emit({ e: 'crisis', id: c.id });
+  return c;
+}
+function near(sim: Sim, d: V3, r: number): V3 { return norm(add(d, mul(norm([sim.rng.range(-1, 1), sim.rng.range(-1, 1), sim.rng.range(-1, 1)]), r / R))); }
+
+function check(sim: Sim, c: Crisis) {
+  const s = sim.s, t = s.towns[c.town], over = s.t > c.until, age = s.t - c.t0;
+  switch (c.kind) {
+    case 'drought': if (t.moisture > 0.5 && age > 1 && c.helper >= 0) win(sim, c); else if (over) lose(sim, c); break;
+    case 'fire': if (!t.buildings.some((b) => b.fire > 0)) { if (c.helper >= 0) win(sim, c); else lose(sim, c); } break;
+    case 'sickness': { const n = s.mortals.filter((m) => m.town === t.id && m.sick).length; if (n <= 1) { if (c.helper >= 0) win(sim, c); else quiet(c); } else if (over) lose(sim, c); else if (sim.rng.chance(0.006) && !((t.blessed.ward ?? 0) > s.t)) { const m = sim.rng.pick(sim.people(t.id)); if (sim.near(m)) m.sick = true; } break; }
+    case 'dry': if (t.flowing && age > 2.5) { if (c.helper >= 0) win(sim, c); else quiet(c); } else if (over) lose(sim, c); break;
+    case 'lost': { const m = sim.mortal(c.ref); if (!m) { lose(sim, c); break; } if (c.helper >= 0) { m.act = 'cheer'; m.until = s.t + 4; sim.note(m, `Brought home by ${s.gods[c.helper].name}`); win(sim, c); } else if (over && m.act === 'lost') { m.act = 'idle'; sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); sim.note(m, 'Found by a search party, cold and hungry'); lose(sim, c); } break; }
+    case 'cart': if (c.helper >= 0) win(sim, c); else if (!s.vehicles.some((v) => v.id === c.ref)) lose(sim, c); else if (over) { const held = s.bodies.some((b) => b.ref === c.ref); if (!held) { s.vehicles = s.vehicles.filter((v) => v.id !== c.ref); lose(sim, c); } } break;
+    case 'meteor': if (c.helper >= 0) win(sim, c); else if (c.until === 0 || !s.bodies.some((b) => b.id === c.body)) lose(sim, c); break;
+  }
+}
+function quiet(c: Crisis) { c.done = 'lost'; c.until = 0; }
+function win(sim: Sim, c: Crisis) {
+  const s = sim.s, t = s.towns[c.town], g = c.helper, god = s.gods[g]; c.done = 'won'; c.until = s.t;
+  god.answered++; god.divinity += 24; god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
+  for (const m of sim.people(t.id)) { sim.sway(m, g, (m.id === c.who ? 34 : m.parents.includes(c.who) || m.spouse === c.who ? 22 : first) * k); if (sim.near(m) && !m.path.length && sim.rng.chance(0.6)) { m.act = 'cheer'; m.until = s.t + sim.rng.range(2, 4); } }
+  const w = sim.mortal(c.who); if (w) sim.note(w, `${god.name} answered my prayer`);
+  const did: Record<CrisisKind, string> = { drought: 'ends the drought', fire: 'puts out the fire', sickness: 'cures the sickness', dry: 'frees the spring', lost: 'brings a lost child home', cart: 'brings the grain cart home', meteor: 'turns aside a falling star' };
+  sim.tell(`${god.name} ${did[c.kind]} in ${t.name}.`, g === YOU ? 'you' : 'rival', c.at, true); sim.emit({ e: 'solved', id: c.id, god: g });
+}
+function lose(sim: Sim, c: Crisis) {
+  const s = sim.s, t = s.towns[c.town]; c.done = 'lost'; c.until = s.t;
+  for (const m of sim.people(t.id)) if (m.god >= 0) sim.sway(m, m.god, m.id === c.who ? -16 : -5);
+  const left: Record<CrisisKind, string> = { drought: 'The drought in {t} breaks by itself. Nobody thanks a god.', fire: 'The fire in {t} burns itself out.', sickness: 'The sickness settles in at {t}.', dry: '{t} digs a poor well and makes do.', lost: 'A search party finds the child from {t}. No god helped.', cart: 'The grain for {t} never arrives.', meteor: 'The star strikes {t}.' };
+  sim.tell(left[c.kind].replace('{t}', t.name), 'loss', c.at, c.kind === 'meteor'); sim.emit({ e: 'failed', id: c.id });
+}
+export { ground };

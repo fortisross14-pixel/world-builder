@@ -1,5 +1,5 @@
 {
-  "name": "world-builder",
+  "name": "of-gods-and-men",
   "private": true,
   "version": "0.1.0",
   "type": "module",
@@ -11,14 +11,19 @@
     "check": "svelte-check --tsconfig ./tsconfig.json"
   },
   "dependencies": {
-    "@sveltejs/vite-plugin-svelte": "^7.3.3",
-    "@types/d3-delaunay": "^6.0.4",
-    "d3-delaunay": "^6.0.6",
+    "@fontsource/gfs-neohellenic": "^5.3.1",
+    "@fontsource/marcellus": "^5.3.1",
     "simplex-noise": "^4.0.3",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.7.9",
-    "typescript": "^5.9.3",
-    "vite": "^8.4.1",
+    "three": "^0.188.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "@types/three": "^0.188.0",
+    "svelte": "^5.63.0",
+    "svelte-check": "^4.8.1",
+    "typescript": "5.9",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4",
     "vitest": "^5.1.2"
   }
 }

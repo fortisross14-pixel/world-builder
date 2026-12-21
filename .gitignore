@@ -1,4 +1,6 @@
 node_modules
 dist
-.DS_Store
 *.log
+.DS_Store
+art/.cache
+__pycache__

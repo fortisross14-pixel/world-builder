@@ -1,0 +1,209 @@
+import * as T from 'three';
+import { Audio } from './audio';
+import { clearSave, readOptions, readSaves, writeOptions, writeSave } from './save';
+import { grab, release } from './sim/bodies';
+import { DOMAINS, KIND_LABEL, LEVELS, MIRACLES, PRAYERS, TRAIT_LINE } from './sim/data';
+import { DEEDS, nature, praise, watch } from './sim/guardian';
+import { INFO, isSacred } from './sim/layout';
+import { blocked, cast } from './sim/miracles';
+import { R, ground } from './sim/planet';
+import { request, weigh, type Ask } from './sim/requests';
+import { Sim, type NewGame } from './sim/sim';
+import { MONTH, YOU, type Body, type Domain, type Ev, type MiracleId, type Mortal, type Town } from './sim/types';
+import { clamp, type V3 } from './sim/vec';
+import { ui, type BeastView, type PersonView, type TownView } from './state.svelte';
+import { loadModels, type Model } from './view/models';
+import { World } from './view/world';
+
+type Pick = { kind: 'person' | 'vehicle' | 'tree' | 'rock' | 'meteor'; ref: number } | { kind: 'guardian' } | { kind: 'town'; id: number } | null;
+const v3 = (p: T.Vector3): V3 => [p.x, p.y, p.z];
+const SEASON = ['Spring', 'Summer', 'Autumn', 'Winter'];
+
+export class Game {
+  sim!: Sim; world!: World; audio = new Audio(); private models!: Record<string, Model>;
+  private t = 0; private last = 0; private uiAt = 0; private saveAt = 0; private speedWas = 1; private frames: number[] = []; private slow = 0;
+  private ptr = { x: 0, y: 0, in: false, type: 'mouse' }; private hit: T.Vector3 | null = null; private down: { x: number; y: number; t: number; b: number; pick: Pick; ground: T.Vector3 | null; moved: boolean; grabbed: boolean } | null = null;
+  private held: Body | null = null; private trail: { p: T.Vector3; t: number }[] = []; private touches = new Map<number, { x: number; y: number }>(); private pinch: { d: number; a: number; x: number; y: number } | null = null; private keys = new Set<string>();
+  private hover: Pick = null; private follow = 0; private toastId = 1; private labels: HTMLElement; private townTags: HTMLElement[] = []; private marks = new Map<number, HTMLElement>(); private floats: { el: HTMLElement; at: T.Vector3; t: number }[] = [];
+  private travelled = 0; private zoomed = 0; private gifts = 0; private hintAt = 0; private asked = false; private selTown = -1; private selWho = 0; private beastSel = false;
+
+  constructor(private canvas: HTMLCanvasElement, labels: HTMLElement) { this.labels = labels; ui.opts = readOptions(); }
+  boot() {
+    this.models = loadModels(); let sim: Sim | null = null;
+    for (const s of readSaves()) { try { sim = Sim.load(s); break; } catch { /* try the older copy */ } }
+    ui.canContinue = !!sim; this.mount(sim ?? Sim.create({ seed: 7, name: 'You', color: '#f0b63a', domain: 'nature' })); ui.screen = 'title'; this.world.rig.jump(this.sim.planet.sites[0].c, 175); this.bind(); this.applyOptions(); requestAnimationFrame((n) => { this.last = n; this.loop(n); });
+  }
+  private mount(sim: Sim) {
+    this.sim = sim; const quality = this.world?.quality ?? (ui.opts.quality >= 0 ? ui.opts.quality : 2); const was = this.world; if (was) { was.gl.dispose(); const c = this.canvas.cloneNode() as HTMLCanvasElement; this.canvas.replaceWith(c); this.canvas = c; this.bindCanvas(); }
+    this.world = new World(this.canvas, sim, this.models); this.world.gods = sim.s.gods.map((g) => new T.Color(g.color)); this.world.onText = (at, h, text, tone) => this.float(at, h, text, tone); this.world.setQuality(quality); this.resize(); this.labels.replaceChildren(); this.townTags = []; this.marks.clear(); this.floats = []; this.held = null; this.selTown = -1; this.selWho = 0; this.beastSel = false; this.follow = 0; ui.sel = null; ui.armed = null; ui.toasts = [];
+    for (const t of sim.s.towns) { const el = document.createElement('button'); el.className = 'tag'; el.innerHTML = '<b></b><i><u></u><u></u><u></u></i>'; el.querySelector('b')!.textContent = t.name; el.onclick = () => { this.audio.play('click'); this.selectTown(t.id); this.fly(sim.planet.sites[t.id].c, Math.min(this.world.rig.want, 24)); }; this.labels.append(el); this.townTags.push(el); }
+  }
+  begin(o: Omit<NewGame, 'seed'>) { this.audio.start(); clearSave(); this.mount(Sim.create({ ...o, seed: 1 + Math.floor(Math.random() * 99999) })); this.world.rig.jump(this.sim.planet.sites[0].c, 175); this.world.sunA = this.morning(); this.enter(); }
+  resume() { this.audio.start(); this.world.sunA = this.morning(); this.enter(); }
+  /** Put the sun where Lykaia is in mid-morning. */
+  private morning() { const c = this.sim.planet.sites[0].c; return Math.atan2(c[2], c[0]) - 0.75; }
+  private enter() { ui.screen = 'play'; ui.speed = 1; this.hintAt = this.t; this.world.rig.set(this.sim.planet.sites[0].c, 27); this.refresh(true); }
+  toTitle() { this.save(); ui.canContinue = true; ui.screen = 'title'; ui.panel = ''; ui.sel = null; this.world.rig.want = 175; }
+  save() { ui.saved = writeSave(this.sim.save()); this.saveAt = this.t; }
+  applyOptions() { const o = ui.opts; this.audio.vol = { music: o.music, sfx: o.sfx, air: o.air }; this.audio.setVol(); this.world.rig.shakeScale = o.calm ? 0 : o.shake; this.world.fx.reduceFlash = o.calm; if (o.quality >= 0 && o.quality !== this.world.quality) this.world.setQuality(o.quality); writeOptions({ ...o }); }
+
+  // ---------- interface actions ----------
+  setSpeed(s: number) { if (s === 0) { if (ui.speed) this.speedWas = ui.speed; ui.speed = ui.speed ? 0 : this.speedWas; } else ui.speed = s; this.audio.play('click'); }
+  arm(k: MiracleId | null) { ui.armed = ui.armed === k ? null : k; if (ui.armed) this.audio.play('arm'); }
+  fly(d: V3, dist: number) { this.follow = 0; this.world.rig.set(d, dist); }
+  goPrayer(id: number) { const c = this.sim.s.crises.find((q) => q.id === id); if (!c) return; this.audio.play('click'); this.fly(c.kind === 'meteor' ? this.sim.planet.sites[c.town].c : c.at, c.kind === 'meteor' ? 60 : c.kind === 'lost' || c.kind === 'cart' ? 17 : 25); }
+  goPerson(id: number) { const m = this.sim.mortal(id); if (m) { this.audio.play('click'); this.selectPerson(id); this.fly(m.p, 9); } }
+  goEntry(i: number) { const e = this.sim.s.chronicle[i]; if (e?.at) { ui.panel = ''; this.fly(e.at, 22); } }
+  goGuardian() { this.audio.play('click'); this.selectBeast(); this.fly(this.sim.s.guardian.p, 15); }
+  selectTown(id: number) { this.selTown = id; this.selWho = 0; this.beastSel = false; ui.sendFrom = false; this.refresh(true); }
+  selectPerson(id: number) { this.selWho = id; this.selTown = -1; this.beastSel = false; this.refresh(true); }
+  selectBeast() { this.beastSel = true; this.selWho = 0; this.selTown = -1; this.refresh(true); }
+  close() { this.selTown = -1; this.selWho = 0; this.beastSel = false; this.follow = 0; ui.sel = null; }
+  followToggle() { this.follow = this.follow ? 0 : this.selWho; if (this.follow) this.world.rig.want = Math.min(this.world.rig.want, 10); this.refresh(true); }
+  ask(town: number, a: Ask, dest = -1) {
+    const t = this.sim.s.towns[town]; if (a === 'mission' && dest < 0) { ui.sendFrom = !ui.sendFrom; this.audio.play('click'); return; } ui.sendFrom = false; if (request(this.sim, YOU, t, a, dest)) { this.asked = true; this.audio.play('solved', 0.7); this.toast(a === 'build' ? `${t.name} agrees. Work begins` : a === 'festival' ? `${t.name} prepares a festival` : `Missionaries set out for ${this.sim.s.towns[dest].name}`, 'good'); } else this.audio.play('no'); this.refresh(true);
+  }
+  petBeast(good: boolean) { this.audio.play(good ? 'joy' : 'sad'); this.toast(praise(this.sim, good), good ? 'good' : 'info'); if (good) this.world.beast.happy = 2.4; else this.world.beast.sad = 2.4; this.refresh(true); }
+  teach(k: string) { this.sim.teach(YOU, k); this.audio.play('solved'); this.refresh(true); }
+  chooseDomain(d: Domain) { this.sim.s.gods[YOU].second = d; this.sim.tell(`${this.sim.s.gods[YOU].name} takes a second domain: ${DOMAINS[d].name}.`, 'you', null, true); this.audio.play('level'); this.refresh(true); }
+  toggleOverlay() { ui.overlay = !ui.overlay; this.world.overlay = ui.overlay ? 1 : 0; this.audio.play('click'); }
+  toast(text: string, tone = 'info') { const id = this.toastId++; ui.toasts = [...ui.toasts.slice(-2), { id, text, tone }]; setTimeout(() => (ui.toasts = ui.toasts.filter((q) => q.id !== id)), 5200); }
+
+  // ---------- pointing ----------
+  private pick(x: number, y: number): Pick {
+    const w = this.world, s = this.sim.s, big = this.ptr.type === 'touch' ? 1.7 : 1; let best: Pick = null, bd = 1e9; const tryAt = (p: T.Vector3, r: number, k: Pick, bias = 1) => { const q = w.project(p); if (!q.front) return; const d = Math.hypot(q.x - x, q.y - y); if (d < r * big && d * bias < bd) { bd = d * bias; best = k; } };
+    const px = (this.world.h * 0.72) / w.rig.dist; // pixels per world unit, near the focus
+    for (const b of s.bodies) if (b.kind === 'meteor' && !b.held) { const p = new T.Vector3(...b.pos), q = p.clone().project(w.rig.cam); const d = Math.hypot(((q.x + 1) / 2) * w.w - x, ((1 - q.y) / 2) * w.h - y); if (q.z < 1 && d < 64 * big) return { kind: 'meteor', ref: b.ref }; }
+    if (s.guardian.awake) tryAt(w.fx.on(s.guardian.p, 1.3 * s.guardian.size), Math.max(26, 1.1 * px), { kind: 'guardian' }, 0.7);
+    if (w.rig.dist < 75) { for (const m of s.mortals) if (m.act !== 'ride' && m.act !== 'held' && !(m.act === 'home' && !m.path.length)) tryAt(w.fx.on(m.p, 0.2 + m.alt), Math.max(m.act === 'lost' ? 24 : 13, 0.3 * px), { kind: 'person', ref: m.id }, 0.8); for (const c of s.vehicles) if (c.act !== 'held') tryAt(w.fx.on(c.p, 0.2 + c.alt), Math.max(17, 0.5 * px), { kind: 'vehicle', ref: c.id }); }
+    if (best) return best;
+    for (const t of s.towns) for (const b of t.buildings) { const h = this.models[b.type]?.height ?? 1; for (const k of [0.15, 0.6, 1]) tryAt(w.spot(t.id, b.x, b.z, h * k), INFO[b.type].size * px * 0.95, { kind: 'town', id: t.id }); }
+    const h = this.hit; if (h) { const d = v3(h.clone().normalize()); if (w.rig.dist < 62) { let td = 0.55; const see = (q: V3, k: Pick) => { const g = ground(q, d); if (g < td) { td = g; best = k; } }; const cut = new Set(s.cutTrees), gone = new Set(s.goneRocks); if (!best || w.rig.dist < 30) { this.sim.planet.trees.forEach((q, i) => { if (Math.abs(q.d[0] - d[0]) < 0.03 && !cut.has(i)) see(q.d, { kind: 'tree', ref: i }); }); s.grown.forEach((q, i) => see([q[0], q[1], q[2]], { kind: 'tree', ref: 100000 + i })); this.sim.planet.rocks.forEach((q, i) => { if (!gone.has(i)) see(q.d, { kind: 'rock', ref: i }); }); } } if (!best) { const t = this.sim.townAt(d, 11); if (t) return { kind: 'town', id: t.id }; } }
+    return best;
+  }
+  private take(p: Pick): boolean {
+    if (!p || p.kind === 'town' || p.kind === 'guardian') return false; const b = grab(this.sim, p.kind, p.ref); if (!b) return false; this.held = b; this.trail = []; this.audio.play('grab'); if (p.kind === 'person') this.audio.play('yelp'); ui.armed = null;
+    const names: Record<string, string> = { tree: 'Set it down in a town for wood', rock: 'Set it down in a town for stone', meteor: 'Fling it at the sky', vehicle: 'Set it down in a town' }; ui.holding = p.kind === 'person' ? (this.sim.mortal(p.ref)?.name ?? '') + '. Set them down at a building to give them its work' : names[p.kind]; return true;
+  }
+  private letGo() {
+    const b = this.held; if (!b) return; this.held = null; ui.holding = ''; if (!this.sim.s.bodies.includes(b)) return; const n = this.trail, a = n.find((q) => this.t - q.t < 0.13), z = n[n.length - 1]; const vel = new T.Vector3(); if (a && z && z.t > a.t) vel.copy(z.p).sub(a.p).divideScalar(Math.max(0.03, this.t - a.t)); const up = new T.Vector3(...b.pos).normalize(), sp = vel.length();
+    if (sp < 5.5) { this.audio.play('drop'); release(this.sim, b, [0, 0, 0]); return; } this.audio.play('throw'); if (!this.hit || (b.kind === 'meteor' && sp > 9)) { vel.normalize().multiplyScalar(18).addScaledVector(up, 44); } else { vel.multiplyScalar(0.62).addScaledVector(up, sp * 0.42); } release(this.sim, b, v3(vel));
+  }
+  private click(p: Pick) {
+    if (ui.armed) { const at = this.hit; if (!at) return; const d = v3(at.clone().normalize()), k = ui.armed, no = cast(this.sim, YOU, k, d); if (no) { this.audio.play('no'); this.toast(no, 'bad'); return; } watch(this.sim, k); this.audio.play(k === 'heal' || k === 'dawn' || k === 'ward' ? 'heal' : 'cast'); if (!this.keys.has('shift')) ui.armed = null; return; }
+    if (!p) { this.close(); return; } this.audio.play('click'); if (p.kind === 'person') this.selectPerson(p.ref); else if (p.kind === 'guardian') this.selectBeast(); else if (p.kind === 'town') this.selectTown(p.id); else { const t = this.hit && this.sim.townAt(v3(this.hit.clone().normalize()), 9); if (t) this.selectTown(t.id); else this.toast(p.kind === 'meteor' ? 'Hold to catch it' : 'Press and hold to pick it up', 'info'); }
+  }
+  private bind() {
+    this.bindCanvas(); addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden && ui.screen === 'play') this.save(); this.last = performance.now(); });
+    addEventListener('blur', () => this.keys.clear()); addEventListener('keyup', (e) => this.keys.delete(e.key.toLowerCase()));
+    addEventListener('keydown', (e) => {
+      if (ui.screen !== 'play' || (e.target as HTMLElement).tagName === 'INPUT') return; const k = e.key.toLowerCase(); this.keys.add(k); if (e.ctrlKey || e.metaKey) return;
+      if (k === ' ') { e.preventDefault(); this.setSpeed(0); } else if (k === 'escape') { if (ui.armed) ui.armed = null; else if (ui.panel) ui.panel = ''; else if (ui.sel) this.close(); else ui.panel = 'settings'; } else if (/^[1-9]$/.test(k)) { const p = ui.powers[+k - 1]; if (p) this.arm(p.id); } else if (k === 'f') this.toggleOverlay(); else if (k === 'c') ui.panel = ui.panel === 'chronicle' ? '' : 'chronicle'; else if (k === 'h') { ui.hideHud = !ui.hideHud; } else if (k === 'g' && this.sim.s.guardian.awake) this.goGuardian(); else if (k === 'tab') { e.preventDefault(); const l = ui.prayers; if (l.length) this.goPrayer(l[Math.floor(this.t) % l.length].id); } else if (k === ',' || k === '.') { const S = [1, 3, 8], i = S.indexOf(ui.speed); this.setSpeed(S[clamp(i + (k === '.' ? 1 : -1), 0, 2)]); }
+    });
+  }
+  private bindCanvas() {
+    const c = this.canvas; c.oncontextmenu = (e) => e.preventDefault(); c.onpointerleave = () => { if (!this.down) this.ptr.in = false; };
+    c.onpointerdown = (e) => {
+      if (ui.screen !== 'play') return; this.audio.start(); (document.activeElement as HTMLElement)?.blur?.(); try { c.setPointerCapture(e.pointerId); } catch { /* synthetic pointer */ } this.at(e); if (e.pointerType === 'touch') { this.touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); if (this.touches.size === 2) { if (this.held) return; this.down = null; this.pinch = this.span(); return; } }
+      this.hit = this.world.hit(this.ptr.x, this.ptr.y); const p = this.pick(this.ptr.x, this.ptr.y); this.down = { x: this.ptr.x, y: this.ptr.y, t: this.t, b: e.button, pick: p, ground: this.hit?.clone() ?? null, moved: false, grabbed: false }; if (!ui.armed && (p?.kind === 'meteor' || (e.button === 2 && p))) this.down.grabbed = this.take(p);
+    };
+    c.onpointermove = (e) => {
+      const ox = this.ptr.x, oy = this.ptr.y; this.at(e); if (e.pointerType === 'touch' && this.touches.has(e.pointerId)) { this.touches.set(e.pointerId, { x: e.offsetX, y: e.offsetY }); if (this.pinch && this.touches.size === 2) { const n = this.span(), rig = this.world.rig; rig.zoom(this.pinch.d / Math.max(20, n.d), null); let da = n.a - this.pinch.a; da = Math.atan2(Math.sin(da), Math.cos(da)); rig.rotate(da); rig.tilt = clamp(rig.tilt + (n.y - this.pinch.y) * 0.003, -0.4, 0.7); this.zoomed++; this.pinch = n; return; } }
+      const d = this.down; if (!d || this.held) return; if (!d.moved && Math.hypot(this.ptr.x - d.x, this.ptr.y - d.y) > 7) d.moved = true; if (!d.moved) return; const rig = this.world.rig;
+      if (d.b === 2 || d.b === 1) { rig.rotate((this.ptr.x - ox) * 0.006); rig.tilt = clamp(rig.tilt + (this.ptr.y - oy) * 0.004, -0.4, 0.7); } else { this.follow = 0; const h = this.world.hit(this.ptr.x, this.ptr.y); if (h && d.ground && rig.dist < 120) { rig.drag(d.ground, h); this.travelled += Math.hypot(this.ptr.x - ox, this.ptr.y - oy); } else { const k = rig.dist * 0.00002 + 0.0006; rig.pan(-(this.ptr.x - ox) * k * 2.2, (this.ptr.y - oy) * k * 2.2); this.travelled += 4; } }
+    };
+    const up = (e: PointerEvent) => { this.touches.delete(e.pointerId); if (this.touches.size < 2) this.pinch = null; const d = this.down; this.down = null; if (this.held) { this.letGo(); return; } if (d && !d.moved && !d.grabbed && d.b === 0 && e.type !== 'pointercancel') { this.hit = this.world.hit(this.ptr.x, this.ptr.y); this.click(d.pick); } if (d && d.b === 2 && !d.moved && ui.armed) ui.armed = null; if (e.pointerType === 'touch') this.ptr.in = false; };
+    c.onpointerup = up; c.onpointercancel = up;
+    c.onwheel = (e) => { e.preventDefault(); if (ui.screen !== 'play') return; this.at(e); this.zoomed++; this.world.rig.zoom(Math.exp(clamp(e.deltaY * (e.deltaMode ? 24 : 1), -160, 160) * (e.ctrlKey ? 0.01 : 0.0016)), this.world.hit(this.ptr.x, this.ptr.y)); };
+  }
+  private span() { const [a, b] = [...this.touches.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y), a: Math.atan2(b.y - a.y, b.x - a.x), x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; }
+  private at(e: MouseEvent) { this.ptr.x = e.offsetX; this.ptr.y = e.offsetY; this.ptr.in = true; this.ptr.type = (e as PointerEvent).pointerType ?? 'mouse'; }
+  private resize() { this.world.resize(innerWidth, innerHeight); }
+
+  // ---------- every frame ----------
+  private loop = (now: number) => {
+    requestAnimationFrame(this.loop); const raw = (now - this.last) / 1000; this.last = now; if (raw <= 0) return; const dt = Math.min(0.1, raw); this.t += dt; if (ui.opts.quality < 0) this.tune(raw);
+    try { this.frame(dt); } catch (err) { console.error(err); ui.error = String(err); }
+  };
+  /** Step quality down if this machine can't keep up. */
+  private tune(raw: number) { if (document.hidden || raw > 0.5) return; this.frames.push(raw); if (this.frames.length < 90) return; const avg = this.frames.reduce((a, b) => a + b, 0) / this.frames.length; this.frames = []; this.slow = avg > 0.03 ? this.slow + 1 : 0; if (this.slow >= 2 && this.world.quality > 0) { this.slow = 0; this.world.setQuality(this.world.quality - 1); } }
+  frame(dt: number) {
+    const w = this.world, rig = w.rig, s = this.sim.s, play = ui.screen === 'play', busy = ui.offer.length > 0 || ui.chooseSecond, speed = play && !busy ? ui.speed : 0;
+    if (!play) { rig.want = 175; rig.pan(dt * 0.045, 0); }
+    if (play) { let x = 0, y = 0; const K = this.keys; if (K.has('a') || K.has('arrowleft')) x--; if (K.has('d') || K.has('arrowright')) x++; if (K.has('w') || K.has('arrowup')) y++; if (K.has('s') || K.has('arrowdown')) y--; if (x || y) { const k = dt * (0.12 + rig.dist * 0.011); rig.pan(x * k, y * k); this.follow = 0; this.travelled += 6; } if (K.has('q')) rig.rotate(dt * 1.6); if (K.has('e')) rig.rotate(-dt * 1.6); }
+    if (this.follow) { const m = this.sim.mortal(this.follow); if (m) rig.goal.set(...m.p); else this.follow = 0; }
+    this.hit = this.ptr.in && play ? w.hit(this.ptr.x, this.ptr.y) : null;
+    if (this.down && !this.held && !this.down.moved && !ui.armed && this.down.b === 0 && !this.down.grabbed && this.t - this.down.t > 0.2) { this.down.grabbed = this.take(this.down.pick); if (!this.down.grabbed && this.down.pick?.kind === 'guardian') { this.down.grabbed = true; this.petBeast(true); } }
+    this.carry(); const z = s.zones.find((q) => q.kind === 'twister' && q.god === YOU); if (z && this.hit) z.aim = v3(this.hit.clone().normalize());
+    this.sim.update(dt * speed); for (const e of this.sim.events) this.on(e); this.sim.events = [];
+    this.aimAndHand(dt); w.selected = this.selWho; w.frame(dt, this.t, speed); this.tags(dt);
+    if (play && this.t - this.uiAt > 0.2) this.refresh(); if (play && this.t - this.saveAt > 30) this.save();
+    const zr = s.zones.find((q) => q.kind === 'rain' || q.kind === 'tempest'), F = v3(rig.focus); const town = this.sim.townAt(F, 12); this.audio.update({ rain: zr ? clamp(1.4 - ground(zr.at, F) / 25) : 0, wind: clamp(rig.dist / 90), crowd: town && rig.dist < 32 ? clamp(town.pop / 45) : 0, mood: this.sim.alignment(YOU), paused: speed === 0 });
+  }
+  private carry() {
+    const b = this.held; if (!b) return; if (!this.sim.s.bodies.includes(b)) { this.held = null; ui.holding = ''; return; } const w = this.world, cam = w.rig.cam.position; let p: T.Vector3;
+    if (this.hit && !(b.kind === 'meteor' && ground(v3(this.hit.clone().normalize()), v3(w.rig.focus)) > 60)) p = this.hit.clone().addScaledVector(this.hit.clone().normalize(), b.kind === 'meteor' ? 4 : 1.25); else { const r = w.ray(this.ptr.x, this.ptr.y); const far = Math.max(8, cam.distanceTo(w.rig.focus.clone().multiplyScalar(R + 3))); p = new T.Vector3(...r.o).addScaledVector(new T.Vector3(...r.d), far); if (p.length() < R + 1.5) p.setLength(R + 1.5); }
+    b.pos = v3(p); b.held = true; this.trail.push({ p, t: this.t }); if (this.trail.length > 24) this.trail.shift();
+    // Paused worlds still let you move what you hold.
+    const d = p.clone().normalize(), dv = v3(d), alt = Math.max(0, p.length() - R - this.sim.planet.surface(dv)); if (b.kind === 'person') { const m = this.sim.mortal(b.ref); if (m) { m.p = dv; m.alt = alt; } } else if (b.kind === 'vehicle') { const c = this.sim.s.vehicles.find((q) => q.id === b.ref); if (c) { c.p = dv; c.alt = alt; } }
+  }
+  private aimAndHand(dt: number) {
+    const w = this.world, hand = w.hand, rig = w.rig, al = this.sim.alignment(YOU), show = ui.screen === 'play' && this.ptr.in && (this.ptr.type !== 'touch' || !!this.held || !!ui.armed); hand.root.visible = show && (!!this.hit || !!this.held); this.canvas.style.cursor = show && hand.root.visible ? 'none' : ''; ui.aim = ''; w.fx.aim(null, 0, '#fff');
+    if (!hand.root.visible) { hand.fresh = true; return; } const at = this.held ? new T.Vector3(...this.held.pos) : this.hit!.clone(), up = at.clone().normalize(), front = rig.head.clone().addScaledVector(up, -rig.head.dot(up)).normalize(), size = clamp(rig.dist * 0.075, 0.62, 7.5);
+    this.hover = this.held || this.down?.moved ? null : this.pick(this.ptr.x, this.ptr.y); const d = v3(up);
+    if (this.held) hand.pose = 'hold'; else if (this.down && !this.down.moved && this.down.pick) hand.pose = 'grab'; else if (this.down?.moved) hand.pose = 'grab'; else if (ui.armed) hand.pose = 'cast'; else if (this.hover?.kind === 'guardian') hand.pose = 'pet'; else hand.pose = this.hover && this.hover.kind !== 'town' ? 'open' : 'point';
+    if (ui.armed && this.hit) { const k = ui.armed, def = MIRACLES[k], no = blocked(this.sim, YOU, k, d), c = def.town ? this.sim.townAt(d, 14) : null; w.fx.aim(c ? this.sim.planet.sites[c.id].c : d, def.r, no ? '#ff6a5a' : w.gods[YOU], 1); ui.aim = no ?? `${this.sim.cost(YOU, k, d)} essence${this.sim.inReach(YOU, d) ? '' : ', beyond your reach'}`; if (!no && Math.random() < 0.7) w.fx.spark(at.clone().addScaledVector(up, size * 0.9), new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).addScaledVector(up, 0.8).multiplyScalar(size), w.gods[YOU].clone().multiplyScalar(1.8), size * 0.13, 0.7, 0.9); }
+    else if (this.held) w.fx.aim(d, 0.45, '#ffffff', 0.9); else { const h = this.hover; const m = h?.kind === 'person' ? this.sim.mortal(h.ref) : null; w.fx.aim(m ? m.p : d, m ? 0.42 : 0.1 + rig.dist * 0.004, m && m.god >= 0 ? w.gods[m.god] : '#ffffff', m ? 1 : 0.75); }
+    hand.update(dt, this.t, at, up, front, size, al);
+  }
+  private on(e: Ev) {
+    const w = this.world, A = this.audio; w.event(e); const loud = (at: V3) => clamp(1.5 - ground(at, v3(w.rig.focus)) / 26, 0.12, 1);
+    switch (e.e) {
+      case 'strike': A.play('thunder', loud(e.at)); break; case 'impact': A.play(e.kind === 'meteor' ? 'boom' : e.speed > 7 ? 'thud' : 'drop', loud(e.at)); break; case 'splash': A.play('splash', loud(e.at)); break; case 'broken': A.play('boom', loud(e.at) * 0.6); break;
+      case 'convert': if (e.god === YOU) A.play('convert'); break; case 'crisis': { A.play('prayer'); const c = this.sim.s.crises.find((q) => q.id === e.id); if (c?.kind === 'meteor' && ui.speed > 1) { ui.speed = 1; this.toast(`A star is falling toward ${this.sim.s.towns[c.town].name}`, 'bad'); } break; }
+      case 'solved': if (e.god === YOU) { A.play('solved'); const c = this.sim.s.crises.find((q) => q.id === e.id)!; this.toast(`${this.sim.s.towns[c.town].name} gives thanks. +14 essence`, 'good'); } break; case 'failed': A.play('failed', 0.6); break; case 'built': A.play('built', loud(e.at)); break;
+      case 'level': A.play('level'); ui.levelUp = e.level; setTimeout(() => (ui.levelUp = 0), 5200); break; case 'say': this.toast(e.text, e.tone); break; case 'goal': A.play('level'); ui.goal = e.id; break; case 'give': if (e.text.startsWith('+')) this.gifts++; break;
+      case 'guardian': if (e.what === 'wake') { A.play('roar'); this.toast(`${this.sim.s.guardian.name} the Guardian is awake. Press G to visit`, 'good'); } else if (DEEDS[e.what]) A.play(DEEDS[e.what].kind < 0 ? 'roar' : 'joy', loud(e.at) * 0.7); break;
+    }
+  }
+  private float(at: V3, h: number, text: string, tone: string) { if (this.floats.length > 9) return; const el = document.createElement('div'); el.className = 'float ' + tone; el.textContent = text; this.labels.append(el); this.floats.push({ el, at: this.world.fx.on(at, h), t: 0 }); }
+  /** Names and prayers pinned to the planet. */
+  private tags(dt: number) {
+    const w = this.world, s = this.sim.s, on = ui.screen === 'play' && !ui.hideHud, dist = w.rig.dist; const put = (el: HTMLElement, p: T.Vector3, show: boolean) => { const q = w.project(p), v = show && q.front && q.x > -80 && q.x < w.w + 80 && q.y > -40 && q.y < w.h + 40; el.style.display = v ? '' : 'none'; if (v) el.style.transform = `translate(${q.x.toFixed(1)}px,${q.y.toFixed(1)}px) translate(-50%,-100%)`; };
+    s.towns.forEach((t, i) => { const el = this.townTags[i]; put(el, new T.Vector3(...this.sim.planet.sites[i].c).multiplyScalar(R + 2.6 + dist * 0.055), on && dist > 19); el.querySelectorAll('u').forEach((u, g) => { u.style.width = `${t.share[g] * 100}%`; u.style.background = s.gods[g].color; }); });
+    const live = new Set<number>(); for (const c of s.crises) { if (c.done) continue; live.add(c.id); let el = this.marks.get(c.id); if (!el) { el = document.createElement('button'); el.className = 'mark ' + c.kind; el.textContent = PRAYERS[c.kind].title; const id = c.id; el.onclick = () => this.goPrayer(id); this.labels.append(el); this.marks.set(c.id, el); } const b = c.kind === 'meteor' ? s.bodies.find((q) => q.id === c.body) : null; put(el, b ? new T.Vector3(...b.pos).addScaledVector(new T.Vector3(...b.pos).normalize(), 2.4) : w.fx.on(c.at, 1.6 + dist * 0.028), on); } for (const [id, el] of this.marks) if (!live.has(id)) { el.remove(); this.marks.delete(id); }
+    this.floats = this.floats.filter((f) => { f.t += dt; if (f.t > 1.9) { f.el.remove(); return false; } put(f.el, f.at.clone().addScaledVector(f.at.clone().normalize(), f.t * (0.35 + dist * 0.02)), on); f.el.style.opacity = String(Math.min(1, (1.9 - f.t) * 2)); return true; });
+  }
+
+  // ---------- what the interface shows ----------
+  when(t: number) { const m = Math.floor(t / MONTH); return `${SEASON[Math.floor((m % 12) / 3)]}, year ${1 + Math.floor(m / 12)}`; }
+  refresh(force = false) {
+    this.uiAt = this.t; const s = this.sim.s, g = s.gods[YOU], S = this.sim; ui.essence = Math.floor(g.essence); ui.max = Math.round(S.maxEssence(YOU)); ui.income = S.income(YOU); ui.level = g.level; ui.levelName = LEVELS[g.level - 1].name; const a = LEVELS[g.level - 1].at, b = LEVELS[g.level]?.at ?? a; ui.levelK = b > a ? clamp((g.divinity - a) / (b - a)) : 1; ui.pop = S.population(); ui.shares = [0, 1, 2].map((q) => S.followers(q) / Math.max(1, ui.pop)); ui.followers = S.followers(YOU); ui.date = this.when(s.t); ui.align = S.alignment(YOU); ui.domain = g.domain;
+    if (ui.gods.length !== 3 || force) ui.gods = s.gods.map((q) => ({ name: q.name, title: q.title, color: q.color })); ui.powers = S.powers(YOU).map((k) => ({ id: k, name: MIRACLES[k].name, line: MIRACLES[k].line, cost: S.cost(YOU, k, null), ok: g.essence >= S.cost(YOU, k, null) })); ui.offer = [...g.offer]; ui.chooseSecond = g.level >= 4 && !g.second && !g.offer.length; ui.guardian = s.guardian.awake; ui.guardianName = s.guardian.name;
+    ui.prayers = s.crises.filter((c) => !c.done).map((c) => { const m = S.mortal(c.who), left = clamp((c.until - s.t) / (c.until - c.t0)); return { id: c.id, kind: c.kind, title: PRAYERS[c.kind].title, tip: PRAYERS[c.kind].tip, town: s.towns[c.town].name, who: m?.name ?? 'Someone', text: c.text, left, urgent: left < 0.3 || c.kind === 'meteor' || c.kind === 'fire', mine: m?.god === YOU }; });
+    if (this.selWho) { const m = S.mortal(this.selWho); if (m) ui.sel = this.person(m); else this.close(); } else if (this.selTown >= 0) ui.sel = this.town(s.towns[this.selTown]); else if (this.beastSel) ui.sel = this.beastView();
+    if (ui.panel === 'chronicle') ui.chronicle = s.chronicle.map((c, i) => ({ when: this.when(c.t), text: c.text, kind: c.kind, big: c.big, i })).reverse().slice(0, 90); if (ui.panel === 'goals') this.goals(); this.hint();
+  }
+  private person(m: Mortal): PersonView {
+    const s = this.sim.s, t = s.towns[m.town], sp = m.spouse ? this.sim.mortal(m.spouse) : null, kids = s.mortals.filter((q) => q.parents.includes(m.id)); const job: Record<string, string> = { child: 'child', farmer: 'farmer', forge: 'smith', healer: 'healer', granary: 'keeper of grain', forum: 'scribe', mason: 'keeper of the spring', builder: 'builder', priest: 'priest', retired: 'elder' };
+    const doing: Record<string, string> = { idle: 'Resting', walk: 'Walking', work: 'At work', home: 'At home', worship: 'At prayer', panic: 'Running for their life', cheer: 'Rejoicing', build: 'Building', held: 'In your hand', air: 'Flying', ride: 'On the road', lost: 'Lost and afraid', play: 'Playing' };
+    return { kind: 'person', id: m.id, name: m.name, line: `${Math.floor(m.age)}, ${m.archon ? 'archon' : (job[m.job] ?? m.job)} in ${t.name}`, god: m.god, faith: m.faith.map(Math.round), fear: Math.round(m.fear[YOU]), traits: m.traits.map((q) => ({ name: q, line: TRAIT_LINE[q] })), health: m.health, happy: m.happy, sick: m.sick, family: [sp ? `Married to ${sp.name.split(' ')[0]}` : '', kids.length ? `${kids.length} ${kids.length === 1 ? 'child' : 'children'}` : ''].filter(Boolean).join(', '), log: [...m.log].reverse().slice(0, 5).map((l) => ({ when: this.when(l.t), text: l.text })), doing: doing[m.act] ?? '', following: this.follow === m.id };
+  }
+  private town(t: Town): TownView {
+    const S = this.sim, s = S.s, ar = S.people(t.id).find((m) => m.archon), trouble: string[] = []; if (t.hungry) trouble.push('Starving'); else if (t.food < 8) trouble.push('Food is low'); if (!t.flowing) trouble.push('The spring is dry'); const sick = S.people(t.id).filter((m) => m.sick).length; if (sick > 1) trouble.push(`${sick} sick`); if (t.buildings.some((b) => b.fire > 0)) trouble.push('On fire'); if (t.moisture < 0.3) trouble.push('Fields are dry'); const bl: string[] = []; if ((t.blessed.ward ?? 0) > s.t) bl.push('Warded'); if ((t.blessed.eden ?? 0) > s.t) bl.push('Eden'); if (t.festival > s.t) bl.push('Festival');
+    return { kind: 'town', id: t.id, name: t.name, line: KIND_LABEL[t.kind], pop: t.pop, share: [...t.share], happy: t.happy, food: Math.floor(t.food), foodK: clamp(t.food / 40), materials: Math.floor(t.materials), moisture: t.moisture, flowing: t.flowing, hungry: t.hungry, archon: ar ? { id: ar.id, name: ar.name, god: ar.god } : null, asks: (['build', 'festival', 'mission'] as Ask[]).map((a) => ({ ask: a, v: weigh(S, YOU, t, a) })), trouble, holy: t.buildings.filter((b) => isSacred(b.type)).map((b) => ({ god: b.god, name: INFO[b.type].name, rising: b.progress })), others: s.towns.filter((o) => o !== t).map((o) => ({ id: o.id, name: o.name, share: o.share[YOU] })), blessed: bl };
+  }
+  private beastView(): BeastView { const g = this.sim.s.guardian, names: Record<string, string> = { water: 'Water fields', heal: 'Heal the sick', wood: 'Fetch wood', dance: 'Dance', sleep: 'Nap', throw: 'Throw people', eat: 'Steal food', stomp: 'Stomp' }, d = g.act.replace('go:', ''); return { kind: 'guardian', name: g.name, doing: `${g.name} ${g.act === 'wake' ? 'is waking up' : (DEEDS[d]?.doing ?? 'is thinking')}`, nature: nature(this.sim), last: g.last && this.sim.s.t - g.lastT < 45 ? DEEDS[g.last].did : '', wants: Object.keys(DEEDS).map((k) => ({ name: names[k], k: g.want[k], good: DEEDS[k].kind })) }; }
+  private goals() { const S = this.sim, s = S.s, n = s.towns.filter((t) => { const b = S.sacredDone(t, YOU); return b && b.type !== 'cairn'; }).length; ui.goals = [{ id: 'universal', name: 'Universal faith', line: `Holy ground in ${n} of 5 towns`, k: n / 5, done: s.goals.includes('universal') }, { id: 'supreme', name: 'Supreme', line: `${Math.round(ui.shares[0] * 100)}% of all people follow you. Needs 66%`, k: ui.shares[0] / 0.66, done: s.goals.includes('supreme') }, { id: 'guardian', name: 'Keeper of the living', line: `${ui.pop} of 200 people alive and fed, with you the leading god`, k: ui.pop / 200, done: s.goals.includes('guardian') }]; }
+  private hint() {
+    const s = this.sim.s, t = s.towns[0], next = () => { s.tutorial++; this.hintAt = this.t; }; const shrine = this.sim.sacred(t, YOU), rising = t.buildings.some((b) => b.god === YOU && b.progress < 1), touch = this.ptr.type === 'touch';
+    switch (s.tutorial) {
+      case 0: ui.hint = touch ? 'Drag the land to travel. Pinch to come closer' : 'Drag the land to travel. Scroll to come closer'; if (this.travelled > 120 && this.zoomed > 2) next(); break;
+      case 1: ui.hint = ui.armed === 'rain' ? 'Now click the fields around Lykaia' : 'Lykaia is dying of thirst. Choose Rain below'; if (s.crises.some((c) => c.kind === 'drought' && c.done) || (s.crisisCount > 1 && !ui.prayers.some((p) => p.kind === 'drought'))) next(); break;
+      case 2: ui.hint = 'Hold down on a tree, carry it into Lykaia and let go. They need wood'; if (this.gifts > 0 || t.materials >= 12 || rising) next(); break;
+      case 3: ui.hint = ui.sel?.kind === 'town' ? 'Ask them to build you a shrine' : 'Click Lykaia and ask for a shrine'; if (this.asked || rising || (shrine && shrine.type !== 'cairn')) next(); break;
+      case 4: ui.hint = 'Pick up a villager and set them down at the scaffold. They will help build'; if (!rising && shrine && shrine.type !== 'cairn') next(); break;
+      case 5: ui.hint = 'Inside your golden ring, miracles cost less and faith lasts. Four towns to go'; if (this.t - this.hintAt > 16) next(); break; default: ui.hint = '';
+    }
+  }
+}
