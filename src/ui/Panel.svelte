@@ -4,14 +4,15 @@
   import { install } from '../install';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
+  import Tabs from './Tabs.svelte';
   import Tome from './Tome.svelte';
   import Faith from './Faith.svelte';
   import Soul from './Soul.svelte';
   let { game }: { game: Game } = $props();
   const godName = (g: number) => (g < 0 ? 'no god' : g === 0 ? 'you' : ui.gods[g]?.name);
   const wins: Record<string, [string, string]> = { universal: ['Universal faith', 'Every town has raised holy ground to you.'], supreme: ['Supreme', 'Two of every three people alive follow you.'], guardian: ['Keeper of the living', 'Two hundred people live, fed and unafraid of tomorrow.'], crowns: ['God of kings', 'Every ruler on the planet kneels to you.'] };
-  const names = { chronicle: 'Chronicle', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'Tomes', soul: 'Your nature', faith: 'Your faith' };
-  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Help', 'Look for golden sparks. Click the person, then choose how'], ['Talk', 'Click a person, then Talk to them. It is free'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Books', 'T tomes, R realms, C chronicle, N your nature, Y your faith, P apostles'], ['Views', 'F faith map, B borders, H hide everything']];
+  const names = { chronicle: 'The story so far', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'Tomes', soul: 'Your nature', faith: 'Your faith' };
+  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Help', 'Look for golden sparks. Click the person, then choose how'], ['Talk', 'Click a person, then Talk to them. It is free'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Get around', 'Tab goes to the next person you can help. M shows the whole world. Backspace goes back'], ['Pages', 'T tomes, Y faith, N nature, R realms, L ways to win, C story'], ['Visit', 'P your apostles, G the Guardian'], ['Views', 'F faith map, B borders, H hide everything']];
 </script>
 {#if ui.levelUp && !ui.panel}
   <div class="rise" role="status"><h1>{LEVELS[ui.levelUp - 1].name}</h1><p>{UNLOCKS[ui.levelUp - 1]}</p></div>
@@ -22,8 +23,8 @@
   <Tome {game} />
 {:else if ui.panel}
   <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
-    <div class={['slab box', (ui.panel === 'realms' || ui.panel === 'soul' || ui.panel === 'faith') && 'wide']} role="dialog" aria-label={names[ui.panel]}>
-      <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button><h1>{names[ui.panel]}</h1>
+    <div class={['slab box', 'wide']} role="dialog" aria-label={names[ui.panel]}>
+      <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button><Tabs {game} /><h1>{names[ui.panel]}</h1>
       {#if ui.panel === 'chronicle'}
         <ol>{#each ui.chronicle as c (c.i)}<li class={[(c.big) && 'big']}><button onclick={() => game.goEntry(c.i)}><span>{c.text}</span><small>{c.when}</small></button></li>{:else}<li>Nothing worth writing down yet.</li>{/each}</ol>
       {:else if ui.panel === 'goals'}
@@ -55,7 +56,7 @@
 {/if}
 <style>
   .veil { position: fixed; inset: 0; background: #06161d94; display: grid; place-items: center; padding: 24px; animation: f .2s; z-index: 5; } @keyframes f { from { opacity: 0; } }
-  .box { position: relative; width: min(600px, 100%); max-height: 84vh; overflow: auto; padding: 30px 34px; } .close { position: absolute; right: 12px; top: 12px; width: 44px; height: 44px; display: grid; place-items: center; } h1 { font-size: 36px; margin-bottom: 18px; }
+  .box { position: relative; width: min(600px, 100%); max-height: 84vh; overflow: auto; padding: 30px 34px; } .box > :global(ol), .goal, .set, dl { max-width: 680px; } .close { position: absolute; z-index: 1; right: 12px; top: 12px; width: 44px; height: 44px; display: grid; place-items: center; } h1 { font-size: 36px; margin-bottom: 18px; }
   .wide { width: min(1040px, 100%); } .realms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } article { background: #fff; border-radius: 6px; border-left: 8px solid var(--c); padding: 14px 16px 16px; display: grid; gap: 5px; align-content: start; } article h2 { font-size: 23px; } .lead b { font-size: 24px; } article .btn { justify-self: start; margin-top: 8px; } .soft { color: var(--soft); } .how { margin-top: 12px; font-weight: 700; } h2 { font-size: 27px; } .up { color: var(--good); font-weight: 700; } .dn { color: var(--bad); }
   .win { padding: 42px 48px; text-align: center; max-width: 560px; } .win h1 { font-size: 50px; } .win p { font-size: 21px; margin-bottom: 26px; }
   .rise { position: fixed; left: 0; right: 0; top: 21vh; text-align: center; color: #fff; pointer-events: none; text-shadow: 0 2px 18px #04141b, 0 1px 3px #04141b; animation: r 5.2s both; } .rise h1 { font-size: 76px; margin-bottom: 6px; } .rise p { font-size: 23px; } @keyframes r { 0% { opacity: 0; transform: translateY(20px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }

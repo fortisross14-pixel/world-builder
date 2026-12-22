@@ -6,6 +6,8 @@ import bpy
 import rigs
 from kit import Build
 from models import MODELS
+from peoples import PEOPLES
+MODELS.update(PEOPLES)
 here = os.path.dirname(os.path.abspath(__file__)); tmp = os.environ.get('ART_TMP', os.path.join(here, '.cache')); os.makedirs(tmp, exist_ok=True)
 args = [a for a in sys.argv[1:] if not a.startswith('-')]
 for name, fn in MODELS.items():

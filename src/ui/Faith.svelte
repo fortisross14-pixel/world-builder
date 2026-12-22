@@ -20,7 +20,7 @@
 <h2>Towns</h2>
 <table class="towns"><thead><tr><th>Town</th><th class="n">People</th><th class="n">Yours</th><th class="w">Who they follow</th><th class="n">Buildings</th></tr></thead><tbody>
   {#each f.towns as t (t.id)}<tr>
-    <td><button onclick={() => { ui.panel = ''; game.selectTown(t.id); game.fly(game.sim.planet.sites[t.id].c, 24); }}>{t.name}</button>{#if t.share[0] > 0.5}<em>Converted</em>{/if}{#if t.ruler}<small>Its leader is yours</small>{/if}</td>
+    <td><button onclick={() => { ui.panel = ''; game.selectTown(t.id); game.fly(game.sim.planet.sites[t.id].c, 24); }}>{t.name}</button>{#if t.share[0] > 0.5}<em>Converted</em>{/if}<small>{t.people}</small>{#if t.ruler}<small>Its leader is yours</small>{/if}</td>
     <td class="n">{t.pop}</td><td class="n"><b>{t.count[0]}</b> <small>{pc(t.share[0])}</small></td>
     <td class="w"><span class="stack" role="img" aria-label={f.rows.map((r) => `${r.name} ${t.count[r.id]}`).join(', ')} title={f.rows.map((r) => `${r.name} ${t.count[r.id]}`).join(', ') + `, no god ${t.pop - t.count.reduce((a, b) => a + b, 0)}`}>{#each f.rows as r (r.id)}{#if t.share[r.id] > 0}<i style:width={pc(t.share[r.id])} style:background={r.color}></i>{/if}{/each}</span></td>
     <td class="n">{t.buildings}</td></tr>{:else}<tr><td colspan="5">You have not found a town yet</td></tr>{/each}

@@ -3,6 +3,7 @@ import type { Sim } from './sim';
 import { deed } from './soul';
 import { knows } from './tome';
 import { HOW, WAYS, ofKind } from './ways';
+import { PEOPLES } from './peoples';
 import { MONTH, YOU, type Mortal, type Need, type NeedKind } from './types';
 import type { V3 } from './vec';
 
@@ -71,8 +72,10 @@ export function stepNeeds(sim: Sim) {
   // There is always somebody out there you could help, if you look.
   const yours = s.needs.filter((n) => canEase(sim, n)).length, short = yours < 6, full = s.needs.length >= 13; if ((full && !short) || s.needs.length > 18 || !rng.chance(short ? 0.4 : 0.1)) return;
   const n = (t: number) => s.needs.filter((q) => q.town === t).length, low = Math.min(...s.towns.map((t) => n(t.id))), t = rng.pick(s.towns.filter((q) => n(q.id) <= low + 1)), pool = short ? KINDS.filter((k) => waysOf(sim, k).length) : KINDS;
-  spawnNeed(sim, t.id, rng.weighted(pool.map((k) => [k, s.needs.some((q) => q.kind === k) ? 0.35 : 1] as [NeedKind, number])));
+  spawnNeed(sim, t.id, rng.weighted(pool.map((k) => [k, (s.needs.some((q) => q.kind === k) ? 0.35 : 1) * (PEOPLES[t.people!].troubles.includes(k) ? 3 : 1)] as [NeedKind, number])));
 }
+/** Who a miracle let go at `at` is really meant for. */
+export function aimed(sim: Sim, id: string, at: V3, r: number): number { return sim.s.needs.filter((n) => fits(n.kind, id) && ground(spotOf(sim, n), at) < r + 0.6).sort((a, b) => ground(spotOf(sim, a), at) - ground(spotOf(sim, b), at))[0]?.who ?? 0; }
 /** Something `id` happened at `at`. Anyone it was right for will never forget it. */
 export function ease(sim: Sim, id: string, at: V3, r: number, g: number): number { let k = 0; for (const n of [...sim.s.needs]) if (fits(n.kind, id) && ground(spotOf(sim, n), at) < r) { relieve(sim, n, g, false, undefined, id); k++; } return k; }
 /** Does setting this person down here answer them? In a town square, or at the healer for a fever. */
@@ -89,6 +92,6 @@ function relieveNow(sim: Sim, n: Need, g: number, word = false, by?: Mortal, how
   for (const o of sim.people(m.town)) if (o !== m && (o.id === m.spouse || o.parents.includes(m.id) || m.parents.includes(o.id))) { sim.sway(o, g, word ? 6 : 12); sim.note(o, `${m.name.split(' ')[0]} says something helped them`); }
   sim.spectacle(g, at, 5.5, word ? 1.5 : 3, ofKind(how) === 'bolt' ? 3 : 0, `Saw what happened to ${m.name.split(' ')[0]}`, 'need-' + n.kind, (o: Mortal) => (o === m ? 0 : 1)); if (m.act === 'lost' && NEEDS[n.kind].wild) sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); else if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 4; }
   if (g !== YOU) return; god.essence += by ? 1 : word ? 3 : 6; god.answered++; god.divinity += word ? 4 : 6; s.eased++; const way = ofKind(how), text = `${m.name} ${by ? `is helped by ${by.name.split(' ')[0]}` : word ? (d.word ?? d.done) : (WAYS[n.kind][way] ?? d.done)}`; const key = `${n.kind}:${way}`, fresh = !by && way in HOW && !(s.tried ??= []).includes(key); if (fresh) s.tried!.push(key);
-  if (by) deed(sim, 0.4, 0.4, 'Your apostles helped people'); else deed(sim, 1.6, way === 'bolt' ? -1.6 : ['touch', 'soothe', 'sprout', 'catch', 'whisper', 'counsel'].includes(way) || word ? 1.4 : 0.8, 'Helped people in need'); sim.tell(`${text}.`, 'you', at, s.eased === 1); sim.emit({ e: 'eased', at, id: m.id, text }); if (!by) sim.wisdom(fresh ? 2 : 1, at, fresh ? 'Found a new way to help' : `Helped ${m.name.split(' ')[0]}`);
+  if (by) deed(sim, 0.4, 0.4, 'Your apostles helped people'); else deed(sim, 1.6, way === 'bolt' ? -1.6 : ['touch', 'soothe', 'sprout', 'catch', 'whisper', 'counsel'].includes(way) || word ? 1.4 : 0.8, 'Helped people in need'); sim.tell(`${text}.`, 'you', at, s.eased === 1); sim.emit({ e: 'eased', at, id: m.id, text, need: n.kind, way: by || word ? 'word' : way }); if (!by) sim.wisdom(fresh ? 2 : 1, at, fresh ? 'Found a new way to help' : `Helped ${m.name.split(' ')[0]}`);
 }
 

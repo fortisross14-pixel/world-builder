@@ -15,11 +15,11 @@ const MIND = [null, { warm: 0.55, wrath: 1, wait: 22 }, { warm: 1, wrath: 0.08, 
 
 /** Between miracles, their people talk. At home, and in whichever town listens to nobody much. */
 export function preach(sim: Sim, g: number, dt: number) {
-  const { s, rng } = sim, share = sim.followers(g) / Math.max(1, sim.population()); if (share > 0.27) return;
+  const { s, rng } = sim, share = sim.followers(g) / Math.max(1, sim.population()); if (share > 0.27 || sim.followers(g) > Math.max(9, sim.followers(YOU) * 0.85)) return; // past that they must earn it
   const away = [...s.towns].filter((t) => !sim.sacredDone(t, g)).sort((a, b) => b.share[g] - b.share[YOU] - a.share[g] + a.share[YOU])[0];
   for (const t of s.towns) {
-    const home = !!sim.sacredDone(t, g); if (!home && t !== away) continue; const n = rng.chance(dt * (home ? 9 : 5)) ? (home ? 2 : 1) : 0;
-    for (let i = 0; i < n; i++) { const ps = sim.people(t.id), m = rng.pick(ps); if (m && m.job !== 'priest' && !(m.god === YOU && m.faith[YOU] > 38)) sim.sway(m, g, (g === 2 ? 22 : 17) * (share < 0.2 ? 1.5 : 1), g === 1 ? 12 : 0); }
+    const home = !!sim.sacredDone(t, g); if (!home && t !== away) continue; const n = rng.chance(dt * (home ? 2.6 : 1.5)) ? 1 : 0;
+    for (let i = 0; i < n; i++) { const ps = sim.people(t.id), m = rng.pick(ps); if (m && m.job !== 'priest' && !(m.god === YOU && m.faith[YOU] > 38)) sim.sway(m, g, (g === 2 ? 26 : 22), g === 1 ? 12 : 0); }
   }
 }
 /** The tomes each rival reaches for, in order. They pay for them as you do. */
@@ -60,7 +60,7 @@ function act(sim: Sim, god: God) {
     if (can('bolt') && mind.wrath > 0.5 && s.t - god.since > 10 * MONTH && god.grudge <= 0 && god.essence > 70 && yours && t.share[YOU] > t.share[g] && t.share[g] > 0.05) options.push({ v: 12 * mind.wrath + rng.range(0, 8), go: () => { const at = sim.at(t.id, yours.x, yours.z); god.grudge = rng.range(9, 15) * MONTH; if (!cast(sim, g, 'bolt', at)) { announce(`${god.name} strikes your ${INFO[yours.type].name.toLowerCase()} in ${t.name}!`, at); } } });
   }
   // You are not the only one who notices small troubles. They leave you time to get there first.
-  const n = s.needs.find((q) => q.until - s.t < (g === 2 ? 7 : 5) * MONTH); if (n && god.essence > 30) options.push({ v: 11 + rng.range(0, 7) * mind.warm, go: () => { god.essence -= 14; const who = sim.mortal(n.who), t = s.towns[n.town]; relieve(sim, n, g); if (who) sim.tell(`${god.name} helps ${who.name} of ${t.name}.`, 'rival', who.p); } });
+  const n = s.needs.find((q) => q.until - s.t < (g === 2 ? 7 : 5) * MONTH); if (n && god.essence > 30 && s.t >= (god.rested ?? 0)) options.push({ v: 11 + rng.range(0, 7) * mind.warm, go: () => { god.essence -= 14; god.rested = s.t + (rng.range(1, 1.7) * MONTH) / sim.reachOf(g); const who = sim.mortal(n.who), t = s.towns[n.town]; relieve(sim, n, g); if (who) sim.tell(`${god.name} helps ${who.name} of ${t.name}.`, 'rival', who.p); } });
   // Korvan stirs up wars against rulers who swear by you. Ilune would rather end them.
   if (mind.wrath > 0.5 && !s.war && god.essence > 60 && god.grudge <= 0) { const r = s.realms.find((q) => q.law.faith === YOU), o = s.realms.find((q) => q !== r && q.crowned && q.law.faith === g); if (r && o) options.push({ v: 9 + rng.range(0, 6), go: () => { god.essence -= 45; god.grudge = 8 * MONTH; warm(sim, r, o, -32); announce(`${god.name} whispers to the ${o.name} about the ${r.name}.`, sim.at(r.capital, 0, 0)); } }); }
   const w = s.war; if (mind.wrath < 0.5 && w && w.holy !== g && s.t - w.t0 > 45 && god.essence > 60 && realmOf(sim, w.to).law.faith === g) options.push({ v: 13 + rng.range(0, 6), go: () => { god.essence -= 50; for (const m of sim.people(w.to)) sim.sway(m, g, 8); finish(sim, w, 'peace', g); } });

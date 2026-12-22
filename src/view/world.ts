@@ -10,7 +10,10 @@ import type { Sim } from '../sim/sim';
 import { YOU, type Building, type Ev, type Mortal, type Town, type Zone } from '../sim/types';
 import { clamp, type V3 } from '../sim/vec';
 import { realmOf } from '../sim/realms';
+import { MODELS, PEOPLES, modelOf } from '../sim/peoples';
 import { nature } from '../sim/guardian';
+import { FALL } from '../sim/miracles';
+import { Acts } from './acts';
 import { Beast } from './beast';
 import { Rig } from './camera';
 import { Fx, beamMesh, omenMesh, rainMesh, twisterMesh, wardMesh } from './fx';
@@ -19,8 +22,9 @@ import type { Model } from './models';
 import { Pool, U, paint, stand } from './paint';
 import { G, REACHES, Terrain, makeRoads } from './terrain';
 
+const dye = (k: 'walls' | 'cloth') => Object.fromEntries(Object.entries(PEOPLES).map(([p, d]) => [p, d[k].map((c) => new T.Color(c))]));
+const WALLS = dye('walls'), CLOTH = dye('cloth');
 const LINEN = ['#e9dcc3', '#d9cdb8', '#cdb79a', '#b9b39f', '#c9a98a', '#a9a89a'].map((c) => new T.Color(c));
-const WALLS = ['#fff3df', '#f6dfbd', '#f1cfa8', '#fbf6ec', '#eec6a4', '#f3e3c8', '#e8d2c0'].map((c) => new T.Color(c));
 const WHITE = new T.Color('#ffffff'), STONE = new T.Color('#e9e2d2');
 const POSE: Record<string, number> = { idle: 0, walk: 1, worship: 2, panic: 3, held: 4, air: 4, cheer: 5, work: 6, build: 6, lost: 3, preach: 5, play: 5, siege: 0, fight: 7 };
 const m4 = new T.Matrix4(), va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3(), col = new T.Color();
@@ -29,7 +33,7 @@ interface Ghost { p: T.Vector3; f: T.Vector3; seen: number }
 export interface Shot { x: number; y: number; front: boolean }
 
 export class World {
-  scene = new T.Scene(); gl: T.WebGLRenderer; rig: Rig; hand: Hand; fx: Fx; beast: Beast; gods: T.Color[] = [];
+  scene = new T.Scene(); gl: T.WebGLRenderer; rig: Rig; hand: Hand; fx: Fx; acts: Acts; beast: Beast; gods: T.Color[] = [];
   sunA = 0.9; quality = 2; overlay = 0; aiming = 0; selected = 0; bloomOn = true;
   private composer!: EffectComposer; private bloom!: UnrealBloomPass; private sun = new T.DirectionalLight('#fff0d6', 3.1); private fill = new T.DirectionalLight('#bcd4ff', 0.55); private amb = new T.AmbientLight('#b9cdf5', 0.95);
   private pools = new Map<string, Pool>(); private still = new Map<string, Pool>(); private mat = paint({ pool: true }); private folk = paint({ pool: true, person: true });
@@ -55,7 +59,7 @@ export class World {
     const rnd = (i: number) => { const x = Math.sin(i * 127.1 + sim.s.seed) * 43758.5; return x - Math.floor(x); };
     for (let i = 0; i < 26; i++) { const d = new T.Vector3(rnd(i) - 0.5, (rnd(i + 50) - 0.5) * 1.4, rnd(i + 99) - 0.5).normalize(); this.clouds.push({ d, ax: new T.Vector3(rnd(i + 7) * 0.3, 1, rnd(i + 9) * 0.3).normalize(), s: 1.6 + rnd(i + 31) * 2.4, h: 9 + rnd(i + 12) * 3 }); }
     for (let i = 0; i < 300 && this.ships.length < 7; i++) { const d = new T.Vector3(rnd(i * 3) - 0.5, (rnd(i * 5 + 1) - 0.5) * 0.9, rnd(i * 7 + 2) - 0.5).normalize(); if (sim.planet.heightAt([d.x, d.y, d.z]) < -1) this.ships.push({ d, f: new T.Vector3(rnd(i), rnd(i + 1), rnd(i + 2)).cross(d).normalize() }); }
-    this.scenery(); this.makeComposer();
+    this.acts = new Acts(sim, this.fx, this.scene, (n) => new Pool(this.scene, this.models[n].geo, this.mat, 8), () => this.gods); this.scenery(); this.makeComposer();
   }
   private makeComposer() {
     this.composer?.dispose(); const rt = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: this.quality >= 1 ? 4 : 0 }); this.composer = new EffectComposer(this.gl, rt); this.composer.addPass(new RenderPass(this.scene, this.rig.cam)); this.bloom = new UnrealBloomPass(new T.Vector2(4, 4), 0.34, 0.6, 0.92); this.bloom.enabled = this.quality >= 1 && this.bloomOn; this.composer.addPass(this.bloom); this.composer.addPass(new OutputPass());
@@ -71,24 +75,26 @@ export class World {
   }
   private scenery() {
     const P = this.sim.planet, green = new T.Color('#ffffff');
-    for (const p of this.still.values()) p.begin(); P.sites.forEach((_, i) => {
+    for (const p of this.still.values()) p.begin(); P.sites.forEach((_, i) => { const p = this.sim.s.towns[i]?.people ?? 'coast', tree = { coast: 'cypress', river: 'tree_c', steppe: '', north: 'tree_b', stars: 'cypress' }[p];
       this.place('plaza', i, 0, 0, 0, 1, 1, WHITE, WHITE, 0.2, this.still);
       for (const [x, z] of [[-2.1, -2.1], [2.1, 2.1], [-2.1, 2.1], [2.1, -2.1], [-6.3, 0], [6.3, 0], [0, 6.3], [0, -6.3]]) this.place('lamp', i, x + 0.42 * Math.sign(x || 1), z + 0.42 * Math.sign(z || 1), Math.atan2(-x, -z), 1.1, 1.1, WHITE, WHITE, (x + z * 3 + 40) / 80, this.still);
-      for (const slot of [3, 7, 11]) for (const k of [-1, 1]) for (const r of [8.0, 9.9, 11.6]) { const a = (slot * Math.PI) / 6 + (k * 2.0) / r; this.place('cypress', i, Math.cos(a) * r, Math.sin(a) * r, 0, 0.75 + ((r * 7) % 1) * 0.3, 0.8 + ((r * 3) % 1) * 0.3, green, WHITE, r, this.still); }
+      for (const slot of [3, 7, 11]) for (const k of [-1, 1]) for (const r of [8.0, 9.9, 11.6]) { const a = (slot * Math.PI) / 6 + (k * 2.0) / r; if (r === 8.0) this.place(`${p}_mark`, i, Math.cos(a) * r, Math.sin(a) * r, Math.atan2(-Math.cos(a), -Math.sin(a)), 1, 1, WHITE, WHITE, r, this.still); else if (tree) this.place(tree, i, Math.cos(a) * r, Math.sin(a) * r, r, 0.75 + ((r * 7) % 1) * 0.3, 0.8 + ((r * 3) % 1) * 0.3, green, WHITE, r, this.still); }
+      // The herds of the steppe graze outside the tents.
+      if (p === 'steppe') for (let k = 0; k < 16; k++) { const a = (k >> 2) * 1.57 + 0.5 + (k % 4) * 0.13, r = 13.4 + ((k * 7) % 5) * 0.55, x = Math.cos(a) * r, z = Math.sin(a) * r, d = this.sim.at(i, x, z); if (P.heightAt(d) < 0.2 || P.roads.some((q) => q.path.some((o) => ground(o, d) < 1.2))) continue; this.place('steppe_horse', i, x, z, k * 2.1, 1.05 + (k % 3) * 0.1, 1.05 + (k % 3) * 0.1, WHITE, WHITE, k / 16, this.still); }
     });
     let n = 0; for (let i = 137; i < P.count && n < 9; i += 1471) { const d = P.dir(i), h = P.heights[i]; if (h < 0.5 || h > 2.4 || P.sites.some((s) => ground(s.c, d) < 16) || P.roads.some((r) => r.path.some((q) => ground(q, d) < 2.5))) continue; n++; const up = new T.Vector3(...d); this.pool('ruin', this.still).add(stand(up.clone().multiplyScalar(R + h), up, new T.Vector3(0.3, 0.8, 0.5).cross(up).normalize(), 1.2), WHITE, WHITE, 0, 0, i / 9000); }
     for (const p of this.still.values()) p.end();
   }
   private parched(town: number, x: number, z: number) { const n = this.sim.s.needs.find((q) => q.kind === 'parched' && q.town === town); return !!n && ground(n.at, this.sim.at(town, x, z)) < 0.5; }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
       if ((town.blessed.wall ?? 0) > this.sim.s.t) for (let i = 0; i < 30; i++) { const a = (i / 30) * 6.2832, x = Math.cos(a) * 12, z = Math.sin(a) * 12, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1))) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 30); }
       for (const b of town.buildings) {
-        const name = b.type === 'house' ? NAMES[b.v % 3] : b.type === 'insula' ? NAMES[3 + (b.v % 2)] : b.type; let tint = WALLS[b.v % WALLS.length].clone();
+        const who = town.people!, name = modelOf(who, b.type, b.v), walls = WALLS[who]; let tint = walls[b.v % walls.length].clone();
         if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.parched(town.id, b.x, b.z) ? 0 : town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
         const g = b.progress, s = 1; const sy = g < 1 ? 0.08 + g * 0.92 : b.type === 'field' ? 0.45 + clamp(this.parched(town.id, b.x, b.z) ? 0 : town.moisture * 1.3) * 0.75 : b.hp < 0.35 && !isSacred(b.type) ? 0.75 : 1;
         this.place(name, town.id, b.x, b.z, b.rot, s, sy, tint, b.type === 'palace' ? new T.Color(realmOf(this.sim, town.id).color) : b.god >= 0 ? this.gods[b.god] : flag, (b.v % 100) / 100);
@@ -109,17 +115,17 @@ export class World {
       if (m.act === 'ride' || (m.act === 'home' && !m.path.length)) { this.ghosts.delete(m.id); continue; } const up = va.set(...m.p); if (up.dot(F) < horizon) { this.ghosts.delete(m.id); continue; }
       const to = vb.copy(up).multiplyScalar(R + Math.max(P.heightAt(m.p), -0.12) + m.alt); let g = this.ghosts.get(m.id); if (!g) { g = { p: to.clone(), f: new T.Vector3(Math.sin(m.face), Math.cos(m.face), 0.3).cross(up).normalize(), seen: 0 }; this.ghosts.set(m.id, g); }
       vc.subVectors(to, g.p); const mv = vc.length(); if (mv > 0.004 && m.alt < 0.1) { vc.addScaledVector(up, -vc.dot(up)); if (vc.lengthSq() > 1e-7) g.f.lerp(vc.normalize(), 1 - Math.exp(-dt * 9)); } else if (m.act === 'worship' || m.act === 'build') { const h = this.faceOf(m); if (h) g.f.lerp(h.sub(g.p).normalize(), dt * 5); }
-      g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const c = col.copy(LINEN[m.id % LINEN.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45); const arms = side.get(m.id); if (arms && !['march', 'siege', 'fight', 'held', 'air'].includes(m.act)) side.delete(m.id);
+      g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const cloth = CLOTH[s.towns[m.town].people!], c = col.copy(cloth[m.id % cloth.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45); const arms = side.get(m.id); if (arms && !['march', 'siege', 'fight', 'held', 'air'].includes(m.act)) side.delete(m.id);
       const sz = (m.age < 16 ? 0.55 + (m.age / 16) * 0.42 : m.job === 'priest' ? 1.1 : 1) * big * (m.id === this.selected ? 1.12 : 1); if (arms && side.has(m.id)) { if (flags++ % 6 === 0) ban.add(stand(vc.copy(g.p).addScaledVector(vb.crossVectors(up, g.f), 0.35), up.clone(), g.f, big * 0.85), arms, arms, 0, 0, seed); if (m.act === 'fight' && Math.random() < dt * 1.6) this.fx.burst(g.p.clone().addScaledVector(up, 0.25), 3, '#ffe9b0', { speed: 1.2, up: 1.2, glow: 1.4, size: 0.09, life: 0.35, gravity: 4 }); // One townsperson stands for a small squad.
         const file = vb.crossVectors(up, g.f).normalize().clone(), squad = m.act === 'held' || m.act === 'air' ? 1 : 3; for (let i = 0; i < squad; i++) sol.add(stand(g.p.clone().addScaledVector(file, [0, 0.3, -0.27][i] * big).addScaledVector(g.f, [0, -0.22, -0.3][i] * big), up.clone(), g.f, sz * 1.02), arms, arms, 0, m.path.length ? 1 : (POSE[m.act] ?? 0), (seed + i * 0.31) % 1, 1.15); continue; }
       if (m.job === 'apostle' && m.god >= 0) { apo.add(stand(g.p, up.clone(), g.f, sz * 1.12), WHITE, this.gods[m.god], 0, m.path.length ? 1 : (POSE[m.act] ?? 0), seed, 1); if (m.act === 'preach' && Math.random() < dt * 3) this.fx.spark(g.p.clone().addScaledVector(up, 0.6 * big), up.clone().multiplyScalar(0.4), this.gods[m.god].clone().multiplyScalar(1.7), 0.12 * big, 1, 0.8); continue; }
       if (m.job === 'soldier' && m.god >= 0) { sol.add(stand(g.p, up.clone(), g.f, sz * 1.02), this.gods[m.god], this.gods[m.god], 0, m.path.length ? 1 : 0, seed, 1); continue; }
       if (m.prophet && m.god >= 0) { c.copy(WHITE); if (Math.random() < dt * 9) this.fx.spark(g.p.clone().addScaledVector(up, 0.62 * big), new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).addScaledVector(up, 0.5).multiplyScalar(0.5), this.gods[m.god].clone().multiplyScalar(1.8), 0.13 * big, 1.1, 0.9); }
-      (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.8 : 1);
+      (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.4 : m.path.length ? 0.62 : 1);
     }
     a.end(); b.end(); sol.end(); apo.end(); ban.end();
     // A wolf paces round whoever it has found.
-    const wolf = this.pool('wolf'); wolf.begin(); if (far < 70) for (const n of s.needs) if (n.kind === 'wolves') { const m = this.sim.mortal(n.who); if (!m || m.act !== 'lost') continue; const up = new T.Vector3(...m.p), e = new T.Vector3(0.3, 0.8, 0.5).cross(up).normalize(), f = new T.Vector3().crossVectors(up, e); for (let i = 0; i < 2; i++) { const w = U.uTime.value * (0.5 + i * 0.13) + n.id + i * 2.6, r = 1.05 + i * 0.35, d = up.clone().addScaledVector(e, (Math.cos(w) * r) / R).addScaledVector(f, (Math.sin(w) * r) / R).normalize(), front = e.clone().multiplyScalar(-Math.sin(w)).addScaledVector(f, Math.cos(w)); front.addScaledVector(d, -front.dot(d)).normalize(); wolf.add(stand(d.clone().multiplyScalar(R + P.surface([d.x, d.y, d.z]) + Math.abs(Math.sin(w * 9)) * 0.02), d, front, 1.15 * big), WHITE, WHITE, 0, 0, i * 0.4); } } wolf.end();
+    const wolf = this.pool('wolf'); wolf.begin(); for (const id of this.acts.wolves.keys()) if (!s.needs.some((n) => n.kind === 'wolves' && n.who === id)) this.acts.wolves.delete(id); if (far < 70) for (const n of s.needs) if (n.kind === 'wolves') { const m = this.sim.mortal(n.who); if (!m || m.act !== 'lost') continue; const up = new T.Vector3(...m.p), e = new T.Vector3(0.3, 0.8, 0.5).cross(up).normalize(), f = new T.Vector3().crossVectors(up, e); for (let i = 0; i < 1; i++) { const w = U.uTime.value * (0.5 + i * 0.13) + n.id + i * 2.6, r = 1.05 + i * 0.35, d = up.clone().addScaledVector(e, (Math.cos(w) * r) / R).addScaledVector(f, (Math.sin(w) * r) / R).normalize(), front = e.clone().multiplyScalar(-Math.sin(w)).addScaledVector(f, Math.cos(w)); front.addScaledVector(d, -front.dot(d)).normalize(); this.acts.wolves.set(n.who, [d.x, d.y, d.z]); wolf.add(stand(d.clone().multiplyScalar(R + P.surface([d.x, d.y, d.z]) + Math.abs(Math.sin(w * 9)) * 0.02), d, front, 1.35 * big), WHITE, WHITE, 0, 0, i * 0.4); } } wolf.end();
     for (const n of ['mule', 'cart', 'caravan', 'meteor']) this.pool(n).begin(); const dyn = { tree: this.pool('tree_a', this.loose), rock: this.pool('rock', this.loose) }; dyn.tree.begin(); dyn.rock.begin();
     for (const v of s.vehicles) { const up = va.set(...v.p), to = vb.copy(up).multiplyScalar(R + Math.max(0.05, P.heightAt(v.p)) + v.alt); let g = this.carts.get(v.id); if (!g) { g = { p: to.clone(), f: new T.Vector3(...v.face), seen: 0 }; this.carts.set(v.id, g); } g.p.lerp(to, v.act === 'held' ? 1 : k); g.f.lerp(vc.set(...v.face).normalize(), 1 - Math.exp(-dt * 6)); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const u2 = up.clone(); if (v.act === 'stuck') u2.addScaledVector(vc.crossVectors(up, g.f), 0.5).normalize(); this.pool(v.kind).add(stand(g.p, u2, g.f, 1.3 * (1 + smooth(30, 90, far) * 0.6)), v.mission >= 0 ? this.gods[v.mission] : LINEN[v.tint % LINEN.length], WHITE, 0, 0, (v.id % 50) / 50); }
     for (const q of s.bodies) { if (q.kind === 'person' || q.kind === 'vehicle') continue; const p = new T.Vector3(...q.pos), up = p.clone().normalize(), f = new T.Vector3(0.3, 0.5, 0.8).cross(up).normalize(); if (!q.held) { f.applyAxisAngle(up, q.age * 3); up.applyAxisAngle(f, q.age * (q.kind === 'meteor' ? 1.4 : 4)); } const n = q.kind === 'meteor' ? this.pool('meteor') : q.kind === 'tree' ? dyn.tree : dyn.rock; f.addScaledVector(up, -f.dot(up)).normalize(); n.add(stand(p, up, f, q.s * (q.kind === 'meteor' ? 1 + smooth(40, 150, far) * 1.6 : 1.15)), WHITE, WHITE, 0, 0, 0.5); if (q.kind === 'meteor') { for (let i = 0; i < 3; i++) this.fx.spark(p.clone().add(new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5)), new T.Vector3(...q.vel).multiplyScalar(-0.12), new T.Color(i ? '#ff8a3a' : '#ffd27a').multiplyScalar(1.7), 1.2 + far * 0.02, 1, 0.8, 0, -0.5); } }
@@ -131,16 +137,17 @@ export class World {
   private zones(dt: number, t: number) {
     const live = new Set<number>();
     for (const z of this.sim.s.zones) {
-      live.add(z.id); let e = this.zoneFx.get(z.id); const at = this.fx.on(z.at), up = at.clone().normalize(), fade = Math.min(1, z.t * 1.2, Math.max(0, (z.dur - z.t) * 1.2));
-      if (!e) { const o = this.zoneMesh(z); if (!o) { this.motes(z, at, dt); continue; } e = { g: o, kind: z.kind }; this.zoneFx.set(z.id, e); this.scene.add(o); }
-      e.g.matrixAutoUpdate = false; e.g.matrix.copy(stand(at, up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), 1)); if (z.kind === 'flood') { const h = R + this.sim.planet.surface(z.at) - 0.3 + fade * (0.75 + Math.sin(t * 2.2) * 0.05); e.g.matrix.copy(stand(new T.Vector3(), up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), h)); if (Math.random() < 0.5) this.fx.burst(this.fx.on(z.at, 0.5), 2, '#e6fbff', { speed: 4, up: 3, size: 0.24, life: 0.8, gravity: 9, spread: z.r * 0.8 }); } e.g.matrixWorldNeedsUpdate = true;
-      e.g.traverse((o) => { const u = ((o as T.Mesh).material as T.ShaderMaterial)?.uniforms?.uA; if (u) u.value = fade * (e!.kind === 'twister' ? 1 : 0.6); if (o.name === 'cloud') { const q = (o.userData.s as number) * (0.3 + fade * 0.7); o.scale.setScalar(q); } });
+      live.add(z.id); let e = this.zoneFx.get(z.id); const at = this.fx.on(z.at), up = at.clone().normalize(), fade = Math.min(1, z.t * 1.2, Math.max(0, (z.dur - z.t) * 1.2)), come = z.wait ? 1 - z.wait / FALL[z.kind]! : Math.min(1, Math.max(0, (z.dur - z.t) * 1.2)), small = z.kind === 'drizzle' ? 0.42 : 1;
+      if (!e) { const o = this.zoneMesh(z); if (!o) { if (!z.wait) this.motes(z, at, dt); continue; } e = { g: o, kind: z.kind }; this.zoneFx.set(z.id, e); this.scene.add(o); }
+      e.g.matrixAutoUpdate = false; e.g.matrix.copy(stand(at, up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), small)); if (z.kind === 'flood') { const h = R + this.sim.planet.surface(z.at) - 0.3 + fade * (0.75 + Math.sin(t * 2.2) * 0.05); e.g.matrix.copy(stand(new T.Vector3(), up, vb.set(0.2, 0.5, 0.8).cross(up).normalize().clone(), h)); if (Math.random() < 0.5) this.fx.burst(this.fx.on(z.at, 0.5), 2, '#e6fbff', { speed: 4, up: 3, size: 0.24, life: 0.8, gravity: 9, spread: z.r * 0.8 }); } e.g.matrixWorldNeedsUpdate = true;
+      e.g.traverse((o) => { const u = ((o as T.Mesh).material as T.ShaderMaterial)?.uniforms?.uA; if (u) u.value = fade * (e!.kind === 'twister' ? 1 : e!.kind === 'drizzle' ? 0.85 : 0.6); if (o.name === 'cloud') { const q = (o.userData.s as number) * come; o.scale.setScalar(q); } });
       if (z.kind === 'twister') for (let i = 0; i < 2; i++) this.fx.burst(at, 1, '#a89878', { speed: 3, up: 3, size: 0.6, life: 1, gravity: -1, alpha: 0.5, spread: 1 }); this.motes(z, at, dt);
     }
     for (const [id, e] of this.zoneFx) if (!live.has(id)) { this.scene.remove(e.g); this.zoneFx.delete(id); }
     void t;
   }
-  private zoneMesh(z: Zone) {
+  private zoneMesh(z: Zone): T.Object3D | null {
+    if (z.kind === 'drizzle') return this.zoneMesh({ ...z, kind: 'rain', r: z.r / 0.42 });
     if (z.kind === 'rain' || z.kind === 'tempest') { const g = new T.Group(); g.add(rainMesh(z.r)); if (z.kind === 'tempest') { /* darker */ } for (let i = 0; i < 6; i++) { const c = new T.Mesh(this.models.cloud.geo, this.cloudMat), a = (i / 5) * 6.28; c.name = 'cloud'; c.userData.s = i ? 2.1 : 2.7; c.position.set(i ? Math.cos(a) * z.r * 0.58 : 0, 5.6 + (i % 2) * 0.4, i ? Math.sin(a) * z.r * 0.58 : 0); c.rotation.y = i * 1.3; g.add(c); } return g; }
     if (z.kind === 'twister') return twisterMesh(); if (z.kind === 'flood') { const m = new T.Mesh(new T.SphereGeometry(1, 56, 14, 0, 6.2832, 0, (z.r * 1.18) / R), new T.MeshStandardMaterial({ color: '#4fa9bd', transparent: true, opacity: 0.72, roughness: 0.15, depthWrite: false })); m.name = 'flood'; return m; } return null;
   }
@@ -161,6 +168,7 @@ export class World {
       case 'spoke': fx.pulse(e.at, 0.1, 1.6, this.gods[YOU], 1); fx.burst(fx.on(e.at, 1.1), 7, e.reply === 'scared' ? '#9fb4c8' : this.gods[YOU], { speed: 0.4, up: 0.1, glow: 1.5, size: 0.12, life: 0.9, gravity: 0 }); break;
       case 'strike': fx.bolt(e.at, this.gods[e.god]); this.rig.shake = Math.min(1, this.rig.shake + 0.55 * this.near(e.at)); break;
       case 'impact': { const p = fx.on(e.at, 0.1), big = e.kind === 'meteor' ? 3 : clamp(e.speed / 14, 0.2, 1.6); fx.burst(p, 8 + big * 16, '#c9b48a', { speed: 1.5 + big * 2, up: 1.5 + big * 1.5, size: 0.35 * big + 0.12, life: 0.9, gravity: 4, alpha: 0.75, grow: 0.7 }); if (e.speed > 8) this.rig.shake = Math.min(1, this.rig.shake + 0.25 * big * this.near(e.at)); if (e.kind === 'meteor') { fx.burst(p, 90, '#ff9a42', { speed: 9, up: 8, glow: 2.2, size: 0.5, life: 1.4, gravity: 10 }); fx.pulse(e.at, 1, 14, '#ffb46a', 1.2); if (!fx.reduceFlash) { fx.flash.position.copy(p).multiplyScalar(1.06); fx.flash.intensity = 600; } } break; }
+      case 'eased': this.acts.eased(e); break;
       case 'splash': fx.burst(fx.on(e.at, 0.05), 34, '#d8f3ff', { speed: 1.6, up: 5, size: 0.26, life: 0.9, gravity: 12 }); fx.pulse(e.at, 0.2, 3.4, '#e6fbff', 0.9); break;
       case 'convert': { const m = this.sim.mortal(e.id); if (m) { const p = fx.on(m.p, 0.4 + m.alt); fx.burst(p, 7, this.gods[e.god], { speed: 0.5, up: 1.3, glow: 1.7, size: 0.13, life: 1, gravity: 0 }); } break; }
       case 'death': fx.burst(fx.on(e.at, 0.2), 12, '#e8ecff', { speed: 0.3, up: 1.4, size: 0.16, life: 1.7, gravity: -0.4, alpha: 0.7 }); break;
@@ -187,7 +195,7 @@ export class World {
     let i = 0; for (const g of s.gods) for (const q of this.sim.reaches(g.id)) if (i < REACHES) { G.uReach.value[i].set(q.d[0], q.d[1], q.d[2], q.r); G.uReachG.value[i++] = g.id; } for (; i < REACHES; i++) G.uReach.value[i].w = -1;
     this.gods.forEach((c, k) => G.uGodCol.value[k].copy(c)); G.uShow.value += ((this.overlay === 1 ? 1 : 0) - G.uShow.value) * Math.min(1, dt * 6); G.uRealms.value += ((this.overlay === 2 ? 1 : 0) - G.uRealms.value) * Math.min(1, dt * 6); s.realms.forEach((q) => q.towns.forEach((i) => { G.uRealmC.value[i].set(q.color); G.uRealmI.value[i] = q.id; })); s.towns.forEach((q, k) => { const c = this.sim.planet.sites[k].c; G.uTown.value[k].set(c[0], c[1], c[2], q.moisture < 0.42 ? (0.42 - q.moisture) * 3 : (0.62 - q.moisture) * 1.6 * (q.moisture > 0.62 ? 1 : 0)); });
     if (this.dirty ? t - this.lastBuild > 0.15 : t - this.lastBuild > 1.2) this.buildings(t); if (this.treesDirty || this.treeAt.distanceTo(F) * R > 3 + rig.dist * 0.08 || Math.abs(this.treeDist - rig.dist) > this.treeDist * 0.2) this.trees();
-    this.crowd(dt); this.zones(dt, t); this.wardsAndBeams(dt); this.ambient(dt, t);
+    this.crowd(dt); this.zones(dt, t); this.acts.frame(speed ? dt * Math.min(speed, 3) : 0, rig.dist); this.wardsAndBeams(dt); this.ambient(dt, t);
     this.beast.update(dt, t, s.guardian, R + this.sim.planet.surface(s.guardian.p), nature(this.sim), rig.cam.position); this.fx.update(dt);
     if (this.omenT > 0) { this.omenT -= dt; this.omen.visible = true; this.omen.mat.opacity = Math.min(1, this.omenT, 7 - this.omenT); this.omen.quaternion.copy(rig.cam.quaternion); this.omen.rotateZ(t * 0.2); } else this.omen.visible = false;
     if (this.quality >= 1) this.composer.render(dt); else this.gl.render(this.scene, rig.cam);

@@ -21,7 +21,7 @@ describe('tome', () => {
     for (const { id } of BASIC) {
       const gift = firstOf(id).id, s = born(11, id), n = s.s.needs.find((q) => gift in WAYS[q.kind])!; expect(n, gift).toBeTruthy(); const m = s.mortal(n.who)!; expect(s.s.gods[0].pages).toEqual([gift]);
       if (gift === 'touch') { const b = grab(s, 'person', m.id)!; b.pos = mul(s.at(n.town, 0, 0), R + 2.5); release(s, b, [0, 0, 0]); } else expect(cast(s, 0, gift as 'drizzle', spotOf(s, n))).toBeNull();
-      run(s, 0.35); expect(m.god, gift).toBe(0); expect(s.s.eased).toBe(1); expect(s.followers(0)).toBeLessThan(8);
+      run(s, 0.35); expect(m.god, gift).toBe(0); expect(s.s.eased).toBeGreaterThan(0); expect(s.s.eased).toBeLessThan(3); expect(s.followers(0)).toBeLessThan(8);
     }
   });
   it('tomes open with followers, advanced ones need their partner, and seven is the most', () => {

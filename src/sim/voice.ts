@@ -45,7 +45,7 @@ export const seats = (sim: Sim) => (sim.s.gods[YOU].peak < 1 && sim.followers(YO
 export const apostles = (sim: Sim) => sim.s.mortals.filter((m) => m.job === 'apostle');
 export function naming(sim: Sim, m: Mortal): { ok: boolean; why: string } | null {
   if (m.god !== YOU || m.job === 'apostle') return null; const n = apostles(sim).length, k = seats(sim);
-  const why = m.age < 16 ? 'Too young' : m.job === 'priest' ? 'Priests stay with their temple' : m.archon ? 'They already lead the town' : !sim.near(m) ? 'Not just now' : n >= k ? (k >= 12 ? 'You have twelve' : `Your next apostle comes at ${k * 15} followers`) : ''; return { ok: !why, why };
+  const why = m.age < 16 ? 'Too young' : m.job === 'priest' ? 'Priests stay with their temple' : m.archon ? 'They already lead the town' : !sim.near(m) ? 'Not just now' : n >= k ? (k >= 12 ? 'You have twelve' : (k ? `Your next apostle comes at ${k * 15} followers` : 'You need a follower first')) : ''; return { ok: !why, why };
 }
 export function ordain(sim: Sim, m: Mortal): boolean {
   if (!naming(sim, m)?.ok) return false; m.job = 'apostle'; m.work = 0; m.faith[YOU] = 100; m.order = { do: 'preach', town: m.town }; m.path = []; m.act = 'cheer'; m.until = sim.s.t + 3; const n = apostles(sim).length;

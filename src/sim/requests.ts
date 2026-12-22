@@ -62,7 +62,7 @@ export function request(sim: Sim, g: number, t: Town, ask: Ask, dest = -1): bool
     sim.tell(`${t.name} agrees to build a ${v.name.toLowerCase()} to ${god.name}.`, g === YOU ? 'you' : 'rival', sim.at(t.id, 0, 0));
     for (const m of sim.people(t.id)) if (m.god === g && sim.near(m) && m.act !== 'build') m.until = Math.min(m.until, m.path.length ? m.until : s.t);
   } else if (ask === 'festival') {
-    if (g === YOU) deed(sim, 0, 3, 'Gave a festival'); t.festival = s.t + 1.6 * MONTH; t.festivalGod = g; t.refusedAt = s.t; if (!knows(sim, 'feast', g)) t.food -= 12; for (const m of sim.people(t.id)) if (!m.path.length && sim.near(m)) m.until = s.t + sim.rng.range(0, 2);
+    if (g === YOU) deed(sim, 0, 3, 'Gave a festival'); t.festival = s.t + 1.6 * MONTH; t.festivalGod = g; t.care = Math.min(1, t.care! + (t.people === 'coast' ? 0.6 : 0.25)); if (t.care > 0.66) for (const c of s.crises) if (!c.done && c.kind === 'want' && c.town === t.id) c.helper = g; t.refusedAt = s.t; if (!knows(sim, 'feast', g)) t.food -= 12; for (const m of sim.people(t.id)) if (!m.path.length && sim.near(m)) m.until = s.t + sim.rng.range(0, 2);
     sim.tell(`${t.name} holds a festival for ${god.name}.`, g === YOU ? 'you' : 'rival', sim.at(t.id, 0, 0));
   } else if (ask === 'army') {
     const a = realmOf(sim, t.id), to = s.towns[dest]; if (!to || !marks(sim, t).includes(to)) return false; god.wrath += 5; if (g === YOU) deed(sim, -2, -4, 'Sent people to war'); return declare(sim, a, realmOf(sim, dest), g, { from: t.id, to: dest, men: soldiers(sim, g, t) });

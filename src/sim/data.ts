@@ -1,4 +1,4 @@
-import type { CrisisKind, MiracleId, TownKind, Trait } from './types';
+import type { CrisisKind, MiracleId, Trait } from './types';
 
 export interface MiracleDef {
   id: MiracleId; name: string; cost: number; r: number; dur: number;
@@ -54,15 +54,6 @@ export const LEVELS = [
 /** Shown under the new rank. */
 export const UNLOCKS = ['', 'People tell each other about you.', 'They meet at night to say your name.', 'Children are born into it.', 'Kings swear by you.', 'There is nothing above you now.'];
 
-export const TOWNS: { name: string; kind: TownKind }[] = [
-  { name: 'Lykaia', kind: 'farm' }, { name: 'Halia', kind: 'port' }, { name: 'Korinda', kind: 'smiths' },
-  { name: 'Selenos', kind: 'scholars' }, { name: 'Tarsippe', kind: 'market' },
-];
-export const KIND_LABEL: Record<TownKind, string> = { farm: 'Farm town', port: 'Harbour town', smiths: 'Town of smiths', scholars: 'Town of scholars', market: 'Crossroads town' };
-
-export const FIRST = ('Aldric Myra Iason Petra Doros Lyra Oskan Wrenna Mattias Ione Kleon Ada Hektor Nerissa Felix Iris Emil Sanna Rhea Leto Lucan Amara Darius Elpis Bram Zoe Idas Maren ' +
-  'Pavlos Thea Omiros Kleio Anton Nadia Silas Rhoda Kyros Dalia Markos Phaedra Theon Imina Rolan Lena Hesper Juno Viktor Maia Cyrus Kallia Nikon Asha Brutus Hanna Ivo Selma Damon Orla Milo Kora').split(' ');
-export const LAST = 'Argyros Halcyon Okean Lindos Marathe Kosta Varro Quillon Osiras Bronte Satyra Maro Haddas Pikros Rhodes Kastell Dunnos Ionides Strabo Falko Nairos Bellos Orten Vossos Kaias Thorne Vitrus'.split(' ');
 export const TRAITS: Trait[] = ['devout', 'skeptic', 'timid', 'brave', 'loyal', 'curious', 'kind', 'restless'];
 export const TRAIT_LINE: Record<Trait, string> = {
   devout: 'Faith comes easily', skeptic: 'Hard to impress', timid: 'Quick to fear', brave: 'Hard to frighten',
@@ -75,7 +66,8 @@ export const RIVALS = [
 ];
 
 /** Prayers as people would text them. */
-export const PRAYERS: Record<CrisisKind, { title: string; lines: string[]; tip: string }> = {
+/** What a people lives for has its own words, in peoples.ts. */
+export const PRAYERS: Record<Exclude<CrisisKind, 'want'>, { title: string; lines: string[]; tip: string }> = {
   drought: { title: 'Drought', tip: 'Bring water, stone or good advice', lines: ['Forty days without rain. The barley is dying. Does anyone hear us?', 'We carry water to the fields by hand, and it is not enough. Please.'] },
   fire: { title: 'Fire', tip: 'Water, stone or courage', lines: ['Fire! The buckets are empty. Help us!', 'It is spreading to the next house. Somebody do something!'] },
   sickness: { title: 'Sickness', tip: 'Heal, cool or feed the sick', lines: ['Half my street has the fever, and now the healer has it too.', 'My son can\'t get out of bed. No herb helps.'] },

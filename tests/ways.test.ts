@@ -6,7 +6,7 @@ import { start } from '../src/sim/crises';
 import { KINDS, canEase, spawnNeed, spotOf } from '../src/sim/needs';
 import { BASIC, BOOK, LEAF, firstOf } from '../src/sim/tome';
 import { HOW, TOWN_WAYS, WAYS } from '../src/sim/ways';
-import { MONTH, YOU, type CrisisKind } from '../src/sim/types';
+import { MONTH, YOU } from '../src/sim/types';
 import { mul } from '../src/sim/vec';
 import { born, make, run } from './help';
 
@@ -15,7 +15,7 @@ describe('many ways to answer', () => {
     const basic = (id: string) => { const b = BOOK[LEAF[id].book]; return b.from ?? b.id; };
     for (const k of KINDS) { expect(new Set(Object.keys(WAYS[k]).map(basic)).size, k).toBeGreaterThanOrEqual(6); for (const w of Object.keys(WAYS[k])) expect(HOW[w], w).toBeTruthy(); }
     const reach = BASIC.map((b) => [b.id, KINDS.filter((k) => firstOf(b.id).id in WAYS[k]).length] as const); console.log('REACH', reach.map((q) => q.join(' ')).join(', ')); for (const [id, n] of reach) if (id !== 'faith') expect(n, id).toBeGreaterThanOrEqual(8);
-    for (const c of Object.keys(TOWN_WAYS) as CrisisKind[]) expect(Object.keys(TOWN_WAYS[c]).length, c).toBeGreaterThanOrEqual(4);
+    for (const c of Object.keys(TOWN_WAYS) as (keyof typeof TOWN_WAYS)[]) expect(Object.keys(TOWN_WAYS[c]).length, c).toBeGreaterThanOrEqual(4);
   });
   it('every miracle that should help a trouble really does', () => {
     for (const k of KINDS) for (const w of Object.keys(WAYS[k])) { if (!LEAF[w].miracle) continue; let ok = false; for (let seed = 1; seed < 9 && !ok; seed++) { const s = make(seed); run(s, 0.1); s.s.needs = []; const n = spawnNeed(s, seed % 5, k); if (!n) continue; s.s.gods[0].essence = 300; expect(cast(s, 0, w as 'bolt', spotOf(s, n)), `${k}:${w}`).toBeNull(); run(s, 0.3); ok = !s.s.needs.includes(n); } expect(ok, `${k}:${w}`).toBe(true); }

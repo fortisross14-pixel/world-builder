@@ -10,20 +10,24 @@ export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | '
 export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
 export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier' | 'apostle';
 export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard' | 'preach';
-export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace';
-export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor' | 'downpour';
+export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace' | 'work' | 'market' | 'workshop' | 'baths';
+export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor' | 'downpour' | 'want';
 export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel' | 'goat' | 'well' | 'choice' | 'thirst' | 'blaze' | 'soaked' | 'wolves';
 /** One person's small trouble. */
 export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
 export interface Realm { id: number; name: string; capital: number; towns: number[]; ruler: number; crowned: boolean; color: string; law: { faith: number; ban: number[]; grain: boolean }; asked: number; since: number }
 export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number }
+/** The peoples of the world, described in peoples.ts. */
+export type People = 'coast' | 'river' | 'steppe' | 'north' | 'stars';
 export type TownKind = 'farm' | 'port' | 'smiths' | 'scholars' | 'market';
 
 export interface God {
   id: number; name: string; title: string; color: string;
   /** Rivals come later. */
   arrived: boolean; since: number;
+  /** Rivals only: when they may next win somebody over by helping them. */
+  rested?: number;
   essence: number; divinity: number; level: number;
   /** Running totals of kind and cruel acts. */
   mercy: number; wrath: number;
@@ -53,6 +57,8 @@ export interface Building {
 export interface News { god: number; love: number; fear: number; left: number; hop: number; text: string }
 export interface Town {
   id: number; name: string; kind: TownKind; buildings: Building[];
+  /** Who lives here, and how well they have what they live for, from 0 to 1. `cared` is when you last filled it. */
+  people?: People; care?: number; cared?: number;
   food: number; materials: number; moisture: number; wet: number; flowing: boolean;
   novelty: Record<string, number>; blessed: Record<string, number>;
   news: News[]; festival: number; festivalGod: number;
@@ -74,6 +80,8 @@ export interface Crisis {
 }
 export interface Zone {
   id: number; kind: MiracleId; god: number; at: V3; r: number; t: number; dur: number; tick: number; hits: number[]; aim: V3;
+  /** Seconds until it reaches the ground, and the person it is meant for. */
+  wait?: number; who?: number;
 }
 export interface Guardian {
   awake: boolean; name: string; p: V3; path: number[]; pi: number; act: string; until: number; target: number; town: number;
@@ -97,7 +105,7 @@ export type Ev =
   | { e: 'solved'; id: number; god: number }
   | { e: 'failed'; id: number }
   | { e: 'level'; level: number }
-  | { e: 'eased'; at: V3; id: number; text: string }
+  | { e: 'eased'; at: V3; id: number; text: string; need: NeedKind; way: string }
   | { e: 'shrug'; at: V3 }
   | { e: 'rite'; id: string; town: number; at: V3; dark: boolean }
   | { e: 'soul'; from: string; to: string }

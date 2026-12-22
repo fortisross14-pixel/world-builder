@@ -4,6 +4,7 @@
   import { BASIC, BOOK, BOOKS, GATE, LEAF, SLOTS, TOME, leavesOf, readIn, shelf, standing } from '../sim/tome';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
+  import Tabs from './Tabs.svelte';
   let { game }: { game: Game } = $props();
   let pick = $state(''), over = $state(''), sure = $state(false);
   // Reading `ui` here is what makes the page redraw when something is learnt or earned.
@@ -26,6 +27,7 @@
 {/snippet}
 <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
   <div class="slab tome" role="dialog" aria-label="The Tomes" style:--you={ui.gods[0]?.color}>
+    <Tabs {game} />
     <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight to spend</p>
       <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><small>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `Next tome at ${ui.nextSlot} followers` : ''}</small>
       <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>

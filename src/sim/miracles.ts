@@ -3,10 +3,9 @@ import { MIRACLES } from './data';
 import { INFO } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
-import { ease } from './needs';
-import { pitch } from './crises';
+import { aimed, ease, spotOf } from './needs';
+import { easing, pitch, tend } from './crises';
 import { deed, slew } from './soul';
-import { TOWN_WAYS } from './ways';
 import { settle, unfit } from './found';
 import { calm, finish } from './realms';
 import { knows } from './tome';
@@ -38,13 +37,16 @@ const recruits = (sim: Sim, town: number, g: number) => sim.people(town).filter(
 const chosen = (sim: Sim, at: V3, g: number) => sim.s.mortals.filter((m) => m.god === g && !m.prophet && m.age > 15 && m.job !== 'soldier' && sim.near(m) && ground(m.p, at) < 1.4).sort((a, b) => ground(a.p, at) - ground(b.p, at))[0];
 const recentDead = (sim: Sim, town: number) => sim.s.towns[town].graves.filter((q) => sim.s.t - q.t < 8 * MONTH);
 
+/** Seconds a miracle takes to come down. You see it travel, and only then does it do its work. */
+export const FALL: Partial<Record<MiracleId, number>> = { drizzle: 1.2, rain: 0.8, sprout: 1, bloom: 0.6, cut: 1, stones: 1.1, catch: 1, soothe: 0.9, heal: 0.7, whisper: 0.9, sign: 0.9, courage: 0.9, counsel: 0.9, dream: 0.6, clouds: 0.5, shoal: 0.6 };
+const PERSONAL: MiracleId[] = ['soothe', 'whisper', 'sign', 'courage', 'counsel'];
 export function cast(sim: Sim, g: number, k: MiracleId, where: V3): string | null {
   if (!knows(sim, k, g)) return 'You do not have that power';
   const no = blocked(sim, g, k, where); if (no) return no;
   const s = sim.s, def = MIRACLES[k], t = sim.townAt(where, 14);
   const at = def.town && t ? sim.planet.sites[t.id].c : where;
   const god = s.gods[g]; god.essence -= sim.cost(g, k, where); god.miracles++;
-  s.zones.push({ id: s.nextId++, kind: k, god: g, at, r: def.r, t: 0, dur: def.dur * ((k === 'rain' || k === 'drizzle') && knows(sim, 'climate', g) ? 1.5 : 1), tick: 0, hits: [], aim: at });
+  s.zones.push({ id: s.nextId++, kind: k, god: g, at, r: def.r, t: 0, dur: def.dur * ((k === 'rain' || k === 'drizzle') && knows(sim, 'climate', g) ? 1.5 : 1), tick: 0, hits: [], aim: at, ...(FALL[k] ? { wait: FALL[k], who: aimed(sim, k, at, def.r) || (PERSONAL.includes(k) ? (s.mortals.filter((m) => m.act !== 'ride' && ground(m.p, at) < def.r).sort((a, b) => (k === 'soothe' ? Number(b.sick) - Number(a.sick) : 0) || ground(a.p, at) - ground(b.p, at))[0]?.id ?? 0) : 0) } : {}) });
   sim.emit({ e: 'cast', kind: k, god: g, at, r: def.r });
   if (g === YOU) s.guardian.saw = s.t;
   return null;
@@ -53,7 +55,7 @@ export function cast(sim: Sim, g: number, k: MiracleId, where: V3): string | nul
 export function aid(sim: Sim, kind: CrisisKind, town: number, g: number) { for (const c of sim.s.crises) if (!c.done && c.kind === kind && c.town === town) c.helper = g; }
 
 export function strike(sim: Sim, g: number, at: V3, power = 1) {
-  sim.emit({ e: 'strike', at, god: g }); const t = sim.townAt(at, 13), name = sim.s.gods[g].name; if (power >= 1 && ease(sim, 'bolt', at, 2.2, g)) return;
+  sim.emit({ e: 'strike', at, god: g }); const t = sim.townAt(at, 13), name = sim.s.gods[g].name, dead = t?.buildings.find((b) => b.type === 'spring' && b.hp < 0.36); if (!(dead && ground(sim.at(t!.id, dead.x, dead.z), at) < 2.3) && power >= 1 && ease(sim, 'bolt', at, 2.2, g)) return;
   if (t) {
     const spring = t.buildings.find((b) => b.type === 'spring')!; const pd = sim.at(t.id, spring.x, spring.z);
     if (ground(pd, at) < 2.3 && spring.hp < 0.36) {
@@ -68,6 +70,10 @@ export function strike(sim: Sim, g: number, at: V3, power = 1) {
 export function stepZones(sim: Sim, dt: number) {
   const s = sim.s;
   for (const z of [...s.zones]) {
+    if (z.wait) {
+      // It follows whoever it was sent to until it lands.
+      const m = z.who ? sim.mortal(z.who) : undefined; if (m) { const n = s.needs.find((q) => q.who === m.id); z.at = z.aim = n ? spotOf(sim, n) : m.p; } z.wait = Math.max(0, z.wait - dt); if (z.wait > 1e-6) continue; z.wait = 0;
+    }
     const first = z.t === 0; z.t += dt; z.tick += dt;
     if (first) begin(sim, z);
     if (z.kind === 'twister') { const g = ground(z.at, z.aim); if (g > 0.05) z.at = nlerp(z.at, z.aim, Math.min(1, (3.2 * dt) / g)); }
@@ -80,7 +86,7 @@ function begin(sim: Sim, z: Zone) { return sim.by('miracle', () => beginNow(sim,
 function beginNow(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 13);
   const near = (r = z.r) => s.mortals.filter((m) => m.act !== 'ride' && ground(m.p, z.at) < r);
-  const helped = pitch(sim, z.kind, z.at, z.r, g), shrug = (n: number) => { if (!n && !helped && g === YOU) sim.emit({ e: 'shrug', at: z.at }); };
+  const helped = pitch(sim, z.kind, z.at, z.r, g), cared = tend(sim, z.kind, z.at, g); if (z.kind === 'drizzle' && (helped || cared)) z.hits.push(2); const shrug = (n: number) => { if (!n && !helped && !cared && g === YOU) sim.emit({ e: 'shrug', at: z.at }); };
   switch (z.kind) {
     case 'soothe': { const m = near(z.r).sort((a, b) => (b.sick ? 1 : 0) - (a.sick ? 1 : 0) || ground(a.p, z.at) - ground(b.p, z.at))[0]; let n = ease(sim, 'soothe', z.at, z.r, g); if (m?.sick || (m && m.health < 0.7)) { n++; m.sick = false; m.health = 1; sim.sway(m, g, 16); sim.note(m, 'Something took the fever away'); if (t) aid(sim, 'sickness', t.id, g); } shrug(n); break; }
     case 'whisper': case 'sign': case 'courage': case 'counsel': { const n = ease(sim, z.kind, z.at, z.r, g), m = near(z.r).sort((a, b) => ground(a.p, z.at) - ground(b.p, z.at))[0]; if (!n && m) { const fresh = t ? Math.max(0, 1 - (t.novelty[`${g}:whisper`] ?? 0)) : 1; if (t) t.novelty[`${g}:whisper`] = Math.min(0.9, (t.novelty[`${g}:whisper`] ?? 0) + 0.22); sim.sway(m, g, 9 * fresh); sim.note(m, { whisper: 'Heard a voice, and nobody there', sign: 'Saw a light over my head', courage: 'Felt suddenly brave, for no reason', counsel: 'Suddenly saw things clearly' }[z.kind]); } shrug(n || (m ? 1 : 0)); break; }
@@ -94,8 +100,8 @@ function beginNow(sim: Sim, z: Zone) {
       sim.spectacle(g, z.at, z.r + 4, hurt.size ? 7 : 2, 0, `Saw ${name} heal people`, 'heal', (m: Mortal) => (hurt.has(m.id) ? 3.4 : 1)); break;
     }
     case 'bolt': if (helped) { sim.emit({ e: 'strike', at: z.at, god: g }); break; } strike(sim, g, z.at); if (knows(sim, 'chain', g)) { const f = frame(z.at), a = sim.rng.range(0, 6.28); for (const k of [0, 2.4]) strike(sim, g, toDir({ c: z.at, ...f }, Math.cos(a + k) * 3.2, Math.sin(a + k) * 3.2), 0.6); } break;
-    case 'cut': { const n = ease(sim, 'cut', z.at, z.r + 1.2, g); if (t) { t.materials = Math.min(120, t.materials + 3); sim.emit({ e: 'give', at: z.at, text: '+3 stone' }); if (!n) sim.spectacle(g, z.at, 4, t.materials < 10 ? 5 : 1.2, 0, 'Saw a cut stone where there was none', 'cut'); } else shrug(n); break; }
-    case 'catch': { const n = ease(sim, 'catch', z.at, z.r + 0.8, g); if (t) { t.food += 3; sim.emit({ e: 'give', at: z.at, text: '+3 food' }); if (!n) sim.spectacle(g, z.at, 4, t.food < 10 ? 5 : 1.2, 0, 'Found wet fish on a dry step', 'catch'); } else shrug(n); break; }
+    case 'cut': { sim.emit({ e: 'impact', at: z.at, speed: 7.5, kind: 'rock' }); const n = ease(sim, 'cut', z.at, z.r + 1.2, g); if (t) { t.materials = Math.min(120, t.materials + 3); sim.emit({ e: 'give', at: z.at, text: '+3 stone' }); if (!n) sim.spectacle(g, z.at, 4, t.materials < 10 ? 5 : 1.2, 0, 'Saw a cut stone where there was none', 'cut'); } else shrug(n); break; }
+    case 'catch': { sim.emit({ e: 'splash', at: z.at }); const n = ease(sim, 'catch', z.at, z.r + 0.8, g); if (t) { t.food += 3; sim.emit({ e: 'give', at: z.at, text: '+3 food' }); if (!n) sim.spectacle(g, z.at, 4, t.food < 10 ? 5 : 1.2, 0, 'Found wet fish on a dry step', 'catch'); } else shrug(n); break; }
     case 'shoal': { const o = sim.townAt(z.at, 24); if (!o) break; const low = o.food < 15, c = sim.planet.sites[o.id].c; o.food += 16; sim.emit({ e: 'splash', at: z.at }); sim.emit({ e: 'give', at: c, text: '+16 food' }); for (const m of sim.people(o.id)) ease(sim, 'shoal', m.p, 0.1, g); aid(sim, 'cart', o.id, g); sim.spectacle(g, c, 13, low ? 15 : 6, 0, 'Saw the fish leap ashore', 'shoal'); break; }
     case 'rampart': { t!.blessed.wall = s.t + 12 * MONTH; sim.emit({ e: 'buildings', town: t!.id }); sim.emit({ e: 'impact', at: z.at, speed: 9, kind: 'rock' }); const need = s.war?.to === t!.id; sim.spectacle(g, z.at, 14, need ? 16 : 9, 0, `Saw ${name} raise walls out of the ground`, 'rampart'); break; }
     case 'militia': { const men = recruits(sim, t!.id, g).slice(0, Math.min(3, garrison(sim, g) - sim.people(t!.id).filter((m) => m.job === 'soldier' && m.god === g).length)); for (const m of men) { m.job = 'soldier'; m.work = 0; m.until = Math.min(m.until, s.t); sim.note(m, `Took up a spear for ${name}`); ease(sim, 'courage', m.p, 0.3, g); } sim.emit({ e: 'give', at: z.at, text: `+${men.length} soldiers` }); sim.tell(`${men.length === 1 ? men[0].name : men.length + ' people'} in ${t!.name} ${men.length === 1 ? 'takes' : 'take'} up spears for ${name}.`, g === YOU ? 'you' : 'rival', z.at); break; }
@@ -161,9 +167,9 @@ function tick(sim: Sim, z: Zone) { return sim.by('miracle', () => tickNow(sim, z
 function tickNow(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 16);
   if (z.kind === 'drizzle') {
-    if (z.t < 1.4) return; if (!z.hits.length) {
+    if (z.t < 1.4) return; if (!z.hits.includes(1)) {
       z.hits.push(1); const n = ease(sim, 'drizzle', z.at, z.r + 0.6, g), dry = !!t && t.moisture < 0.4;
-      const some = !!t && s.crises.some((c) => !c.done && c.town === t.id && 'drizzle' in TOWN_WAYS[c.kind]); if (!n && g === YOU && !some && (!t || !dry)) sim.emit({ e: 'shrug', at: z.at }); if (!n && dry) sim.spectacle(g, z.at, z.r + 1.5, 6, 0, 'Felt a little rain, out of a clear sky', 'drizzle');
+      const some = !!t && s.crises.some((c) => !c.done && c.town === t.id && 'drizzle' in easing(c.kind, t)); if (!n && g === YOU && !some && !z.hits.includes(2) && (!t || !dry)) sim.emit({ e: 'shrug', at: z.at }); if (!n && dry) sim.spectacle(g, z.at, z.r + 1.5, 6, 0, 'Felt a little rain, out of a clear sky', 'drizzle');
     }
     if (t) { t.moisture = Math.min(1, t.moisture + 0.011); if (z.t > 2) aid(sim, 'drought', t.id, g); for (const b of t.buildings) if (b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + 0.6) { b.fire = Math.max(0, b.fire - 0.08); aid(sim, 'fire', t.id, g); } }
   }

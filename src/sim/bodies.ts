@@ -1,3 +1,4 @@
+import { tend } from './crises';
 import { INFO, isSacred } from './layout';
 import { R, ground } from './planet';
 import type { Sim } from './sim';
@@ -132,6 +133,7 @@ function land(sim: Sim, b: Body, d: V3) {
     return;
   }
   if (b.god >= 0 && speed <= SAFE + 5 && ease(sim, 'grip', d, 3.4, b.god)) return;
+  if (b.god >= 0 && speed <= SAFE + 5 && !sea) tend(sim, 'grip', d, b.god);
   // Trees and rocks: a gift if set down gently, a weapon if not.
   if (sea) return;
   if (speed > SAFE + 5) {
@@ -165,6 +167,6 @@ function settleNow(sim: Sim, id: number, d: V3, god: number) {
     if (best.god === m.god && best.type !== 'cairn' && best.god === god) { sim.ordain(m, best); say('Made a priest'); } else if (best.god === god) { m.act = 'worship'; m.until = s.t + MONTH * 0.7; sim.sway(m, god, 7); say('Set to prayer'); }
     return;
   }
-  const job = { field: 'farmer', forge: 'forge', spring: 'mason', healer: 'healer', granary: 'granary', forum: 'forum', academy: 'forum' }[best.type as string];
-  if (job) { m.job = job as typeof m.job; m.work = best.id; m.act = 'work'; m.until = s.t + 8; say(job === 'farmer' ? 'Set to farming' : `Put to work at the ${INFO[best.type].name.toLowerCase()}`); }
+  const job = { field: 'farmer', forge: 'forge', spring: 'mason', healer: 'healer', granary: 'granary', forum: 'forum', academy: 'forum', work: 'forum', market: 'forum', baths: 'forum', workshop: 'forge' }[best.type as string];
+  if (job) { m.job = job as typeof m.job; m.work = best.id; m.act = 'work'; m.until = s.t + 8; say(job === 'farmer' ? 'Set to farming' : `Put to work at the ${sim.nameOf(t, best.type).toLowerCase()}`); }
 }
