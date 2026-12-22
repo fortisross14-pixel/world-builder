@@ -15,6 +15,7 @@
   const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.ceil(leaf.cost - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
   const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes with ${ui.nextSlot} followers` : 'Seven tomes is all a god can hold') : '');
   const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
+  const earn: [number, string][] = [[1, 'help with words'], [2, 'help with a miracle'], [4, 'answer a prayer'], [1, 'find a town'], [2, 'read ruins'], [5, 'finish a shrine']];
   function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
 </script>
 {#snippet cover(id: string)}
@@ -25,9 +26,10 @@
 {/snippet}
 <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
   <div class="slab tome" role="dialog" aria-label="The Tomes" style:--you={ui.gods[0]?.color}>
-    <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight</p>
+    <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight to spend</p>
       <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><small>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `Next tome at ${ui.nextSlot} followers` : ''}</small>
       <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>
+    <div class="earn"><b>Earn insight</b>{#each earn as [n, w]}<span><b>+{n}</b> {w}</span>{/each}<span><b>+{ui.devotion.toFixed(1)}</b> a month from worship</span>{#if ui.earned.length}<em>Last: {ui.earned[0].why}, +{ui.earned[0].n}</em>{/if}</div>
     <div class={['shelf', ui.canOpen && 'choose']}>{#each BASIC as b}<div>{@render cover(b.id)}{@render cover(next[b.id])}</div>{/each}</div>
     <div class="open">
       <div class="tree">
@@ -54,6 +56,7 @@
   .veil { position: fixed; inset: 0; background: #06161d94; display: grid; place-items: center; padding: 16px; z-index: 5; animation: f .2s; } @keyframes f { from { opacity: 0; } }
   .tome { position: relative; width: min(1200px, 100%); max-height: 96vh; overflow: auto; padding: 20px 26px 22px; }
   header { display: flex; align-items: baseline; gap: 26px; margin-bottom: 12px; padding-right: 50px; } h1 { font-size: 36px; } header p { font-size: 18px; } header p b { font-size: 32px; } header small { color: var(--sea); font-size: 17px; font-weight: 700; } .close { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; display: grid; place-items: center; }
+  .earn { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin-bottom: 12px; padding: 7px 14px 9px; background: var(--stone2); border-radius: 6px; font-size: 15px; } .earn > b { font-size: 17px; } .earn span b { font-size: 18px; color: var(--sea); } .earn em { font-style: normal; color: var(--soft); margin-left: auto; }
   .shelf { display: grid; grid-template-columns: repeat(10, 1fr); gap: 7px; } .shelf div { display: grid; gap: 5px; }
   .cover { position: relative; min-height: 78px; border-radius: 5px; border: 2px solid var(--line); border-left-width: 7px; background: #fff; padding: 6px 3px 5px; display: grid; justify-items: center; align-content: center; line-height: 1.12; font-size: 16px; } .cover b { font-weight: 700; } .cover small { font-size: 14px; color: #c5d9dc; } .cover:hover { border-color: var(--sea); }
   .held { background: var(--ink); color: #fff; border-color: var(--ink); border-left-color: var(--you); } .held:hover { border-color: var(--ink); border-left-color: var(--you); } .locked, .full { background: transparent; color: #4f666e; } .choose .free { border-color: var(--sea); } .cover i { position: absolute; right: 5px; top: 5px; } .cover.at { outline: 3px solid var(--sea); outline-offset: 1px; } .cover em { position: absolute; right: 7px; top: 7px; width: 10px; height: 10px; border-radius: 50%; background: var(--you); }

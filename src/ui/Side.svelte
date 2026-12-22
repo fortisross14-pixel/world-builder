@@ -32,7 +32,14 @@
       {#each s.holy as h}<p class="holy"><i style:background={ui.gods[h.god]?.color}></i>{h.name}{h.rising < 1 ? `, ${Math.floor(h.rising * 100)}% built` : ''}</p>{/each}
     {:else if s.kind === 'person'}
       <p class="sub">{s.line}</p>
-      {#if s.need}<blockquote>{s.need.text}</blockquote><p class={['tip', s.need.can && 'can']}>{s.need.tip}{s.need.can ? '' : '. You cannot yet'}</p>{:else}<p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>{/if}
+      {#if s.need}<blockquote>{s.need.text}</blockquote><p class={['tip', (s.need.can || s.need.told) && 'can']}>{s.need.told ? 'They are doing what you said' : s.need.can ? s.need.tip : 'Words may be enough'}</p>{:else}<p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>{/if}
+      {#if s.reply}<p class="reply">“{s.reply}”</p>{/if}
+      <button class={['btn ask', s.talk.ok && 'main']} disabled={!s.talk.ok} onclick={() => game.talk()}><span>{s.talk.label}</span>{#if !s.talk.ok}<small>{s.talk.why}</small>{/if}</button>
+      {#if s.naming}<button class="btn ask" disabled={!s.naming.ok} onclick={() => game.nameApostle()}><span>Name them your apostle</span><small>{s.naming.ok ? 'They will obey you and carry your word' : s.naming.why}</small></button>{/if}
+      {#if s.apostle}{@const a = s.apostle}
+        <div class="two orders">{#each [['preach', 'Preach'], ['help', 'Help people']] as [k, n]}<button class={['btn', a.do === k && 'on']} aria-pressed={a.do === k} onclick={() => game.send({ do: k as 'preach', town: a.town })}>{n}</button>{/each}</div>
+        <h3>{a.there ? 'Send them to' : 'On the road to'}</h3><div class="dest">{#each a.towns as o}<button class={['btn', a.town === o.id && 'on']} aria-pressed={a.town === o.id} onclick={() => game.send({ do: a.do, town: o.id })}>{o.name} <small>{Math.round(o.share * 100)}%</small></button>{/each}</div>
+      {/if}
       {#if s.god < 0 && Math.max(...s.faith) < 3}<p class="sub">Has never believed in anything</p>{:else}{#each s.faith as f, i}{#if f > 0 || i === 0}<div class="meter"><span>{godName(i)}</span><div class="bar"><i style:width="{Math.min(100, f)}%" style:background={ui.gods[i]?.color}></i></div></div>{/if}{/each}{/if}
       {#if s.fear > 5}<div class="meter"><span>Fear of you</span><div class="bar"><i style:width="{Math.min(100, s.fear)}%" style:background="#6b4a8c"></i></div></div>{/if}
       <ul class="traits">{#each s.traits as t}<li><b>{t.name}</b> {t.line}</li>{/each}</ul>
@@ -55,6 +62,7 @@
   .men { margin-top: 10px; } .faith { margin: 6px 0; } .faith b { font-size: 28px; } .trouble { color: var(--bad); font-weight: 700; } .bless { color: var(--good); font-weight: 700; margin-top: 10px; } .doing { margin-bottom: 12px; font-weight: 700; }
   .stats { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; margin-top: 12px; font-size: 15px; color: var(--soft); } .stats b { display: block; font-size: 20px; color: var(--ink); }
   .ask { width: 100%; text-align: left; margin-bottom: 7px; padding-inline: 14px; } .ask span { display: block; } .ask small { font-weight: 400; font-size: 15px; } .ask:disabled { opacity: 1; color: var(--soft); } .dest { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; } .dest .btn { padding-inline: 8px; background: #fff; }
+  .reply { font: 400 19px/1.3 var(--head); color: var(--sea); margin-bottom: 10px; } .ask.main:not(:disabled) { color: #fff; } .orders { margin: 4px 0 2px; } .dest .btn.on, .orders .on { background: var(--ink); color: #fff; }
   .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; text-align: left; color: var(--sea); font-weight: 700; } .holy { display: flex; align-items: center; gap: 8px; } .holy i { width: 12px; height: 12px; border-radius: 50%; }
   .meter { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; margin: 5px 0; } .traits, .log { list-style: none; padding: 0; margin: 12px 0; } .traits b { text-transform: capitalize; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .two .btn { padding-inline: 6px; } .log li { padding: 7px 0; border-top: 1px solid var(--line); } .log small { display: block; color: var(--soft); font-size: 14px; }
   .nature { display: flex; align-items: center; gap: 10px; margin: 12px 0 16px; } .nature div { flex: 1; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #b3322f, #c9d4cf 50%, #23714f); position: relative; } .nature i { position: absolute; top: -5px; width: 18px; height: 18px; margin-left: -9px; border-radius: 50%; background: var(--ink); border: 3px solid #fff; }

@@ -41,7 +41,7 @@ export function weigh(sim: Sim, g: number, t: Town, ask: Ask): Verdict {
   const fans = envoys(sim, g, t); why.push({ ok: !!holy && holy.type !== 'cairn', text: 'Needs a finished shrine' }, { ok: fans.length >= 2, text: 'Needs two devoted followers free to go' });
   return { ok: why.every((w) => w.ok), name: 'Missionaries', what: null, why };
 }
-const envoys = (sim: Sim, g: number, t: Town) => sim.people(t.id).filter((m) => m.god === g && m.age > 17 && m.age < 66 && m.faith[g] > 45 && !m.archon && m.job !== 'priest' && m.job !== 'soldier' && sim.near(m)).sort((a, b) => b.faith[g] - a.faith[g]);
+const envoys = (sim: Sim, g: number, t: Town) => sim.people(t.id).filter((m) => m.god === g && m.age > 17 && m.age < 66 && m.faith[g] > 45 && !m.archon && m.job !== 'priest' && m.job !== 'apostle' && m.job !== 'soldier' && sim.near(m)).sort((a, b) => b.faith[g] - a.faith[g]);
 
 export const soldiers = (sim: Sim, g: number, t: Town) => sim.people(t.id).filter((m) => m.job === 'soldier' && m.god === g && !m.sick && sim.near(m));
 /** Towns an army from here could march on. */

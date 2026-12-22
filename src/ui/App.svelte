@@ -44,12 +44,13 @@
     <Side {game} />
     <footer style:--you={ui.gods[0]?.color}>
       <p class={['say', (ui.aim && !/^\d/.test(ui.aim)) && 'no']}>{#if ui.holding}{ui.holding}{:else if shown}<b>{shown.name}</b> {ui.armed && !tip ? ui.aim || shown.line : shown.line}{/if}</p>
-      <div class="slab powers" onwheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }} style:--n={ui.powers.length + (ui.guardian ? 1 : 0)}>
-        <div class="ess" title="Essence, from the faithful"><span><b>{ui.essence}</b> / {ui.max}</span><small>Essence, +{Math.round(ui.income)} a month</small><div class="bar"><i style:width="{(ui.essence / ui.max) * 100}%"></i></div></div>
+      <div class="slab powers" onwheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }} style:--n={ui.powers.length + (ui.guardian ? 1 : 0) + (ui.apostles ? 1 : 0)}>
+        <div class="ess" title="Essence, from the faithful"><span><b>{ui.essence}</b> / {ui.max}</span><small>Essence, +{ui.income < 9.5 ? ui.income.toFixed(1) : Math.round(ui.income)} a month</small><div class="bar"><i style:width="{(ui.essence / ui.max) * 100}%"></i></div></div>
         <button class={['pw tome', (ui.canLearn > 0 || ui.canOpen) && 'ready']} aria-label="The Tome, {ui.insight} insight" onclick={() => game!.open('tome')}><kbd>T</kbd><Icon name="book" size={34} /><span>Tome</span><small>{ui.insight} insight</small></button>
         {#each ui.powers as p, i}
           <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.cost} essence" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}>{#if i < 9}<kbd>{i + 1}</kbd>{/if}<Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.cost}</small></button>
         {/each}
+        {#if ui.apostles}<button class="pw beast" aria-label="Visit your apostles" onclick={() => game!.goApostle()}><kbd>P</kbd><Icon name="prophet" size={34} /><span>{ui.apostles === 1 ? 'Apostle' : 'Apostles'}</span><small>{ui.apostles} of {ui.seats}</small></button>{/if}
         {#if ui.guardian}<button class="pw beast" aria-label="Visit {ui.guardianName}" onclick={() => game!.goGuardian()}><kbd>G</kbd><Icon name="beast" size={34} /><span>{ui.guardianName}</span><small>Visit</small></button>{/if}
       </div>
     </footer>

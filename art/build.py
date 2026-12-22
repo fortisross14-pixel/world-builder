@@ -11,7 +11,7 @@ args = [a for a in sys.argv[1:] if not a.startswith('-')]
 for name, fn in MODELS.items():
     out = os.path.join(tmp, name + '.blend')
     if args and name not in args and os.path.exists(out): continue
-    b = Build(name); fn(b); ob = b.finish(ground=name not in ('cloud', 'meteor', 'person', 'person_f', 'soldier', 'hand'), strength=.5 if name in ('cloud', 'person', 'person_f', 'soldier', 'hand', 'guardian') else .74, dist=.5 if 'person' in name or name == 'soldier' or name in ('mule', 'caravan', 'cart', 'field') else 1.1)
+    b = Build(name); fn(b); ob = b.finish(ground=name not in ('cloud', 'meteor', 'person', 'person_f', 'soldier', 'apostle', 'hand'), strength=.5 if name in ('cloud', 'person', 'person_f', 'soldier', 'apostle', 'hand', 'guardian') else .74, dist=.5 if 'person' in name or name in ('soldier', 'apostle') or name in ('mule', 'caravan', 'cart', 'field') else 1.1)
     if name in rigs.BONES: json.dump([[b[0], b[1], list(b[2])] for b in rigs.BONES[name]], open(os.path.join(tmp, name + '.bones.json'), 'w'))
     bpy.ops.wm.save_as_mainfile(filepath=out); print('MODEL', name, len(ob.data.vertices), 'verts', flush=True)
 

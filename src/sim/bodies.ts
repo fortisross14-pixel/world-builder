@@ -1,7 +1,7 @@
 import { INFO, isSacred } from './layout';
 import { R, ground } from './planet';
 import type { Sim } from './sim';
-import { ease, relieve } from './needs';
+import { NEEDS, ease, relieve } from './needs';
 import { knows, lifts } from './tome';
 import { MONTH, YOU, type Body, type BodyKind } from './types';
 import { add, clamp, dot, len, mad, mul, norm, type V3 } from './vec';
@@ -144,6 +144,7 @@ function land(sim: Sim, b: Body, d: V3) {
 function settle(sim: Sim, id: number, d: V3, god: number) {
   const m = sim.mortal(id); if (!m) return; const s = sim.s;
   const lost = s.crises.find((c) => c.kind === 'lost' && c.ref === m.id && !c.done), t = sim.townAt(d, 12.5);
+  const task = s.needs.find((n) => NEEDS[n.kind].wild && n.kind !== 'stray' && !n.advised && n.who === m.id); if (task && !t) { m.act = 'lost'; task.at = d; return; }
   const need = s.needs.find((n) => n.kind === 'stray' && n.who === m.id); if (need) { if (t && t.id === m.town) relieve(sim, need, god); else { m.act = 'lost'; need.at = d; } return; }
   if (lost) { if (t && t.id === m.town) { lost.helper = god; } else { m.act = 'lost'; lost.at = d; } return; }
   if (!t) { sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 1); return; }

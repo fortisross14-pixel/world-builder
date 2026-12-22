@@ -242,6 +242,11 @@ def soldier(b):
     person(b); b.ball(0, .004, .306, .079, 'gold', sz=.86, sub=2, part=5); b.box(0, .012, .385, .02, .15, .055, 'white', GOD, bevel=.008, part=5, cut=0); b.cyl(0, 0, .1, .097, .13, 'white', GOD, r2=.078, n=12, bevel=.01, cut=0)
     b.cyl(-.105, -.06, .14, .082, .02, 'white', GOD, n=18, rx=math.pi / 2, bevel=.006, part=3, cut=0); b.ball(-.105, -.078, .15, .022, 'gold', sub=1, part=3)
     beam(b, (.09, -.03, -.0), (.09, -.045, .5), .009, 'wood', part=4); b.cyl(.09, -.046, .5, .02, .07, 'stone', r2=.002, n=6, bevel=0, part=4, cut=0)
+def apostle(b):
+    """Hooded traveller with a staff, one hand raised."""
+    person(b, True); b.cyl(0, .012, .03, .112, .23, 'cream', r2=.074, n=14, bevel=.012, part=0, cut=0); b.box(0, -.088, .06, .05, .02, .19, 'white', GOD, bevel=.006, part=0, cut=0); b.ring(0, 0, .245, .07, .02, 'white', GOD, n=18, m=6)
+    b.ball(0, .03, .312, .088, 'cream', sz=.95, sub=2, part=5);
+    beam(b, (.1, -.045, 0), (.1, -.05, .5), .011, 'wood', part=4); b.ring(.1, -.05, .525, .034, .009, 'gold', LIGHT, rx=math.pi / 2, n=16, m=6)
 def palace(b):
     lot(b, 1.6, 1.55, 'stone'); steps(b, 1.5, 1.4, 2, .07); z = .14; b.box(0, .22, z, 1.24, .78, .62, 'wall', TINT); b.box(0, .22, z + .62, 1.34, .88, .06, 'white'); b.box(0, .34, z + .68, .74, .5, .44, 'cream', TINT)
     b.prism(0, .34, z + 1.12, .8, .56, .2, 'white'); tiled(b, 0, .34, z + 1.12, .78, .54, .2, 'roof', over=.05)
@@ -275,7 +280,7 @@ def wonder(b):
     b.box(-.36, -.5, z + 1.45, .36, .1, .5, 'white', bevel=.02)
     for x in (-1.2, 1.2): b.cyl(x, -1.2, .1, .1, .5, 'white', n=14); b.cyl(x, -1.2, .58, .09, .09, 'gold', r2=.17, n=16); b.ball(x, -1.2, .76, .11, '#ffa03d', LIGHT, sz=1.6, sub=2, rough=.3)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier palace banner wall wonder'
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier apostle palace banner wall wonder'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)

@@ -6,6 +6,7 @@ import { R, toDir } from '../src/sim/planet';
 import { plead, pleas } from '../src/sim/realms';
 import { marks, request, weigh } from '../src/sim/requests';
 import { LEAF, TOME, learn, openBook, shelf, standing } from '../src/sim/tome';
+import { apostles, command, naming, ordain, speak, speech } from '../src/sim/voice';
 import { MONTH } from '../src/sim/types';
 import { mul, norm } from '../src/sim/vec';
 
@@ -23,6 +24,9 @@ export function bot(s: Sim, months: number): string[] {
     if (i % 300 === 150) { const q = s.s.towns.find((t) => !s.s.found.includes(t.id)); if (q) s.discover(q.id); } if (i % 1400 === 700) for (let k = 0; k < s.planet.ruins.length; k++) if (s.study(k)) break;
     // One small trouble every eight seconds or so.
     if (i % 80 === 0) { const n = s.s.needs.find((q) => s.s.found.includes(q.town) && canEase(s, q)); if (n) { const by = NEEDS[n.kind].by.find(has)!; if (by === 'touch') drop('person', n.who, n.town); else if (by === 'grip') { const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)), b = grab(s, 'tree', k); if (b) { b.pos = mul(spotOf(s, n), R + 3); release(s, b, [0, 0, 0]); } } else cast(s, 0, by as 'rain', spotOf(s, n)); } }
+    // Talks to someone in trouble every ten seconds or so, and keeps as many apostles as allowed, one town each.
+    if (i % 100 === 0) { const n = s.s.needs.find((q) => !q.advised && s.s.found.includes(q.town) && !canEase(s, q) && !!s.mortal(q.who) && speech(s, s.mortal(q.who)!).ok); if (n) speak(s, s.mortal(n.who)!); }
+    if (i % 300 === 0) { const m = s.s.mortals.find((q) => naming(s, q)?.ok); if (m && ordain(s, m)) { command(s, m, { do: 'help', town: s.s.found[apostles(s).length % s.s.found.length] }); mark('apostle'); } }
     if (i % 50 === 0) {
       const book = ORDER[s.s.gods[0].books[0]].find((b) => shelf(s, b) !== 'held'); if (book && openBook(s, book)) mark('+' + book.toUpperCase());
       // Reads whatever opens the next tome first, then whatever is cheapest.

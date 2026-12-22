@@ -8,13 +8,13 @@ export const MONTH = 20;
 export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | 'dawn' | 'twister' | 'tempest' | 'dream' | 'omen' | 'drizzle' | 'sprout' | 'soothe' | 'whisper' | 'hush' | 'stones'
   | 'cut' | 'rampart' | 'catch' | 'shoal' | 'mist' | 'courage' | 'militia' | 'rally' | 'sign' | 'counsel' | 'starfall' | 'quake' | 'mountain' | 'valley' | 'flood' | 'part' | 'prophet';
 export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
-export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier';
-export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard';
+export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier' | 'apostle';
+export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard' | 'preach';
 export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace';
 export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor';
-export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel';
+export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel' | 'goat' | 'well' | 'choice';
 /** One person's small trouble. */
-export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string }
+export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
 export interface Realm { id: number; name: string; capital: number; towns: number[]; ruler: number; crowned: boolean; color: string; law: { faith: number; ban: number[]; grain: boolean }; asked: number; since: number }
 export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number }
@@ -42,7 +42,7 @@ export interface Mortal {
   traits: Trait[]; faith: number[]; fear: number[]; god: number;
   health: number; sick: boolean; happy: number; act: Act;
   p: V3; alt: number; path: number[]; pi: number; until: number; next: Act; lane: number; face: number;
-  spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; log: LogLine[]; seen: number;
+  spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; /** When you last spoke to them, and what an apostle was sent to do. */ told?: number; order?: { do: 'preach' | 'help'; town: number }; log: LogLine[]; seen: number;
 }
 export interface Building {
   id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
@@ -66,6 +66,7 @@ export interface Body {
   id: number; kind: BodyKind; ref: number; pos: V3; vel: V3; held: boolean; god: number; s: number; age: number; cast: number;
 }
 export interface Crisis {
+  told?: boolean;
   id: number; kind: CrisisKind; town: number; who: number; text: string; t0: number; until: number;
   at: V3; ref: number; body: number; done: '' | 'won' | 'lost'; helper: number; claimed: number;
 }
@@ -96,6 +97,7 @@ export type Ev =
   | { e: 'level'; level: number }
   | { e: 'eased'; at: V3; id: number; text: string }
   | { e: 'shrug'; at: V3 }
+  | { e: 'spoke'; at: V3; id: number; reply: string; text: string }
   | { e: 'insight'; n: number; at: V3 | null }
   | { e: 'learnt'; id: string }
   | { e: 'opened'; god: number; id: string }
@@ -122,6 +124,8 @@ export interface State {
   cutTrees: number[]; goneRocks: number[]; grown: [number, number, number, number][];
   stats: { born: number; died: number; thrown: number; orbit: number; peak: number };
   eased: number;
+  /** When you may speak again, and the last things that brought insight. */
+  voice?: number; earned?: { n: number; why: string }[];
   /** Hills raised, valleys sunk and seas parted, in order. */
   shaped: [number, number, number, number, number, number][];
   /** Towns and ruins you have seen up close. */

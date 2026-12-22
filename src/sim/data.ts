@@ -78,7 +78,7 @@ export const PRAYERS: Record<CrisisKind, { title: string; lines: string[]; tip: 
   fire: { title: 'Fire', tip: 'Rain puts it out', lines: ['Fire! The buckets are empty. Help us!', 'It is spreading to the next house. Somebody do something!'] },
   sickness: { title: 'Sickness', tip: 'Heal the sick', lines: ['Half my street has the fever, and now the healer has it too.', 'My son can\'t get out of bed. No herb helps.'] },
   dry: { title: 'Dry spring', tip: 'A bolt or a quake splits the rock', lines: ['The rocks fell and choked the spring. We have two jars left.', 'No water has come down the aqueduct since dawn.'] },
-  lost: { title: 'Lost child', tip: 'Find them and carry them home', lines: ['{c} followed a goat into the hills and never came back. Please look.', 'Has anyone seen {c}? They went out past the fields and it is getting late.'] },
+  lost: { title: 'Lost child', tip: 'Carry them home, or tell them the way', lines: ['{c} followed a goat into the hills and never came back. Please look.', 'Has anyone seen {c}? They went out past the fields and it is getting late.'] },
   cart: { title: 'Stranded cart', tip: 'Carry it to town, or send food', lines: ['The grain cart lost the road on its way to us, and the granary is empty.'] },
   meteor: { title: 'Falling star', tip: 'Catch it and throw it away', lines: ['A star is falling. It grows larger while we watch.', 'The old men say it will strike us. They say nothing can be done.'] },
 };

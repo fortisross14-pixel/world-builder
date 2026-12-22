@@ -29,7 +29,7 @@ export function blocked(sim: Sim, g: number, k: MiracleId, at: V3): string | nul
   return null;
 }
 export const garrison = (sim: Sim, g: number) => (knows(sim, 'armoury', g) ? 10 : 6);
-const recruits = (sim: Sim, town: number, g: number) => sim.people(town).filter((m) => m.god === g && m.faith[g] > 25 && m.age > 16 && m.age < 50 && !m.archon && !m.prophet && m.job !== 'priest' && m.job !== 'soldier' && !m.sick && sim.near(m)).sort((a, b) => Number(b.traits.includes('brave')) - Number(a.traits.includes('brave')) || b.faith[g] - a.faith[g]);
+const recruits = (sim: Sim, town: number, g: number) => sim.people(town).filter((m) => m.god === g && m.faith[g] > 25 && m.age > 16 && m.age < 50 && !m.archon && !m.prophet && m.job !== 'priest' && m.job !== 'apostle' && m.job !== 'soldier' && !m.sick && sim.near(m)).sort((a, b) => Number(b.traits.includes('brave')) - Number(a.traits.includes('brave')) || b.faith[g] - a.faith[g]);
 const chosen = (sim: Sim, at: V3, g: number) => sim.s.mortals.filter((m) => m.god === g && !m.prophet && m.age > 15 && m.job !== 'soldier' && sim.near(m) && ground(m.p, at) < 1.4).sort((a, b) => ground(a.p, at) - ground(b.p, at))[0];
 const recentDead = (sim: Sim, town: number) => sim.s.towns[town].graves.filter((q) => sim.s.t - q.t < 8 * MONTH);
 
@@ -118,7 +118,7 @@ function begin(sim: Sim, z: Zone) {
       for (const m of near()) if (sim.near(m) && !(ark && m.god === g)) { m.health -= sim.rng.range(0.05, 0.3); if (m.health <= 0) sim.kill(m, 'the flood'); }
       if (knows(sim, 'silt', g)) t.blessed.silt = s.t + 6 * MONTH; sim.spectacle(g, z.at, 14, 0, 17, `Saw ${name} bring the sea into town`, 'flood', (m: Mortal) => (ark && m.god === g ? 0.2 : 1)); break;
     }
-    case 'prophet': { const m = chosen(sim, z.at, g); if (!m) { shrug(0); break; } m.prophet = true; if (m.job !== 'priest') { m.job = 'builder'; m.work = 0; } m.faith[g] = 100; sim.recheck(m); sim.note(m, `Named a prophet by ${name}`); sim.tell(`${m.name} of ${s.towns[m.town].name} begins to speak for ${name}.`, g === YOU ? 'you' : 'rival', m.p, true); sim.spectacle(g, z.at, 8, 9, 0, `Saw the light come down on ${m.name.split(' ')[0]}`, 'prophet', (o: Mortal) => (o === m ? 0 : 1)); break; }
+    case 'prophet': { const m = chosen(sim, z.at, g); if (!m) { shrug(0); break; } m.prophet = true; if (m.job !== 'priest' && m.job !== 'apostle') { m.job = 'builder'; m.work = 0; } m.faith[g] = 100; sim.recheck(m); sim.note(m, `Named a prophet by ${name}`); sim.tell(`${m.name} of ${s.towns[m.town].name} begins to speak for ${name}.`, g === YOU ? 'you' : 'rival', m.p, true); sim.spectacle(g, z.at, 8, 9, 0, `Saw the light come down on ${m.name.split(' ')[0]}`, 'prophet', (o: Mortal) => (o === m ? 0 : 1)); break; }
     case 'bloom': {
       const f = frame(z.at);
       for (let i = 0; i < 16; i++) { const a = sim.rng.range(0, 6.28), r = Math.sqrt(sim.rng.next()) * z.r, d = toDir({ c: z.at, ...f }, Math.cos(a) * r, Math.sin(a) * r); if (sim.planet.isLand(d) && !sim.townAt(d, 8.2)) s.grown.push([d[0], d[1], d[2], sim.rng.range(0.7, 1.2)]); }

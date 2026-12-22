@@ -28,7 +28,7 @@ function direct(sim: Sim) {
   const s = sim.s, busy = new Set(s.crises.filter((c) => !c.done).map((c) => c.town));
   // Mostly what you could answer, so that a prayer is a question and not a taunt.
   const has = (k: CrisisKind) => (canAnswer(sim, k) ? 1.5 : s.gods.some((g) => g.id !== YOU && g.arrived) ? 0.4 : 0.12);
-  const can: Record<CrisisKind, number> = { drought: has('drought'), fire: has('fire'), sickness: has('sickness'), dry: has('dry'), lost: has('lost'), cart: has('cart'), meteor: canAnswer(sim, 'meteor') ? 1.2 : 0 };
+  const can: Record<CrisisKind, number> = { drought: has('drought'), fire: has('fire'), sickness: has('sickness'), dry: has('dry'), lost: 1.5, cart: has('cart'), meteor: canAnswer(sim, 'meteor') ? 1.2 : 0 };
   const w: [readonly [CrisisKind, number], number][] = [];
   for (const t of s.towns) {
     if (busy.has(t.id) || t.pop < 6) continue; const mine = 0.6 + t.share[0];
@@ -69,7 +69,7 @@ function check(sim: Sim, c: Crisis) {
     case 'fire': if (!t.buildings.some((b) => b.fire > 0)) { if (c.helper >= 0) win(sim, c); else lose(sim, c); } break;
     case 'sickness': { const n = s.mortals.filter((m) => m.town === t.id && m.sick).length; if (n <= 1) { if (c.helper >= 0) win(sim, c); else quiet(c); } else if (over) lose(sim, c); else if (sim.rng.chance(0.006) && !((t.blessed.ward ?? 0) > s.t)) { const m = sim.rng.pick(sim.people(t.id)); if (sim.near(m)) m.sick = true; } break; }
     case 'dry': if (t.flowing && age > 2.5) { if (c.helper >= 0) win(sim, c); else quiet(c); } else if (over) lose(sim, c); break;
-    case 'lost': { const m = sim.mortal(c.ref); if (!m) { lose(sim, c); break; } if (c.helper >= 0) { m.act = 'cheer'; m.until = s.t + 4; sim.note(m, `Brought home by ${s.gods[c.helper].name}`); win(sim, c); } else if (over && m.act === 'lost') { m.act = 'idle'; sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); sim.note(m, 'Found by a search party, cold and hungry'); lose(sim, c); } break; }
+    case 'lost': { const m = sim.mortal(c.ref); if (!m) { lose(sim, c); break; } if (c.told && c.helper < 0 && m.act !== 'lost' && !m.path.length && sim.townAt(m.p, 14)) c.helper = YOU; if (c.helper >= 0) { m.act = 'cheer'; m.until = s.t + 4; sim.note(m, `Brought home by ${s.gods[c.helper].name}`); win(sim, c); } else if (over && m.act === 'lost') { m.act = 'idle'; sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); sim.note(m, 'Found by a search party, cold and hungry'); lose(sim, c); } break; }
     case 'cart': if (c.helper >= 0) { s.vehicles = s.vehicles.filter((v) => v.id !== c.ref || v.act !== 'stuck'); win(sim, c); } else if (!s.vehicles.some((v) => v.id === c.ref)) lose(sim, c); else if (over) { const held = s.bodies.some((b) => b.ref === c.ref); if (!held) { s.vehicles = s.vehicles.filter((v) => v.id !== c.ref); lose(sim, c); } } break;
     case 'meteor': if (c.helper >= 0) win(sim, c); else if (c.until === 0 || !s.bodies.some((b) => b.id === c.body)) lose(sim, c); break;
   }
@@ -77,7 +77,7 @@ function check(sim: Sim, c: Crisis) {
 function quiet(c: Crisis) { c.done = 'lost'; c.until = 0; }
 function win(sim: Sim, c: Crisis) {
   const s = sim.s, t = s.towns[c.town], g = c.helper, god = s.gods[g]; c.done = 'won'; c.until = s.t;
-  god.answered++; god.divinity += 24; if (g === YOU) sim.wisdom(4, c.at); god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
+  god.answered++; god.divinity += 24; if (g === YOU) sim.wisdom(4, c.at, `Answered ${t.name}`); god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
   for (const m of sim.people(t.id)) { sim.sway(m, g, (m.id === c.who ? 34 : m.parents.includes(c.who) || m.spouse === c.who ? 22 : first) * k); if (sim.near(m) && !m.path.length && sim.rng.chance(0.6)) { m.act = 'cheer'; m.until = s.t + sim.rng.range(2, 4); } }
   const w = sim.mortal(c.who); if (w) sim.note(w, `${god.name} answered my prayer`);
   const did: Record<CrisisKind, string> = { drought: 'ends the drought', fire: 'puts out the fire', sickness: 'cures the sickness', dry: 'frees the spring', lost: 'brings a lost child home', cart: 'fills the empty granary', meteor: 'turns aside a falling star' };

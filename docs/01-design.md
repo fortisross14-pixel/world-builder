@@ -53,9 +53,21 @@ Healing/Rebirth, Mind/Prophecy, War/Conquest, Faith/Temples, Crown/Empire.
   a request (something asked of a town or ruler), or a lasting blessing that works on the people who follow you.
   A blessing in a town is as strong as the share of its people who follow the god who knows it (`boon` in `tome.ts`).
 - **Rivals** follow the same rules, and the Tome shows which they hold.
-- **Insight** comes from easing troubles, answering prayers, finding towns and ruins, and being worshipped.
+- **Insight** comes from helping with words (1) or a miracle (2), answering prayers (4), finding towns (1) and ruins (2), finished shrines (5 and up)
+  and being worshipped. The Tome screen lists these. What an apostle does alone earns none.
+- **Essence** starts at 10 and grows by half a point a month until people worship you.
 
 The full list of pages is `src/sim/tome.ts`; that file is the only place to edit names, costs and layout.
+
+## Words and apostles
+
+- **Talk to them** works on anyone, with any tome, for no essence. Your voice needs 15 seconds between words, and each person needs time too.
+- Out of trouble, most people shrug, about a quarter run, and about a fifth listen. In trouble they listen far more often, and your words
+  tell them what to do: the way home, where to dig, which herb to boil. They then go and do it, which takes a moment, and believe.
+- Three troubles need only words: a lost goat, a dry well and a hard choice.
+- **Apostles** come from your own followers, from the very first one: one, then another for every 15 followers, up to twelve.
+  They obey: preach or help people, in any town you have found. They walk there. Rivals hardly tempt them.
+- An apostle is not a prophet. Prophets need the Prophecy tome and convert much faster.
 
 ## Realms
 

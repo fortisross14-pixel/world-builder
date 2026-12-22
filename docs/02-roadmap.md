@@ -6,10 +6,12 @@ shrines and temples, Teachings, the Guardian, saves.
 **Round 2: arrival, Tome and nations (done).** A world without faith, one small gift, everything else learnt from the Tome.
 Towns form realms with rulers, borders and laws. Official religion, bans, treaties, war. Three save slots, installable.
 
-**Round 3: twenty tomes (this version).** Ten basic and ten advanced, up to seven for each god, chosen for ever. Soldiers and armies of your own,
+**Round 3: twenty tomes (done).** Ten basic and ten advanced, up to seven for each god, chosen for ever. Soldiers and armies of your own,
 walls, wonders, floods, earthquakes, new hills and seas, prophets, united realms. Rivals study too.
 
-**Round 4: schisms.** Rival readings of your Teachings, sects, reformers, prophets with their own following.
+**Round 3b: words and apostles (this version).** Talk to anyone, name apostles who obey, a slower purse, and insight explained.
+
+**Round 4: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
 
 **Round 5: more gods.** Order, Death, Chaos and Prosperity domains, pantheons and pacts with rivals, legendary miracles.
 

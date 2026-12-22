@@ -78,6 +78,6 @@ describe('realms', () => {
 });
 
 describe('balance', () => {
-  it('a world left alone survives', () => { const s = make(3); run(s, 48); expect(s.population()).toBeGreaterThan(90); expect(s.followers(0)).toBeLessThan(40); });
+  it('a world left alone survives', () => { const s = born(3); run(s, 48); expect(s.population()).toBeGreaterThan(90); expect(s.followers(0)).toBe(0); });
   it('an attentive player starts small and grows', () => { const s = make(5); s.s.gods[0].pages = ['drizzle']; s.s.gods[0].books = ['sky']; const log = bot(s, 72); console.log(log.join('\n')); expect(s.followers(0)).toBeGreaterThan(30); expect(s.s.gods[0].pages.length).toBeGreaterThan(8); expect(s.s.gods[0].books.length).toBeGreaterThan(2); });
 });
