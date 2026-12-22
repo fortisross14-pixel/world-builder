@@ -15,7 +15,7 @@
   const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.ceil(leaf.cost - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
   const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes with ${ui.nextSlot} followers` : 'Seven tomes is all a god can hold') : '');
   const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
-  const earn: [number, string][] = [[1, 'help with words'], [2, 'help with a miracle'], [4, 'answer a prayer'], [1, 'find a town'], [2, 'read ruins'], [5, 'finish a shrine']];
+  const earn: [number, string][] = [[1, 'help someone'], [2, 'help in a new way'], [4, 'answer a prayer'], [1, 'find a town'], [2, 'read ruins'], [5, 'finish a shrine']];
   function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
 </script>
 {#snippet cover(id: string)}

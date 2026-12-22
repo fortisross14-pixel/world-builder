@@ -53,7 +53,7 @@ Healing/Rebirth, Mind/Prophecy, War/Conquest, Faith/Temples, Crown/Empire.
   a request (something asked of a town or ruler), or a lasting blessing that works on the people who follow you.
   A blessing in a town is as strong as the share of its people who follow the god who knows it (`boon` in `tome.ts`).
 - **Rivals** follow the same rules, and the Tome shows which they hold.
-- **Insight** comes from helping with words (1) or a miracle (2), answering prayers (4), finding towns (1) and ruins (2), finished shrines (5 and up)
+- **Insight** comes from helping someone (1) or helping in a new way (2), answering prayers (4), finding towns (1) and ruins (2), finished shrines (5 and up)
   and being worshipped. The Tome screen lists these. What an apostle does alone earns none.
 - **Essence** starts at 10 and grows by half a point a month until people worship you.
 
@@ -62,12 +62,34 @@ The full list of pages is `src/sim/tome.ts`; that file is the only place to edit
 ## Words and apostles
 
 - **Talk to them** works on anyone, with any tome, for no essence. Your voice needs 15 seconds between words, and each person needs time too.
-- Out of trouble, most people shrug, about a quarter run, and about a fifth listen. In trouble they listen far more often, and your words
-  tell them what to do: the way home, where to dig, which herb to boil. They then go and do it, which takes a moment, and believe.
-- Three troubles need only words: a lost goat, a dry well and a hard choice.
+- Out of trouble, most people shrug, about a quarter run, and about a fifth listen. In trouble they listen far more often.
+- Words settle only a heavy heart, a doubt and a hard choice. Showing people the way is what Whisper, in the tome of Mind, is for.
 - **Apostles** come from your own followers, from the very first one: one, then another for every 15 followers, up to twelve.
   They obey: preach or help people, in any town you have found. They walk there. Rivals hardly tempt them.
 - An apostle is not a prophet. Prophets need the Prophecy tome and convert much faster.
+
+## Prayers with many answers
+
+- Sixteen kinds of small trouble (`src/sim/ways.ts`). Each has seven to ten answers from different tomes; tests hold every kind to at least six of the ten basic tomes.
+- At least six people you can help are always out there. Golden sparks mark them from far away, gold labels from near.
+- Towns' troubles take many answers too. Small powers add up: "35% settled".
+- A new way to help earns 2 insight, a known one 1.
+- Words alone settle only grief, doubt and a hard choice. Anyone else who listens prays to you by name, and minds if you never come.
+
+## Your nature
+
+- Two axes, good to evil and feared to friendly, moved only by deeds (`src/sim/soul.ts`). Letting someone go over deep water drowns them, and counts.
+- Corners: Shepherd, Judge, Trickster, Tyrant. Each changes how people and rulers respond, and opens two rites, at 20 and at 50 both ways.
+
+## Your faith
+
+- One page (Y): towns and their people, why each follower believes, the faiths side by side, and followers over the years.
+- Every convert remembers the reason (`Mortal.via`). Followers from older saves count as "Before anyone kept count".
+
+## The middle game
+
+- Founding a town (Crown tome) and a kingdom (Empire tome) both need 40 followers at your peak. Natural crowns and wars wait for a following of 25, or about seven years.
+- The planet holds eight towns. A new one starts with about ten settlers.
 
 ## Realms
 

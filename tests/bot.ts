@@ -1,7 +1,8 @@
 import type { Sim } from '../src/sim/sim';
 import { cast } from '../src/sim/miracles';
 import { grab, release } from '../src/sim/bodies';
-import { NEEDS, canEase, spotOf } from '../src/sim/needs';
+import { canEase, spotOf } from '../src/sim/needs';
+import { WAYS } from '../src/sim/ways';
 import { R, toDir } from '../src/sim/planet';
 import { plead, pleas } from '../src/sim/realms';
 import { marks, request, weigh } from '../src/sim/requests';
@@ -12,6 +13,7 @@ import { mul, norm } from '../src/sim/vec';
 
 /** What a god who starts with each tome might reach for next. */
 export const ORDER: Record<string, string[]> = { sky: ['sky', 'faith', 'might', 'tempest', 'healing', 'temples', 'crown'], harvest: ['harvest', 'healing', 'eden', 'faith', 'rebirth', 'temples', 'sky'], healing: ['healing', 'faith', 'mind', 'rebirth', 'harvest', 'temples', 'prophecy'], mind: ['mind', 'crown', 'prophecy', 'faith', 'empire', 'sky', 'temples'], might: ['might', 'titans', 'sky', 'war', 'conquest', 'faith', 'temples'], stone: ['stone', 'might', 'quake', 'faith', 'temples', 'titans', 'sky'], sea: ['sea', 'faith', 'deluge', 'harvest', 'healing', 'temples', 'eden'], war: ['war', 'conquest', 'faith', 'crown', 'stone', 'empire', 'temples'], faith: ['faith', 'temples', 'healing', 'sky', 'rebirth', 'mind', 'prophecy'], crown: ['crown', 'faith', 'empire', 'war', 'conquest', 'temples', 'sky'] };
+declare const process: { env: Record<string, string | undefined> };
 /** Open water near a town. */
 export function sea(s: Sim, town: number) { const c = s.planet.sites[town]; for (let r = 11; r < 23; r += 1) for (let a = 0; a < 6.28; a += 0.2) { const d = toDir(c, Math.cos(a) * r, Math.sin(a) * r); if (!s.planet.isLand(d)) return d; } return c.c; }
 /** A middling player: explores, eases small troubles slowly, answers about two prayers in three, buys pages in a sensible order. */
@@ -23,7 +25,7 @@ export function bot(s: Sim, months: number): string[] {
     s.step(); if (i % 10) continue; const T = s.s.t;
     if (i % 300 === 150) { const q = s.s.towns.find((t) => !s.s.found.includes(t.id)); if (q) s.discover(q.id); } if (i % 1400 === 700) for (let k = 0; k < s.planet.ruins.length; k++) if (s.study(k)) break;
     // One small trouble every eight seconds or so.
-    if (i % 80 === 0) { const n = s.s.needs.find((q) => s.s.found.includes(q.town) && canEase(s, q)); if (n) { const by = NEEDS[n.kind].by.find(has)!; if (by === 'touch') drop('person', n.who, n.town); else if (by === 'grip') { const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)), b = grab(s, 'tree', k); if (b) { b.pos = mul(spotOf(s, n), R + 3); release(s, b, [0, 0, 0]); } } else cast(s, 0, by as 'rain', spotOf(s, n)); } }
+    if (i % 80 === 0) { const n = s.s.needs.find((q) => s.s.found.includes(q.town) && canEase(s, q)); if (n) { const by = Object.keys(WAYS[n.kind]).find(has)!; if (by === 'touch') drop('person', n.who, n.town); else if (by === 'grip') { const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)), b = grab(s, 'tree', k); if (b) { b.pos = mul(spotOf(s, n), R + 3); release(s, b, [0, 0, 0]); } } else cast(s, 0, by as 'rain', spotOf(s, n)); } }
     // Talks to someone in trouble every ten seconds or so, and keeps as many apostles as allowed, one town each.
     if (i % 100 === 0) { const n = s.s.needs.find((q) => !q.advised && s.s.found.includes(q.town) && !canEase(s, q) && !!s.mortal(q.who) && speech(s, s.mortal(q.who)!).ok); if (n) speak(s, s.mortal(n.who)!); }
     if (i % 300 === 0) { const m = s.s.mortals.find((q) => naming(s, q)?.ok); if (m && ordain(s, m)) { command(s, m, { do: 'help', town: s.s.found[apostles(s).length % s.s.found.length] }); mark('apostle'); } }
@@ -47,7 +49,7 @@ export function bot(s: Sim, months: number): string[] {
     if (i % 100 === 0) for (const t of s.s.towns) { if (t.share[0] > 0.15) request(s, 0, t, 'build'); if (t.share[0] > 0.5 && i % 1000 === 0) request(s, 0, t, 'festival'); if (i % 1600 === 0 && t.share[0] > 0.45) request(s, 0, t, 'mission', [...s.s.towns].filter((o) => o !== t).sort((a, b) => a.share[0] - b.share[0])[0].id); }
     // Uses its own strengths now and then.
     if (i % 400 === 0) { const t = [...s.s.towns].sort((a, b) => b.share[0] - a.share[0])[0], ctr = s.planet.sites[t.id].c; for (const k of ['militia', 'prophet', 'eden', 'rampart', 'heal', 'bloom', 'dream', 'omen'] as const) if (has(k) && s.s.gods[0].essence > s.cost(0, k, ctr) + 25) { const m = s.people(t.id).find((q) => q.god === 0 && !q.prophet); if (!cast(s, 0, k, k === 'prophet' && m ? m.p : ctr)) { mark('cast:' + k); break; } } if (t.share[0] > 0.4 && has('army')) { const to = marks(s, t)[0]; if (to && request(s, 0, t, 'army', to.id)) mark('army'); } }
-    if (i % 200 === 0) for (const r of s.s.realms) { const a = pleas(s, r).find((q) => q.ok && (q.plea === 'peace' || q.plea === 'official' || q.plea === 'allow' || q.plea === 'treaty' || q.plea === 'union')); if (a && plead(s, r, a.plea, a.arg)) mark(a.plea); }
+    if (i % 200 === 0) for (const r of s.s.realms) { const a = pleas(s, r).find((q) => q.ok && (q.plea === 'peace' || q.plea === 'official' || q.plea === 'allow' || (q.plea === 'treaty' && !process.env.CALM) || q.plea === 'union')); if (a && plead(s, r, a.plea, a.arg)) mark(a.plea); }
     if (i % 60 === 0 && has('grip')) { const t = [...s.s.towns].filter((q) => q.materials < 14 && q.share[0] > 0.18 && weigh(s, 0, q, 'build').what)[0]; const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)); if (t && k >= 0) { const b = grab(s, 'tree', k); if (b) { b.pos = mul(s.at(t.id, 0, 0), R + 3); release(s, b, [0, 0, 0]); } } }
     if (i % 1200 === 0) log.push(`m${Math.round(T / MONTH)} pop ${s.population()} | follow ${[0, 1, 2].map((g) => s.followers(g)).join('/')} | ess ${s.s.gods.map((g) => Math.round(g.essence)).join('/')} +${s.income(0).toFixed(1)}/m | lvl ${s.s.gods.map((g) => g.level).join('')} div ${Math.round(s.s.gods[0].divinity)} ins ${s.s.gods[0].insight.toFixed(0)} tomes ${s.s.gods.map((g) => g.books.length + ':' + g.pages.length).join(' ')} eased ${s.s.eased} | ${s.s.realms.map((r) => `${r.name}(${r.towns.length}${r.law.faith >= 0 ? ' g' + r.law.faith : ''}${r.law.ban.length ? ' ban' + r.law.ban : ''})`).join(', ')}`);
   }

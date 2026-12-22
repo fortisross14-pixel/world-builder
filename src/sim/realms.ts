@@ -1,12 +1,13 @@
 import { FIELDS } from './layout';
 import { ground } from './planet';
 import type { Sim } from './sim';
+import { deed, warm as gentle } from './soul';
 import { LEAF, knows } from './tome';
 import { GODS, MONTH, YOU, type Mortal, type Realm, type Town, type War } from './types';
 import { add, mul, norm, type V3 } from './vec';
 
 /** Towns grow into realms. Rulers make laws, sign treaties and march on each other; you may only ask. */
-export const REALM_COLORS = ['#d0673a', '#8aa62c', '#3f82cc', '#b8539f', '#7c8499'];
+export const REALM_COLORS = ['#d0673a', '#8aa62c', '#3f82cc', '#b8539f', '#7c8499', '#c79a1e', '#2f9d8f', '#a5423f'];
 const ARMED = ['march', 'siege', 'fight', 'held', 'air'];
 
 export const realmOf = (sim: Sim, town: number): Realm => sim.s.realms.find((r) => r.towns.includes(town))!;
@@ -21,6 +22,12 @@ function setRel(sim: Sim, a: number, b: number, v: number) { v = Math.max(-100, 
 export function warm(sim: Sim, a: Realm, b: Realm, by: number) { for (const i of a.towns) for (const j of b.towns) setRel(sim, i, j, sim.s.rel[i][j] + by); }
 function peace(sim: Sim, a: Realm, b: Realm, months: number) { for (const i of a.towns) for (const j of b.towns) sim.s.truce[i][j] = sim.s.truce[j][i] = sim.s.t + months * MONTH; }
 
+/** You put a crown on somebody's head, and a country begins. */
+export function heirOf(sim: Sim, t: Town): Mortal | undefined { const ps = sim.people(t.id).filter((m) => m.god === YOU && m.age > 18 && m.age < 66 && m.job !== 'priest' && m.job !== 'soldier' && sim.near(m)); return ps.sort((a, b) => Number(b.job === 'apostle') - Number(a.job === 'apostle') || Number(b.archon) - Number(a.archon) || b.faith[YOU] - a.faith[YOU])[0]; }
+export function enthrone(sim: Sim, t: Town): boolean {
+  const m = heirOf(sim, t); let r = realmOf(sim, t.id); if (!m) return false; if (r.capital !== t.id) { leave(sim, r, t); r = realmOf(sim, t.id); }
+  if (m.job === 'apostle') { m.job = 'builder'; m.order = undefined; } for (const q of sim.people(t.id)) q.archon = q === m; r.ruler = m.id; m.faith[YOU] = Math.max(m.faith[YOU], 75); r.law.ban = r.law.ban.filter((g) => g !== YOU); if (!r.crowned) crown(sim, r, m); if (r.law.faith !== YOU) enact(sim, r, YOU); sim.wisdom(8, m.p, `Founded the ${r.name}`); return true;
+}
 export function newRealm(sim: Sim, town: number): Realm { const t = sim.s.towns[town]; return { id: sim.s.nextId++, name: t.name, capital: town, towns: [town], ruler: sim.people(town).find((m) => m.archon)?.id ?? 0, crowned: false, color: REALM_COLORS[town], law: { faith: -1, ban: [], grain: false }, asked: -999, since: sim.s.t }; }
 export function founding(sim: Sim) {
   const s = sim.s, n = s.towns.length; s.realms = s.towns.map((t) => newRealm(sim, t.id)); s.rel = Array.from({ length: n }, () => Array(n).fill(0)); s.truce = Array.from({ length: n }, () => Array(n).fill(0));
@@ -28,13 +35,15 @@ export function founding(sim: Sim) {
 }
 const roads = (sim: Sim, a: Realm, b: Realm) => sim.planet.roads.some((r) => (a.towns.includes(r.a) && b.towns.includes(r.b)) || (a.towns.includes(r.b) && b.towns.includes(r.a)));
 
+export const ripe = (sim: Sim) => sim.s.gods[YOU].peak >= 25 || sim.s.t > 90 * MONTH;
+
 /** Called every pulse; `dt` is in months. */
 export function stepRealms(sim: Sim, dt: number) {
   const { s, rng } = sim;
   for (const r of s.realms) {
     succession(sim, r); if (!rng.chance(dt)) continue;
     const ruler = rulerOf(sim, r), cap = s.towns[r.capital]; if (!ruler) continue;
-    if (!r.crowned && s.t > 36 * MONTH && cap.pop >= 30 && rng.chance(0.13)) crown(sim, r, ruler);
+    if (!r.crowned && s.t > 36 * MONTH && ripe(sim) && cap.pop >= 30 && rng.chance(0.13)) crown(sim, r, ruler);
     if (r.crowned) laws(sim, r, ruler); if (r.law.grain && r.towns.length > 1) { const ts = r.towns.map((i) => s.towns[i]).sort((a, b) => b.food / b.pop - a.food / a.pop), a = ts[0], b = ts[ts.length - 1]; if (a.food > 20 && b.food < 18) { a.food -= 6; sim.dispatch(a.id, b.id, 'cart', [], 6); } }
     // A town ruled against its faith, or left miserable, walks out.
     if (r.towns.length > 1 && !s.war) for (const i of r.towns) { const t = s.towns[i], c = chief(t); if (i !== r.capital && (t.happy < 0.3 || (c >= 0 && r.law.ban.includes(c))) && rng.chance(0.06)) { leave(sim, r, t); break; } }
@@ -70,19 +79,20 @@ function drift(sim: Sim) {
     if (ca >= 0 && cb >= 0) to += ca === cb ? 34 : -34; for (const [x, c] of [[a, cb], [b, ca]] as const) { if (x.law.faith >= 0 && c >= 0 && x.law.faith !== c) to -= 14; if (c >= 0 && x.law.ban.includes(c)) to -= 22; const m = rulerOf(sim, x); if (m?.traits.includes('kind')) to += 14; if (m?.traits.includes('brave')) to -= 14; if (m?.traits.includes('restless')) to -= 10; }
     if (T[i].hungry || T[j].hungry) to -= 14; if (a.towns.length + b.towns.length > 3) to -= 8; setRel(sim, i, j, s.rel[i][j] + (to - s.rel[i][j]) * 0.07 + rng.range(-3.5, 3.5));
   }
-  if (s.war || s.t < 44 * MONTH) return;
+  // Wars belong to the middle of the story, once somebody has a following worth fighting over.
+  if (s.war || s.t < 44 * MONTH || !ripe(sim)) return;
   for (const a of [...s.realms]) for (const b of [...s.realms]) {
     if (a === b || !s.realms.includes(a) || !s.realms.includes(b) || !a.crowned || !roads(sim, a, b)) continue; const v = relation(sim, a, b), m = rulerOf(sim, a); if (!m) continue;
     // Friends join under one crown. Three towns is as much as any ruler can hold.
     if (v > 36 && a.towns.length + b.towns.length <= most(sim, a) && popOf(sim, a) >= popOf(sim, b) && rng.chance(0.05)) { sim.tell(`${b.crowned ? 'The ' : ''}${b.name} joins the ${a.name}, by treaty and a wedding.`, 'world', sim.at(b.capital, 0, 0), true); sim.emit({ e: 'say', text: `${b.name} joins the ${a.name}`, tone: 'info', at: sim.at(b.capital, 0, 0) }); a.towns.push(...b.towns); s.realms = s.realms.filter((r) => r !== b); continue; }
-    if (s.t > s.nextWar && v < -26 && !truce(sim, a, b) && rng.chance(m.traits.includes('brave') || m.traits.includes('restless') ? 0.16 : m.traits.includes('timid') || m.traits.includes('kind') ? 0.02 : 0.07)) { declare(sim, a, b); return; }
+    if (s.t > s.nextWar && v < -20 && !truce(sim, a, b) && rng.chance(m.traits.includes('brave') || m.traits.includes('restless') ? 0.22 : m.traits.includes('timid') || m.traits.includes('kind') ? 0.04 : 0.1)) { declare(sim, a, b); return; }
   }
 }
 function leave(sim: Sim, r: Realm, t: Town) { r.towns = r.towns.filter((i) => i !== t.id); const n = newRealm(sim, t.id); sim.s.realms.push(n); for (const i of r.towns) setRel(sim, i, t.id, -30); sim.tell(`${t.name} breaks away from the ${r.name}.`, 'world', sim.at(t.id, 0, 0), true); sim.emit({ e: 'say', text: `${t.name} breaks away from the ${r.name}`, tone: 'info', at: sim.at(t.id, 0, 0) }); }
 
 // ---------- war ----------
 /** Three towns is as much as any ruler can hold, unless a god lends a hand. */
-const most = (sim: Sim, r: Realm) => (r.law.faith >= 0 && knows(sim, 'emperor', r.law.faith) ? 5 : 3);
+const most = (sim: Sim, r: Realm) => (r.law.faith >= 0 && knows(sim, 'emperor', r.law.faith) ? 99 : 3);
 const fit = (sim: Sim, town: number) => sim.people(town).filter((m) => m.age > 16 && m.age < 52 && !m.archon && m.job !== 'priest' && m.job !== 'apostle' && !m.sick && m.health > 0.6 && sim.near(m) && !sim.s.needs.some((n) => n.who === m.id));
 export function declare(sim: Sim, a: Realm, b: Realm, holy = -1, plan?: { from: number; to: number; men: Mortal[] }): boolean {
   const s = sim.s; if (s.war || a === b) return false; let from = -1, to = -1, bd = 1e9; for (const i of a.towns) for (const j of b.towns) { const d = ground(sim.planet.sites[i].c, sim.planet.sites[j].c); if (d < bd) { bd = d; from = i; to = j; } }
@@ -112,7 +122,8 @@ export function stepWar(sim: Sim, dt: number) {
 }
 /** Do most of these fight for a god who knows this? */
 const side = (sim: Sim, ms: Mortal[], id: string) => ms.filter((m) => m.god >= 0 && knows(sim, id, m.god)).length > ms.length / 2;
-export function finish(sim: Sim, w: War, how: 'taken' | 'held' | 'scattered' | 'peace', by = -1) {
+export function finish(sim: Sim, w: War, how: 'taken' | 'held' | 'scattered' | 'peace', by = -1) { return sim.by('war', () => finishNow(sim, w, how, by)); }
+function finishNow(sim: Sim, w: War, how: 'taken' | 'held' | 'scattered' | 'peace', by = -1) {
   const s = sim.s, a = s.realms.find((r) => r.id === w.a), b = s.realms.find((r) => r.id === w.b), t = s.towns[w.to], dead = w.fallen ?? 0; s.war = null; s.nextWar = s.t + sim.rng.range(20, 34) * MONTH;
   for (const id of [...w.men, ...w.guard]) { const m = sim.mortal(id); if (!m || !['march', 'siege', 'fight'].includes(m.act)) continue; m.path = []; m.act = 'idle'; m.until = s.t; if (sim.townAt(m.p, 13)?.id === m.town) sim.goLocal(m, ...sim.doorOf(m), 'home', 6); else sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); sim.note(m, how === 'peace' ? 'Put down my spear and went home' : `Came home from the battle at ${t.name}`); if ((how === 'taken') === w.men.includes(id) && m.god >= 0) sim.sway(m, m.god, 5); }
   if (how === 'taken' || how === 'held') { const win = (how === 'taken' ? w.men : w.guard).map((i) => sim.mortal(i)).filter((m): m is Mortal => !!m); for (const g of s.gods) if (knows(sim, 'veterans', g.id) && win.filter((m) => m.god === g.id).length > win.length / 2) { for (const m of sim.people(how === 'taken' ? w.from : w.to)) sim.sway(m, g.id, 11); if (g.id === YOU) sim.wisdom(8, w.at, 'A battle won'); } }
@@ -134,7 +145,7 @@ export type Plea = 'official' | 'forbid' | 'allow' | 'peace' | 'treaty' | 'grain
 export interface Answer { plea: Plea; name: string; arg: number; ok: boolean; why: string }
 export function pleas(sim: Sim, r: Realm): Answer[] {
   const s = sim.s, m = rulerOf(sim, r), out: Answer[] = []; if (!m) return out; const w = s.war, atWar = !!w && (w.a === r.id || w.b === r.id), first = m.name.split(' ')[0];
-  const heard = m.god === YOU && m.faith[YOU] >= 35 ? '' : m.fear[YOU] >= 45 ? '' : m.god === YOU ? `${first} believes, but not deeply enough` : `${first} does not follow you`; const rest = s.t - r.asked < (knows(sim, 'lawgiver') ? 2 : 5) * MONTH ? `${first} needs time after your last request` : '';
+  const heard = m.god === YOU && m.faith[YOU] >= 35 ? '' : m.fear[YOU] >= 45 + 28 * Math.min(0, gentle(sim)) ? '' : m.god === YOU ? `${first} believes, but not deeply enough` : `${first} does not follow you`; const rest = s.t - r.asked < (knows(sim, 'lawgiver') ? 2 : 5) * MONTH ? `${first} needs time after your last request` : '';
   const put = (plea: Plea, name: string, leaf: string, arg = -1, no = '') => out.push({ plea, name, arg, ok: knows(sim, leaf) && !heard && !no && !rest, why: !knows(sim, leaf) ? `Learn ${LEAF[leaf].name} first` : heard || no || rest });
   if (atWar) { put('peace', 'End the war', 'court'); if (out[0].why === rest) { out[0].ok = !heard && knows(sim, 'court'); out[0].why = ''; } return out; }
   if (r.law.ban.includes(YOU)) put('allow', 'Allow prayer to me', 'edict');
@@ -147,10 +158,10 @@ export function pleas(sim: Sim, r: Realm): Answer[] {
 }
 export function plead(sim: Sim, r: Realm, plea: Plea, arg: number): boolean { if (!sim.s.realms.includes(r)) return false;
   const s = sim.s, a = pleas(sim, r).find((q) => q.plea === plea && q.arg === arg); if (!a?.ok) return false; const o = s.realms.find((q) => q.id === arg), god = s.gods[YOU], at = sim.at(r.capital, 0, 0); r.asked = s.t;
-  if (plea === 'official') enact(sim, r, YOU); else if (plea === 'forbid') { forbid(sim, r, arg); god.wrath += 2; } else if (plea === 'allow') { r.law.ban = r.law.ban.filter((g) => g !== YOU); sim.tell(`The ${r.name} allows prayer to ${god.name} again.`, 'you', at, true); }
-  else if (plea === 'peace' && s.war) { finish(sim, s.war, 'peace', YOU); god.mercy += 4; sim.wisdom(6, at, 'Made peace'); } else if (plea === 'treaty' && o) { warm(sim, r, o, 45); peace(sim, r, o, 40); god.mercy += 2; sim.tell(`${r.name} and ${o.name} swear a treaty before ${god.name}.`, 'you', at, true); sim.wisdom(4, at, 'Sealed a treaty'); }
+  if (plea === 'official') enact(sim, r, YOU); else if (plea === 'forbid') { forbid(sim, r, arg); god.wrath += 2; deed(sim, -1, -2, 'Forbade another god'); } else if (plea === 'allow') { r.law.ban = r.law.ban.filter((g) => g !== YOU); sim.tell(`The ${r.name} allows prayer to ${god.name} again.`, 'you', at, true); }
+  else if (plea === 'peace' && s.war) { finish(sim, s.war, 'peace', YOU); god.mercy += 4; deed(sim, 5, 2, 'Ended a war'); sim.wisdom(6, at, 'Made peace'); } else if (plea === 'treaty' && o) { warm(sim, r, o, 45); peace(sim, r, o, 40); god.mercy += 2; sim.tell(`${r.name} and ${o.name} swear a treaty before ${god.name}.`, 'you', at, true); sim.wisdom(4, at, 'Sealed a treaty'); }
   else if (plea === 'union' && o) { sim.tell(`${r.name} and ${o.name} become one realm, sworn before ${god.name}.`, 'you', at, true); r.towns.push(...o.towns); s.realms = s.realms.filter((q) => q !== o); sim.wisdom(8, at, 'Joined two realms'); }
-  else if (plea === 'grain') { r.law.grain = true; god.mercy += 2; sim.tell(`The towns of the ${r.name} will share their grain.`, 'you', at, true); } else if (plea === 'crusade' && o) { god.wrath += 5; return declare(sim, r, o, YOU); }
+  else if (plea === 'grain') { r.law.grain = true; god.mercy += 2; sim.tell(`The towns of the ${r.name} will share their grain.`, 'you', at, true); } else if (plea === 'crusade' && o) { god.wrath += 5; deed(sim, -3, -4, 'Sent people to war'); return declare(sim, r, o, YOU); }
   return true;
 }
 void GODS; void FIELDS;

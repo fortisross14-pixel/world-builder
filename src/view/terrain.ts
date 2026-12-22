@@ -5,14 +5,14 @@ import { U } from './paint';
 
 const lin = (h: string) => new T.Color(h);
 const C = { sand: lin('#ecd9a0'), grass: lin('#8fbe5a'), lush: lin('#5f9f4b'), dry: lin('#d3bd76'), hill: lin('#a3a56b'), rock: lin('#a59b8c'), snow: lin('#e6ebf0'), sea: lin('#d8c58d'), town: lin('#d6c594'), cold: lin('#b9c9a5') };
-export const REACHES = 15, PULSES = 8;
+export const REACHES = 24, PULSES = 8, SITES = 8;
 export const G = {
   uReach: { value: Array.from({ length: REACHES }, () => new T.Vector4(0, 0, 0, -1)) },
   uReachG: { value: new Float32Array(REACHES) },
   uGodCol: { value: [new T.Color(), new T.Color(), new T.Color()] },
   uShow: { value: 0 },
-  uRealms: { value: 0 }, uRealmC: { value: Array.from({ length: 5 }, () => new T.Color()) }, uRealmI: { value: new Float32Array(5) },
-  uTown: { value: Array.from({ length: 5 }, () => new T.Vector4()) },
+  uRealms: { value: 0 }, uRealmC: { value: Array.from({ length: SITES }, () => new T.Color()) }, uRealmI: { value: new Float32Array(SITES) },
+  uTown: { value: Array.from({ length: SITES }, () => new T.Vector4()) },
   uPulse: { value: Array.from({ length: PULSES }, () => new T.Vector4(0, 0, 0, -1)) },
   uPulseC: { value: Array.from({ length: PULSES }, () => new T.Vector4()) },
 };
@@ -65,16 +65,16 @@ export class Terrain {
     const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
     m.onBeforeCompile = (s) => {
       Object.assign(s.uniforms, U, G); s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vDir;').replace('#include <begin_vertex>', '#include <begin_vertex>\n vDir = position;');
-      s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\n uniform vec4 uTown[5]; uniform float uRealms; uniform vec3 uRealmC[5]; uniform float uRealmI[5]; vec3 gEmit;' + DRAPE + `
+      s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\n uniform vec4 uTown[${SITES}]; uniform float uRealms; uniform vec3 uRealmC[${SITES}]; uniform float uRealmI[${SITES}]; vec3 gEmit;` + DRAPE + `
 float hash(vec3 p){ return fract(sin(dot(p, vec3(12.9, 78.2, 37.7))) * 43758.5); }
 float vn(vec3 p){ vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hash(i), hash(i + vec3(1,0,0)), f.x), mix(hash(i + vec3(0,1,0)), hash(i + vec3(1,1,0)), f.x), f.y), mix(mix(hash(i + vec3(0,0,1)), hash(i + vec3(1,0,1)), f.x), mix(hash(i + vec3(0,1,1)), hash(i + vec3(1,1,1)), f.x), f.y), f.z); }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
   vec3 d = normalize(vDir); float nz = vn(vDir * 1.7) * 0.6 + vn(vDir * 6.0) * 0.4; diffuseColor.rgb *= 0.86 + nz * 0.28;
-  for (int i = 0; i < 5; i++) { float q = distance(d, uTown[i].xyz) * ${R.toFixed(1)}; float near = smoothstep(21.0, 9.0, q + nz * 4.0); float dry = uTown[i].w; float g = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+  for (int i = 0; i < ${SITES}; i++) { float q = distance(d, uTown[i].xyz) * ${R.toFixed(1)}; float near = smoothstep(21.0, 9.0, q + nz * 4.0); float dry = uTown[i].w; float g = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.35, 1.02, 0.55) * (g * 0.75 + 0.18), near * clamp(dry, 0.0, 1.0) * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.72, 1.0, 0.62), near * clamp(-dry, 0.0, 1.0) * 0.6); }
   vec4 dr = drape(d); diffuseColor.rgb = mix(diffuseColor.rgb, dr.rgb, dr.a * 0.75); gEmit = dr.rgb * dr.a * 0.3;
   // Whose land is this? The nearest town decides, and the border runs where two realms are equally near.
-  if (uRealms > 0.01) { float a = 99.0, b = 99.0; int k = 0; for (int i = 0; i < 5; i++) { float q = acos(clamp(dot(d, uTown[i].xyz), -1.0, 1.0)); if (q < a) { a = q; k = i; } } float mine = uRealmI[k], g2 = diffuseColor.g; vec3 rc = uRealmC[k]; for (int i = 0; i < 5; i++) if (abs(uRealmI[i] - mine) > 0.5) b = min(b, acos(clamp(dot(d, uTown[i].xyz), -1.0, 1.0)));
+  if (uRealms > 0.01) { float a = 99.0, b = 99.0; int k = 0; for (int i = 0; i < ${SITES}; i++) { float q = acos(clamp(dot(d, uTown[i].xyz), -1.0, 1.0)); if (q < a) { a = q; k = i; } } float mine = uRealmI[k], g2 = diffuseColor.g; vec3 rc = uRealmC[k]; for (int i = 0; i < ${SITES}; i++) if (abs(uRealmI[i] - mine) > 0.5) b = min(b, acos(clamp(dot(d, uTown[i].xyz), -1.0, 1.0)));
     float edge = 1.0 - smoothstep(0.010, 0.022, b - a + (nz - 0.5) * 0.02); diffuseColor.rgb = mix(diffuseColor.rgb, rc * 0.9 + g2 * 0.1, uRealms * 0.8); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(1.0), edge * uRealms); gEmit += rc * uRealms * 0.2; }`)
         .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += gEmit;');
     };

@@ -1,13 +1,14 @@
 import { NEEDS, relieve } from './needs';
 import { ground } from './planet';
 import type { Sim } from './sim';
+import { deed, good, warm } from './soul';
 import { MONTH, YOU, type Mortal, type Need } from './types';
 
 /** Any god can speak to one person. No tome, no essence: only the courage of whoever hears it. */
-export type Reply = 'heeds' | 'follows' | 'listens' | 'shrugs' | 'scared' | 'glad';
+export type Reply = 'heeds' | 'follows' | 'listens' | 'shrugs' | 'scared' | 'glad' | 'prays';
 export const REST = 15, AGAIN = 5 * MONTH;
 const SAID: Record<Reply, string[]> = {
-  heeds: ['Yes. Yes, I will try that.', 'How did you know?', 'I hear you. Thank you.'], follows: ['Who are you? Tell me your name.', 'I heard it. I will not forget it.', 'Say more. Please.'],
+  prays: ['Whoever you are, help me.', 'You can hear me? Then please. Please.', 'I will give you anything you ask.'], heeds: ['Yes. Yes, I will try that.', 'How did you know?', 'I hear you. Thank you.'], follows: ['Who are you? Tell me your name.', 'I heard it. I will not forget it.', 'Say more. Please.'],
   listens: ['Is someone there?', 'Strange. I almost heard words.', 'I will think about that.'], shrugs: ['Only the wind.', 'I have work to do.', 'Too much sun today.'],
   scared: ['Leave me alone!', 'A ghost!', 'Who said that? Who said that?'], glad: ['I knew you were with me.', 'I am listening, always.', 'I will tell the others.'],
 };
@@ -16,23 +17,26 @@ const need = (sim: Sim, m: Mortal): Need | undefined => sim.s.needs.find((n) => 
 
 /** What you would say to this person, and whether they can hear it now. */
 export function speech(sim: Sim, m: Mortal): { label: string; ok: boolean; why: string } {
-  const n = need(sim, m), child = lostChild(sim, m), label = child ? 'Tell them the way home' : n ? NEEDS[n.kind].say : 'Talk to them';
+  const n = need(sim, m), child = lostChild(sim, m), label = 'Talk to them';
   const again = n || child ? 1.5 * MONTH : AGAIN, no = m.act === 'held' || m.act === 'air' ? 'Set them down first' : m.act === 'ride' ? 'They are on the road' : ['march', 'siege', 'fight'].includes(m.act) ? 'They cannot hear you over the drums' : m.age < 5 ? 'Too young to understand' : m.told != null && sim.s.t - m.told < again ? 'They are still thinking about last time' : sim.s.t < (sim.s.voice ?? 0) ? 'Your voice needs a moment' : '';
   return { label, ok: !no, why: no };
 }
-export function speak(sim: Sim, m: Mortal): Reply | null {
+export function speak(sim: Sim, m: Mortal): Reply | null { return sim.by('voice', () => speakNow(sim, m)); }
+function speakNow(sim: Sim, m: Mortal): Reply | null {
   if (!speech(sim, m).ok) return null; const { s, rng } = sim, n = need(sim, m), child = lostChild(sim, m), has = (t: string) => m.traits.includes(t as 'brave'), first = m.told == null; m.told = s.t; s.voice = s.t + REST;
   const done = (r: Reply) => { sim.emit({ e: 'spoke', at: m.p, id: m.id, reply: r, text: rng.pick(SAID[r]) }); return r; };
   if (m.god === YOU && !n && !child) { sim.sway(m, YOU, 16); m.happy = Math.min(1, m.happy + 0.1); if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 3; } return done('glad'); }
   const share = sim.followers(YOU) / Math.max(1, sim.population()), other = m.god > 0;
-  let ear = 0.2 + (has('curious') ? 0.16 : 0) + (has('devout') ? 0.16 : 0) - (has('skeptic') ? 0.14 : 0) + m.faith[YOU] * 0.008; if (n || child) ear += 0.42; if (other) ear *= 0.4; ear *= 1 - 0.4 * share;
-  let fright = (0.24 + (has('timid') ? 0.25 : 0) - (has('brave') ? 0.18 : 0) - (has('curious') ? 0.08 : 0)) * (n || child ? 0.5 : 1); if (m.god === YOU) { ear = Math.max(ear, 0.9); fright = 0; }
+  const w = warm(sim), k = good(sim); let ear = 0.2 + 0.16 * Math.max(0, w) + 0.08 * k + (has('curious') ? 0.16 : 0) + (has('devout') ? 0.16 : 0) - (has('skeptic') ? 0.14 : 0) + m.faith[YOU] * 0.008; if (n || child) ear += 0.42; if (other) ear *= 0.4; ear *= 1 - 0.4 * share;
+  let fright = (0.24 + (has('timid') ? 0.25 : 0) - (has('brave') ? 0.18 : 0) - (has('curious') ? 0.08 : 0)) * (n || child ? 0.5 : 1); fright *= 1 - 0.7 * w; if (m.god === YOU) { ear = Math.max(ear, 0.9); fright = 0; }
   if (rng.chance(Math.min(0.92, Math.max(0.05, ear)))) {
-    if (child) { child.told = true; child.until = Math.max(child.until, s.t + 5 * MONTH); sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 3); sim.note(m, 'A voice told me which way to walk'); return done('heeds'); }
-    if (n) { n.advised = s.t + rng.range(7, 12); n.until = s.t + 9 * MONTH; if (NEEDS[n.kind].wild) sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 3); return done('heeds'); }
-    sim.sway(m, YOU, 26); if (!other && m.faith[YOU] < 27) { m.faith[YOU] = 27; sim.recheck(m); } sim.note(m, 'Heard a voice, and answered it'); s.gods[YOU].divinity += 1; if (m.god === YOU) sim.wisdom(1, m.p, `${m.name.split(' ')[0]} listened to you`); return done(m.god === YOU ? 'follows' : 'listens');
+    // Words alone heal a heart. Everything else still takes a power, but now they know whom to ask.
+    if (n && NEEDS[n.kind].word) { n.advised = s.t + rng.range(4, 8); n.until = s.t + 9 * MONTH; return done('heeds'); }
+    if (n) { n.heard = true; n.until = Math.max(n.until, s.t + 8 * MONTH); if (!other) m.faith[YOU] = Math.max(m.faith[YOU], 17); sim.recheck(m); sim.note(m, 'Heard a voice, and asked it for help'); return done('prays'); }
+    if (child) { child.until = Math.max(child.until, s.t + 5 * MONTH); m.faith[YOU] = Math.max(m.faith[YOU], 17); sim.note(m, 'Heard a voice in the hills, and was less afraid'); return done('prays'); }
+    sim.sway(m, YOU, 26); if (!other && m.faith[YOU] < 27) { m.faith[YOU] = 27; sim.recheck(m); } sim.note(m, 'Heard a voice, and answered it'); deed(sim, 0, 0.7, 'Talked with people'); s.gods[YOU].divinity += 1; if (m.god === YOU) sim.wisdom(1, m.p, `${m.name.split(' ')[0]} listened to you`); return done(m.god === YOU ? 'follows' : 'listens');
   }
-  if (rng.chance(Math.max(0, fright) / (1 - Math.min(0.9, Math.max(0.05, ear))))) { sim.sway(m, YOU, 0, 9); sim.note(m, 'Heard a voice, and ran from it'); if (sim.near(m)) sim.flee(m, m.p); return done('scared'); }
+  if (rng.chance(Math.max(0, fright) / (1 - Math.min(0.9, Math.max(0.05, ear))))) { sim.sway(m, YOU, 0, 9); deed(sim, 0, -0.7, 'Frightened people'); sim.note(m, 'Heard a voice, and ran from it'); if (sim.near(m)) sim.flee(m, m.p); return done('scared'); }
   if (first && !other) { m.faith[YOU] = Math.min(19, m.faith[YOU] + 3); sim.recheck(m); } return done('shrugs');
 }
 
@@ -60,7 +64,8 @@ export function wander(sim: Sim, m: Mortal) {
   sim.goLocal(m, x, z, 'preach', rng.range(6, 11), o.town);
 }
 /** Called with every pulse for an apostle at work. */
-export function carry(sim: Sim, m: Mortal) {
+export function carry(sim: Sim, m: Mortal) { return sim.by('preach', () => carryNow(sim, m)); }
+function carryNow(sim: Sim, m: Mortal) {
   m.faith[YOU] = Math.max(m.faith[YOU], 80); if (m.act !== 'preach' || !sim.rng.chance(0.4)) return;
   const near = sim.s.mortals.filter((q) => q !== m && q.age > 5 && (q.god !== YOU || q.faith[YOU] < 40) && ground(q.p, m.p) < 5); if (!near.length) return; const o = [0, 1, 2, 3].map(() => sim.rng.pick(near)).sort((a, b) => b.faith[YOU] - a.faith[YOU])[0], was = o.god; sim.sway(o, YOU, o.god > 0 ? 8 : 13); if (was !== YOU && o.god === YOU) sim.note(o, `Won over by ${m.name.split(' ')[0]}, the apostle`);
 }

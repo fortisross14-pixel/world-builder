@@ -185,6 +185,15 @@ def beast(b, y, color, s=1, horns=False):
     """Mule or ox, facing -y."""
     b.ball(0, y, .17 * s, .085 * s, color, sy=1.65, sub=2); b.ball(0, y - .17 * s, .24 * s, .045 * s, color, sy=1.5, sub=2); b.ball(0, y - .23 * s, .225 * s, .03 * s, 'cream', sub=1); beam(b, (0, y - .1 * s, .19 * s), (0, y - .16 * s, .24 * s), .03 * s, color)
     for x in (-.045, .045): [b.cyl(x * s, y + dy * s, 0, .017 * s, .13 * s, color, n=7, bevel=0) for dy in (-.09, .09)]; b.ball(x * .8 * s, y - .14 * s, .29 * s, .016 * s, 'cream' if horns else color, sz=1.8, sub=1)
+def wolf(b):
+    """Lean and grey, head low, facing -y."""
+    g, d, l = '#6d7078', '#4c4f57', '#a9a8a4'
+    b.ball(0, .03, .165, .062, g, sy=1.9, sub=2, rough=.12, seed=2); b.ball(0, -.07, .172, .07, g, sy=1.15, sub=2, rough=.16, seed=4); b.ball(0, -.02, .128, .045, l, sy=1.9, sub=1)
+    beam(b, (0, -.1, .185), (0, -.185, .205), .042, d); b.ball(0, -.2, .205, .043, g, sy=1.15, sub=2); beam(b, (0, -.22, .195), (0, -.285, .183), .021, l); b.ball(0, -.29, .188, .011, 'dark', sub=1)
+    for x in (-.024, .024): b.cyl(x, -.185, .232, .015, .045, d, r2=.002, n=6, bevel=0); b.ball(x * .85, -.236, .216, .0075, '#ffcf4a', LIGHT, sub=1)
+    for x in (-.036, .036):
+        for y, k in ((-.09, .03), (.12, -.03)): beam(b, (x, y, .15), (x, y + k, .075), .02, g); beam(b, (x, y + k, .075), (x, y, .004), .014, d); b.ball(x, y - .012, .01, .017, d, sy=1.4, sz=.6, sub=1)
+    beam(b, (0, .13, .17), (0, .225, .11), .024, d); b.ball(0, .235, .1, .026, d, sy=1.5, sub=1)
 def mule(b):
     beast(b, -.24, '#8f7b6a'); b.box(0, .12, .13, .22, .34, .03, 'plank', bevel=.006); [b.box(x, .12, .15, .02, .34, .09, 'wood', bevel=.004, cut=0) for x in (-.11, .11)]; b.box(0, .285, .15, .22, .02, .09, 'wood', bevel=.004, cut=0); [wheel(b, x, .12, .095) for x in (-.135, .135)]
     [beam(b, (x, -.02, .14), (x, -.3, .17), .009, 'wood') for x in (-.09, .09)]; b.ball(-.03, .1, .21, .07, 'cream', sub=2, sz=.8); b.ball(.05, .2, .2, .055, 'cream', sub=2, sz=.8); jar(b, .05, .03, .035, z=.16)
@@ -280,7 +289,7 @@ def wonder(b):
     b.box(-.36, -.5, z + 1.45, .36, .1, .5, 'white', bevel=.02)
     for x in (-1.2, 1.2): b.cyl(x, -1.2, .1, .1, .5, 'white', n=14); b.cyl(x, -1.2, .58, .09, .09, 'gold', r2=.17, n=16); b.ball(x, -1.2, .76, .11, '#ffa03d', LIGHT, sz=1.6, sub=2, rough=.3)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier apostle palace banner wall wonder'
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier apostle palace banner wall wonder'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)

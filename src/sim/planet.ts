@@ -208,8 +208,20 @@ export class Planet {
     return true;
   }
 
+  /** Why no town could stand here, or null. */
+  room(c: V3): string | null {
+    const h = this.heightAt(c); if (h < 0.25) return 'Point at open land'; if (h > 2.8) return 'Too high for a town'; if (this.sites.some((s) => ground(s.c, c) < 33)) return 'Too close to another town'; if (this.roads.some((r) => r.path.some((p) => ground(p, c) < 14))) return 'Too close to a road';
+    if (this.landShare(c) < 0.7) return 'Too close to the sea'; const { e, n } = frame(c); for (let k = 0; k < 12; k++) if (this.heightAt(toDir({ c, e, n }, Math.cos(k * 0.5236) * 9, Math.sin(k * 0.5236) * 9)) > 3.6) return 'Too steep for a town'; return null;
+  }
+  private landShare(d: V3) { const { e, n } = frame(d); let ok = 0; for (let k = 0; k < 24; k++) { const r = k % 2 ? 7 : 11, a = (k / 24) * 6.283; if (this.heightAt(toDir({ c: d, e, n }, Math.cos(a) * r, Math.sin(a) * r)) > 0) ok++; } return ok / 24; }
+  /** Level the ground for a new town, and lay a road to the nearest one. */
+  addSite(at: V3) {
+    const c = norm(at), { e, n } = frame(c), site: Site = { c, e, n, h: clamp(this.heightAt(c), 0.5, 1.6), exits: [], coastal: this.landShare(c) < 0.98 }, H = this.heights;
+    for (let i = 0; i < this.count; i++) { const g = ground(this.dir(i), c); if (g < 20) { const k = clamp((20 - g) / (20 - TOWN_FLAT)), q = k * k * (3 - 2 * k); H[i] = H[i] * (1 - q) + site.h * q; } }
+    const near = this.sites.map((s, i) => [ground(s.c, c), i]).sort((a, b) => a[0] - b[0])[0][1]; this.sites.push(site); this.pave(near, this.sites.length - 1);
+  }
   private makeRoads() {
-    const S = this.sites, H = this.heights; this.roads = [];
+    const S = this.sites; this.roads = [];
     const pairs: [number, number, number][] = [];
     for (let a = 0; a < S.length; a++) for (let b = a + 1; b < S.length; b++) pairs.push([a, b, ground(S[a].c, S[b].c)]);
     pairs.sort((x, y) => x[2] - y[2]);
@@ -217,7 +229,11 @@ export class Planet {
     for (const [a, b] of pairs) if (group[a] !== group[b]) { const g = group[b]; for (let i = 0; i < S.length; i++) if (group[i] === g) group[i] = group[a]; use.push([a, b]); }
     const extra = pairs.find(([a, b, d]) => d < 75 && !use.some(([x, y]) => x === a && y === b));
     if (extra) use.push([extra[0], extra[1]]);
-    for (const [a, b] of use) {
+    for (const [a, b] of use) this.pave(a, b);
+  }
+  private pave(a: number, b: number) {
+    const S = this.sites, H = this.heights;
+    {
       // Leave each town by whichever of its three gates faces the other.
       const gate = (from: Site, to: Site): V3 => {
         const [x, z] = toLocal(from, to.c); const flip = dot(from.c, to.c) < 0.05 ? -1 : 1; const t = Math.atan2(z * flip, x * flip);

@@ -5,11 +5,13 @@
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
   import Tome from './Tome.svelte';
+  import Faith from './Faith.svelte';
+  import Soul from './Soul.svelte';
   let { game }: { game: Game } = $props();
   const godName = (g: number) => (g < 0 ? 'no god' : g === 0 ? 'you' : ui.gods[g]?.name);
   const wins: Record<string, [string, string]> = { universal: ['Universal faith', 'Every town has raised holy ground to you.'], supreme: ['Supreme', 'Two of every three people alive follow you.'], guardian: ['Keeper of the living', 'Two hundred people live, fed and unafraid of tomorrow.'], crowns: ['God of kings', 'Every ruler on the planet kneels to you.'] };
-  const names = { chronicle: 'Chronicle', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'Tomes' };
-  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Talk', 'Click a person, then Talk to them. It is free'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Books', 'T tomes, R realms, C chronicle, P apostles'], ['Views', 'F faith map, B borders, H hide everything']];
+  const names = { chronicle: 'Chronicle', settings: 'Settings', help: 'How to be a god', goals: 'Ways to win', realms: 'Realms', tome: 'Tomes', soul: 'Your nature', faith: 'Your faith' };
+  const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Help', 'Look for golden sparks. Click the person, then choose how'], ['Talk', 'Click a person, then Talk to them. It is free'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 9, then click. Shift keeps it ready'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Books', 'T tomes, R realms, C chronicle, N your nature, Y your faith, P apostles'], ['Views', 'F faith map, B borders, H hide everything']];
 </script>
 {#if ui.levelUp && !ui.panel}
   <div class="rise" role="status"><h1>{LEVELS[ui.levelUp - 1].name}</h1><p>{UNLOCKS[ui.levelUp - 1]}</p></div>
@@ -20,7 +22,7 @@
   <Tome {game} />
 {:else if ui.panel}
   <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
-    <div class={['slab box', ui.panel === 'realms' && 'wide']} role="dialog" aria-label={names[ui.panel]}>
+    <div class={['slab box', (ui.panel === 'realms' || ui.panel === 'soul' || ui.panel === 'faith') && 'wide']} role="dialog" aria-label={names[ui.panel]}>
       <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button><h1>{names[ui.panel]}</h1>
       {#if ui.panel === 'chronicle'}
         <ol>{#each ui.chronicle as c (c.i)}<li class={[(c.big) && 'big']}><button onclick={() => game.goEntry(c.i)}><span>{c.text}</span><small>{c.when}</small></button></li>{:else}<li>Nothing worth writing down yet.</li>{/each}</ol>
@@ -36,6 +38,10 @@
           <button class="btn" onclick={() => { ui.panel = ''; game.selectTown(r.at); game.fly(game.sim.planet.sites[r.at].c, 24); }}>Visit</button>
         </article>{/each}</div>
         <div class="foot"><button class="btn" onclick={() => { ui.panel = ''; if (ui.overlay !== 2) game.toggleOverlay(2); }}>Show borders on the land</button></div>
+      {:else if ui.panel === 'faith'}
+        <Faith {game} />
+      {:else if ui.panel === 'soul'}
+        <Soul {game} />
       {:else if ui.panel === 'help'}
         <dl>{#each help as [a, b]}<dt>{a}</dt><dd>{b}</dd>{/each}</dl>
       {:else}

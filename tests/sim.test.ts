@@ -31,7 +31,7 @@ it('starts with nobody believing in anything', () => { const s = born(); for (co
     const c = Sim.load(a.save()); expect(c.population()).toBe(a.population()); run(c, 1);
   });
   it('rain on a drought wins more hearts than rain on wet fields', () => {
-    const go = (wet: number) => { const s = make(); run(s, 0.5); s.s.towns[3].moisture = wet; s.s.gods[0].essence = 100; const before = s.people(3).reduce((q, m) => q + m.faith[0], 0); cast(s, 0, 'rain', s.planet.sites[3].c); run(s, 0.4); return s.people(3).reduce((q, m) => q + m.faith[0], 0) - before; };
+    const go = (wet: number) => { const s = make(); run(s, 0.5); s.s.needs = []; s.s.towns[3].moisture = wet; s.s.gods[0].essence = 100; const before = s.people(3).reduce((q, m) => q + m.faith[0], 0); cast(s, 0, 'rain', s.planet.sites[3].c); run(s, 0.4); return s.people(3).reduce((q, m) => q + m.faith[0], 0) - before; };
     expect(go(0.1)).toBeGreaterThan(go(0.95) * 2);
   });
   it('answering a drought brings enough support for a shrine, and people build it', () => {

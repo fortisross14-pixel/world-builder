@@ -1,7 +1,8 @@
 import { INFO, isSacred } from './layout';
 import { R, ground } from './planet';
 import type { Sim } from './sim';
-import { NEEDS, ease, relieve } from './needs';
+import { NEEDS, carried, ease, relieve } from './needs';
+import { deed, slew } from './soul';
 import { knows, lifts } from './tome';
 import { MONTH, YOU, type Body, type BodyKind } from './types';
 import { add, clamp, dot, len, mad, mul, norm, type V3 } from './vec';
@@ -9,9 +10,12 @@ import { add, clamp, dot, len, mad, mul, norm, type V3 } from './vec';
 const G = 15;
 /** Falling faster than this hurts. */
 export const SAFE = 8;
+/** Nobody can swim in water deeper than this. */
+export const DEEP = -0.55;
 
 /** The hand takes hold of something. Returns the body now in the hand. */
-export function grab(sim: Sim, kind: BodyKind, ref: number, god = YOU, force = false): Body | null {
+export function grab(sim: Sim, kind: BodyKind, ref: number, god = YOU, force = false): Body | null { return sim.by('miracle', () => grabNow(sim, kind, ref, god, force)); }
+function grabNow(sim: Sim, kind: BodyKind, ref: number, god = YOU, force = false): Body | null {
   if (!force && god === YOU && !lifts(sim, kind)) return null;
   const s = sim.s; let pos: V3 | null = null, size = 1;
   const old = s.bodies.find((b) => b.kind === kind && b.ref === ref);
@@ -70,7 +74,7 @@ function drop(sim: Sim, b: Body) { const i = sim.s.bodies.indexOf(b); if (i >= 0
 function orbit(sim: Sim, b: Body, d: V3) {
   drop(sim, b); sim.s.stats.orbit++;
   if (b.kind === 'person') {
-    const m = sim.mortal(b.ref); if (m) { m.p = d; m.alt = 0; sim.tell(`${m.name} is thrown clean off the planet.`, 'loss', null, true); sim.kill(m, 'being thrown into space'); }
+    const m = sim.mortal(b.ref); if (m) { m.p = d; m.alt = 0; sim.tell(`${m.name} is thrown clean off the planet.`, 'loss', null, true); slew(sim, b.god, m); sim.kill(m, 'being thrown into space'); }
   } else if (b.kind === 'vehicle') removeVehicle(sim, b.ref);
   if (b.kind === 'meteor') { const c = sim.s.crises.find((q) => q.body === b.id && !q.done); if (c) c.helper = b.god; }
   sim.emit({ e: 'say', text: b.kind === 'meteor' ? 'The star is gone, back where it came from.' : 'It leaves the planet and does not come back.', tone: b.kind === 'meteor' ? 'good' : 'info' });
@@ -87,7 +91,7 @@ export function blast(sim: Sim, at: V3, r: number, power: number, fire: number, 
   if (t) for (const b of [...t.buildings]) { const g = ground(sim.at(t.id, b.x, b.z), at) - INFO[b.type].size * 0.7; if (g < r) sim.damage(t, b, power * clamp(1.1 - g / r, 0.25, 1), fire * clamp(1 - g / r)); }
   for (const m of [...sim.s.mortals]) {
     if (m.act === 'held' || m.act === 'ride' || m.act === 'air' || (spare && m.god === god)) continue; const g = ground(m.p, at);
-    if (g < r) { m.health -= power * 1.3 * (1 - g / r); if (m.health <= 0) { sim.kill(m, why); continue; } fling(sim, 'person', m.id, add(mul(norm(add(m.p, mul(at, -0.98))), 3), mul(m.p, 3 + power * 4)), god); }
+    if (g < r) { m.health -= power * 1.3 * (1 - g / r); if (m.health <= 0) { slew(sim, god, m); sim.kill(m, why); continue; } fling(sim, 'person', m.id, add(mul(norm(add(m.p, mul(at, -0.98))), 3), mul(m.p, 3 + power * 4)), god); }
   }
 }
 
@@ -97,10 +101,11 @@ function land(sim: Sim, b: Body, d: V3) {
   const thrown = b.cast; drop(sim, b);
   if (b.kind === 'person') {
     const m = sim.mortal(b.ref); if (!m) return; m.p = d; m.alt = 0; m.act = 'idle'; m.until = s.t + 0.8; m.path = [];
+    if (sim.planet.heightAt(d) < DEEP) { slew(sim, b.god, m); if (b.god >= 0) sim.spectacle(b.god, d, 14, 0, 14, `Saw ${m.name.split(' ')[0]} given to the sea`, 'drown'); sim.tell(`${m.name} drowns in deep water.`, 'loss', d, true); sim.kill(m, 'the sea'); return; }
     const hard = thrown < 0 && b.god >= 0 && knows(sim, 'soft', b.god) ? 0 : speed - (sea ? 14 : SAFE);
     if (hard > 0) {
-      m.health -= hard / 13; if (thrown >= 0) { sim.sway(m, thrown, -14, 30); sim.note(m, `Was thrown by ${s.gods[thrown].name}`); sim.spectacle(thrown, d, 9, 0, 11, `Saw ${m.name.split(' ')[0]} thrown through the air`, 'throw'); }
-      if (m.health <= 0) { sim.kill(m, 'a long fall'); return; }
+      m.health -= hard / 13; if (thrown >= 0) { if (thrown === YOU) deed(sim, -3, -4, 'Threw people about'); sim.sway(m, thrown, -14, 30); sim.note(m, `Was thrown by ${s.gods[thrown].name}`); sim.spectacle(thrown, d, 9, 0, 11, `Saw ${m.name.split(' ')[0]} thrown through the air`, 'throw'); }
+      if (m.health <= 0) { slew(sim, b.god, m); sim.kill(m, 'a long fall'); return; }
     }
     settle(sim, m.id, d, b.god); return;
   }
@@ -126,6 +131,7 @@ function land(sim: Sim, b: Body, d: V3) {
     else if (c) { if (t) c.until = 0; else c.helper = b.god; }
     return;
   }
+  if (b.god >= 0 && speed <= SAFE + 5 && ease(sim, 'grip', d, 3.4, b.god)) return;
   // Trees and rocks: a gift if set down gently, a weapon if not.
   if (sea) return;
   if (speed > SAFE + 5) {
@@ -134,18 +140,18 @@ function land(sim: Sim, b: Body, d: V3) {
   }
   if (t) {
     const n = (b.kind === 'tree' ? 4 : 6) * (b.god >= 0 && knows(sim, 'haul', b.god) ? 2 : 1); t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
-    if (b.god >= 0 && ease(sim, 'grip', d, 3.4, b.god)) return;
     if (b.god >= 0) sim.spectacle(b.god, d, 7, t.materials < 20 ? 6 : 3, 0, `Watched a ${b.kind} float down as a gift`, 'gift'); return;
   }
   if (b.kind === 'tree') { s.grown.push([d[0], d[1], d[2], b.s]); sim.emit({ e: 'trees' }); }
 }
 
 /** Put a person down: near a building they take up its work, at your holy ground they turn to prayer. */
-function settle(sim: Sim, id: number, d: V3, god: number) {
+function settle(sim: Sim, id: number, d: V3, god: number) { return sim.by('miracle', () => settleNow(sim, id, d, god)); }
+function settleNow(sim: Sim, id: number, d: V3, god: number) {
   const m = sim.mortal(id); if (!m) return; const s = sim.s;
   const lost = s.crises.find((c) => c.kind === 'lost' && c.ref === m.id && !c.done), t = sim.townAt(d, 12.5);
-  const task = s.needs.find((n) => NEEDS[n.kind].wild && n.kind !== 'stray' && !n.advised && n.who === m.id); if (task && !t) { m.act = 'lost'; task.at = d; return; }
-  const need = s.needs.find((n) => n.kind === 'stray' && n.who === m.id); if (need) { if (t && t.id === m.town) relieve(sim, need, god); else { m.act = 'lost'; need.at = d; } return; }
+  const need = s.needs.find((n) => n.who === m.id && !n.advised);
+  if (need) { if (god >= 0 && carried(sim, need, d)) { relieve(sim, need, god, false, undefined, 'touch'); return; } if (NEEDS[need.kind].wild && (!t || need.kind === 'stray')) { m.act = 'lost'; need.at = d; return; } }
   if (lost) { if (t && t.id === m.town) { lost.helper = god; } else { m.act = 'lost'; lost.at = d; } return; }
   if (!t) { sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 1); return; }
   if (t.id !== m.town) { sim.note(m, `Was carried to ${t.name}`); m.town = t.id; m.home = 0; m.work = 0; m.archon = false; if (m.job !== 'child' && m.job !== 'retired') m.job = 'builder'; sim.findHome(m); }

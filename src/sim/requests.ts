@@ -1,10 +1,12 @@
+import { READY } from './ready';
 import { INFO, SACRED } from './layout';
 import type { Sim } from './sim';
-import { declare, realmOf, truce } from './realms';
+import { declare, enthrone, heirOf, realmOf, rulerOf, truce } from './realms';
+import { deed } from './soul';
 import { LEAF, knows } from './tome';
 import { MONTH, YOU, type BType, type Town } from './types';
 
-export type Ask = 'build' | 'festival' | 'mission' | 'army';
+export type Ask = 'build' | 'festival' | 'mission' | 'army' | 'kingdom';
 export interface Verdict { ok: boolean; name: string; what: BType | null; why: { ok: boolean; text: string }[] }
 const price = (sim: Sim, g: number, b: BType, t: Town) => Math.round(INFO[b].cost * (sim.taught(g, 'build') ? 0.6 : 1) * (realmOf(sim, t.id).law.faith === g ? 0.7 : 1));
 const pct = (x: number) => Math.round(x * 100) + '%';
@@ -26,9 +28,13 @@ export function weigh(sim: Sim, g: number, t: Town, ask: Ask): Verdict {
     if (g !== YOU && ((what === 'temple' && god.level < 2) || (what === 'grand' && god.level < 4))) why.push({ ok: false, text: 'Not yet' });
     return { ok: why.every((w) => w.ok), name, what, why };
   }
+  if (ask === 'kingdom') {
+    const r = realmOf(sim, t.id), done = r.crowned && r.capital === t.id && r.law.faith === g && rulerOf(sim, r)?.god === g; why.length = 0; why.push({ ok: knows(sim, 'union', g), text: 'Learn Kingmaker in the tome of Empire' }, { ok: s.gods[g].peak >= READY, text: `You have had ${s.gods[g].peak} followers. Needs ${READY}` }, { ok: !done, text: 'Your own ruler sits here already' }, { ok: t.pop >= 24, text: `${t.pop} people. Needs 24` }, { ok: t.share[g] >= 0.55, text: `${pct(t.share[g])} follow you. Needs 55%` }, { ok: !!heirOf(sim, t), text: 'Nobody here could wear a crown for you' }, { ok: !s.war, text: 'Not while there is a war' });
+    return { ok: why.every((w) => w.ok), name: 'Found a kingdom', what: null, why };
+  }
   if (!knows(sim, ask, g)) return { ok: false, name: ask === 'festival' ? 'Festival' : 'Missionaries', what: null, why: [{ ok: false, text: `Learn ${LEAF[ask].name} first` }] };
   if (ask === 'army') {
-    const men = soldiers(sim, g, t).length, a = realmOf(sim, t.id); why.length = 0; why.push({ ok: men >= 4, text: `${men} of your soldiers here. Needs 4` }, { ok: !s.war, text: 'There is a war already' }, { ok: marks(sim, t).length > 0, text: a.towns.length > 4 ? 'No town is left to take' : 'Truces protect every other town' });
+    const men = soldiers(sim, g, t).length, a = realmOf(sim, t.id); why.length = 0; why.push({ ok: men >= 4, text: `${men} of your soldiers here. Needs 4` }, { ok: !s.war, text: 'There is a war already' }, { ok: marks(sim, t).length > 0, text: a.towns.length >= s.towns.length ? 'No town is left to take' : 'Truces protect every other town' });
     return { ok: why.every((w) => w.ok), name: 'Send the army', what: null, why };
   }
   const holy = sim.sacredDone(t, g);
@@ -49,16 +55,17 @@ export const marks = (sim: Sim, t: Town) => { const a = realmOf(sim, t.id); retu
 
 export function request(sim: Sim, g: number, t: Town, ask: Ask, dest = -1): boolean {
   const v = weigh(sim, g, t, ask); if (!v.ok) return false; const s = sim.s, god = s.gods[g];
+  if (ask === 'kingdom') return enthrone(sim, t);
   if (ask === 'build' && v.what) {
     t.materials -= price(sim, g, v.what, t); const cur = sim.sacred(t, g); const used = new Set(t.buildings.map((b) => b.slot));
     const slot = cur ? cur.slot : 100 + (SACRED.find((x) => !used.has(100 + x)) ?? SACRED[g]); sim.place(t, v.what, slot, g, 0.02);
     sim.tell(`${t.name} agrees to build a ${v.name.toLowerCase()} to ${god.name}.`, g === YOU ? 'you' : 'rival', sim.at(t.id, 0, 0));
     for (const m of sim.people(t.id)) if (m.god === g && sim.near(m) && m.act !== 'build') m.until = Math.min(m.until, m.path.length ? m.until : s.t);
   } else if (ask === 'festival') {
-    t.festival = s.t + 1.6 * MONTH; t.festivalGod = g; t.refusedAt = s.t; if (!knows(sim, 'feast', g)) t.food -= 12; for (const m of sim.people(t.id)) if (!m.path.length && sim.near(m)) m.until = s.t + sim.rng.range(0, 2);
+    if (g === YOU) deed(sim, 0, 3, 'Gave a festival'); t.festival = s.t + 1.6 * MONTH; t.festivalGod = g; t.refusedAt = s.t; if (!knows(sim, 'feast', g)) t.food -= 12; for (const m of sim.people(t.id)) if (!m.path.length && sim.near(m)) m.until = s.t + sim.rng.range(0, 2);
     sim.tell(`${t.name} holds a festival for ${god.name}.`, g === YOU ? 'you' : 'rival', sim.at(t.id, 0, 0));
   } else if (ask === 'army') {
-    const a = realmOf(sim, t.id), to = s.towns[dest]; if (!to || !marks(sim, t).includes(to)) return false; god.wrath += 5; return declare(sim, a, realmOf(sim, dest), g, { from: t.id, to: dest, men: soldiers(sim, g, t) });
+    const a = realmOf(sim, t.id), to = s.towns[dest]; if (!to || !marks(sim, t).includes(to)) return false; god.wrath += 5; if (g === YOU) deed(sim, -2, -4, 'Sent people to war'); return declare(sim, a, realmOf(sim, dest), g, { from: t.id, to: dest, men: soldiers(sim, g, t) });
   } else {
     if (dest < 0 || dest === t.id) return false; sim.dispatch(t.id, dest, 'caravan', envoys(sim, g, t).slice(0, 2), 0, g);
     sim.tell(`Two missionaries leave ${t.name} for ${s.towns[dest].name}.`, g === YOU ? 'you' : 'rival', sim.at(t.id, 0, 0));

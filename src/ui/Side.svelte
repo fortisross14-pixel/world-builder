@@ -18,7 +18,7 @@
       <div class="shares">{#each s.share as v, i}<i style:width="{v * 100}%" style:background={ui.gods[i]?.color}></i>{/each}</div>
       <p class="faith"><b>{Math.round(s.share[0] * 100)}%</b> follow you</p>
       {#if s.trouble.length}<p class="trouble">{s.trouble.join('. ')}</p>{/if}
-      <div class="stats"><div><b>{s.food}</b>Food</div><div><b>{s.materials}</b>Wood and stone</div><div><b>{mood(s.happy)}</b>Mood</div></div>
+      <div class="stats"><div><b>{s.food}</b>Food</div><div><b>{s.materials}</b>Wood, stone</div><div><b>{s.buildings}</b>Buildings</div><div><b>{mood(s.happy)}</b>Mood</div></div>
       {#if s.soldiers}<p class="men"><b>{s.soldiers}</b> of your soldiers</p>{/if}
       {#if s.blessed.length}<p class="bless">{s.blessed.join(', ')}</p>{/if}
       {#if s.asks.length}<h3>Ask of them</h3>{/if}
@@ -32,7 +32,13 @@
       {#each s.holy as h}<p class="holy"><i style:background={ui.gods[h.god]?.color}></i>{h.name}{h.rising < 1 ? `, ${Math.floor(h.rising * 100)}% built` : ''}</p>{/each}
     {:else if s.kind === 'person'}
       <p class="sub">{s.line}</p>
-      {#if s.need}<blockquote>{s.need.text}</blockquote><p class={['tip', (s.need.can || s.need.told) && 'can']}>{s.need.told ? 'They are doing what you said' : s.need.can ? s.need.tip : 'Words may be enough'}</p>{:else}<p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>{/if}
+      {#if s.need}<blockquote>{s.need.text}</blockquote>
+        {#if s.need.told}<p class="tip can">They are doing what you said</p>
+        {:else}
+          {#if s.need.heard}<p class="tip can">They are praying to you</p>{/if}
+          {#if s.need.ways.length}<h3>You could use</h3><div class="ways">{#each s.need.ways as w (w.id)}<button class="btn" disabled={!w.ok} onclick={() => game.help(w.id)}><Icon name={w.id} size={26} /><span>{w.name}</span>{#if w.cost}<small>{w.cost}</small>{/if}</button>{/each}</div>{/if}
+          {#if s.need.more.length}<p class="more">{s.need.ways.length ? 'Other tomes that help' : 'Tomes that help'}: {s.need.more.join(', ')}</p>{/if}
+        {/if}{:else}<p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>{/if}
       {#if s.reply}<p class="reply">“{s.reply}”</p>{/if}
       <button class={['btn ask', s.talk.ok && 'main']} disabled={!s.talk.ok} onclick={() => game.talk()}><span>{s.talk.label}</span>{#if !s.talk.ok}<small>{s.talk.why}</small>{/if}</button>
       {#if s.naming}<button class="btn ask" disabled={!s.naming.ok} onclick={() => game.nameApostle()}><span>Name them your apostle</span><small>{s.naming.ok ? 'They will obey you and carry your word' : s.naming.why}</small></button>{/if}
@@ -60,8 +66,9 @@
   .close { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; } h2 { font-size: 30px; padding-right: 34px; } h3 { font-size: 19px; margin: 16px 0 8px; } .sub { color: var(--soft); margin: 4px 0 12px; }
   blockquote { font: 400 19px/1.35 var(--head); margin: 8px 0; } .tip { font-weight: 700; margin-bottom: 14px; color: var(--soft); } .tip.can { color: var(--good); } .realm { border-left: 6px solid var(--c); padding-left: 10px; margin: 0 0 12px; font-weight: 700; } .realm small { display: block; font-weight: 400; font-size: 16px; }
   .men { margin-top: 10px; } .faith { margin: 6px 0; } .faith b { font-size: 28px; } .trouble { color: var(--bad); font-weight: 700; } .bless { color: var(--good); font-weight: 700; margin-top: 10px; } .doing { margin-bottom: 12px; font-weight: 700; }
-  .stats { display: grid; grid-template-columns: auto 1fr auto; gap: 18px; margin-top: 12px; font-size: 15px; color: var(--soft); } .stats b { display: block; font-size: 20px; color: var(--ink); }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 18px; margin-top: 12px; font-size: 15px; color: var(--soft); } .stats b { display: block; font-size: 20px; color: var(--ink); }
   .ask { width: 100%; text-align: left; margin-bottom: 7px; padding-inline: 14px; } .ask span { display: block; } .ask small { font-weight: 400; font-size: 15px; } .ask:disabled { opacity: 1; color: var(--soft); } .dest { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; } .dest .btn { padding-inline: 8px; background: #fff; }
+  .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; } .ways .btn { display: flex; align-items: center; gap: 7px; padding-inline: 9px; background: #fff; text-align: left; line-height: 1.1; } .ways small { margin-left: auto; font-weight: 400; color: var(--soft); } .more { color: var(--soft); margin-bottom: 14px; }
   .reply { font: 400 19px/1.3 var(--head); color: var(--sea); margin-bottom: 10px; } .ask.main:not(:disabled) { color: #fff; } .orders { margin: 4px 0 2px; } .dest .btn.on, .orders .on { background: var(--ink); color: #fff; }
   .link { text-decoration: underline; text-underline-offset: 3px; min-height: 44px; text-align: left; color: var(--sea); font-weight: 700; } .holy { display: flex; align-items: center; gap: 8px; } .holy i { width: 12px; height: 12px; border-radius: 50%; }
   .meter { display: grid; grid-template-columns: 96px 1fr; gap: 10px; align-items: center; margin: 5px 0; } .traits, .log { list-style: none; padding: 0; margin: 12px 0; } .traits b { text-transform: capitalize; } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; } .two .btn { padding-inline: 6px; } .log li { padding: 7px 0; border-top: 1px solid var(--line); } .log small { display: block; color: var(--soft); font-size: 14px; }

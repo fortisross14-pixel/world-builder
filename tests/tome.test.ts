@@ -5,7 +5,8 @@ import { grab, release } from '../src/sim/bodies';
 import { start } from '../src/sim/crises';
 import { weigh } from '../src/sim/requests';
 import { mul } from '../src/sim/vec';
-import { NEEDS, spotOf } from '../src/sim/needs';
+import { spotOf } from '../src/sim/needs';
+import { WAYS } from '../src/sim/ways';
 import { readFileSync, readdirSync } from 'node:fs';
 import { BASIC, BOOKS, GATE, LEAF, TOME, firstOf, knows, learn, leavesOf, openBook, shelf, slots, standing } from '../src/sim/tome';
 import { born, run } from './help';
@@ -18,7 +19,7 @@ describe('tome', () => {
   it('has no page that does nothing', () => { const code = readdirSync('src/sim').filter((f) => f !== 'tome.ts' && f !== 'types.ts').map((f) => readFileSync('src/sim/' + f, 'utf8').replace(/static shelve[\s\S]*$/, '')).join(' ') + readFileSync('src/game.ts', 'utf8') + "'touch' 'grip' 'star'"; for (const l of TOME) expect(code.includes(`'${l.id}'`), l.id).toBe(true); });
   it('every first page fits somebody at the start, and wins them over', () => {
     for (const { id } of BASIC) {
-      const gift = firstOf(id).id, s = born(11, id), n = s.s.needs.find((q) => NEEDS[q.kind].by.includes(gift))!; expect(n, gift).toBeTruthy(); const m = s.mortal(n.who)!; expect(s.s.gods[0].pages).toEqual([gift]);
+      const gift = firstOf(id).id, s = born(11, id), n = s.s.needs.find((q) => gift in WAYS[q.kind])!; expect(n, gift).toBeTruthy(); const m = s.mortal(n.who)!; expect(s.s.gods[0].pages).toEqual([gift]);
       if (gift === 'touch') { const b = grab(s, 'person', m.id)!; b.pos = mul(s.at(n.town, 0, 0), R + 2.5); release(s, b, [0, 0, 0]); } else expect(cast(s, 0, gift as 'drizzle', spotOf(s, n))).toBeNull();
       run(s, 0.35); expect(m.god, gift).toBe(0); expect(s.s.eased).toBe(1); expect(s.followers(0)).toBeLessThan(8);
     }
