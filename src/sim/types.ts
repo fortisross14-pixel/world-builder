@@ -6,7 +6,7 @@ export const GODS = 3;
 export const MONTH = 20;
 
 export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | 'dawn' | 'twister' | 'tempest' | 'dream' | 'omen' | 'drizzle' | 'sprout' | 'soothe' | 'whisper' | 'hush' | 'stones'
-  | 'cut' | 'rampart' | 'catch' | 'shoal' | 'mist' | 'courage' | 'militia' | 'rally' | 'sign' | 'counsel' | 'starfall' | 'quake' | 'mountain' | 'valley' | 'flood' | 'part' | 'prophet' | 'clouds' | 'settle';
+  | 'cut' | 'rampart' | 'catch' | 'shoal' | 'mist' | 'courage' | 'militia' | 'rally' | 'sign' | 'counsel' | 'starfall' | 'quake' | 'mountain' | 'valley' | 'flood' | 'part' | 'clouds' | 'settle';
 export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
 export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier' | 'apostle';
 export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard' | 'preach';
@@ -48,11 +48,15 @@ export interface Mortal {
   health: number; sick: boolean; happy: number; act: Act;
   p: V3; alt: number; path: number[]; pi: number; until: number; next: Act; lane: number; face: number;
   /** What won them to the god they follow. */ via?: Cause;
+  /** Prophets: gifts carried, whether they are holy, and people won over. Pilgrims: the town they are walking to. */
+  gifts?: string[]; saint?: boolean; won?: number; pilgrim?: number;
   spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; /** When you last spoke to them, and what an apostle was sent to do. */ told?: number; order?: { do: 'preach' | 'help'; town: number }; log: LogLine[]; seen: number;
 }
 export interface Building {
   id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
   progress: number; hp: number; fire: number; v: number;
+  /** Holy places only: what is kept inside, whether it has been opened, when the opening ends, and the wings around it. */
+  relic?: string; open?: boolean; rite?: number; parts?: string[]; adding?: { id: string; k: number };
 }
 export interface News { god: number; love: number; fear: number; left: number; hop: number; text: string }
 export interface Town {
@@ -63,6 +67,8 @@ export interface Town {
   novelty: Record<string, number>; blessed: Record<string, number>;
   news: News[]; festival: number; festivalGod: number;
   share: number[]; followers: number[]; devotion: number[]; pop: number; happy: number; refusedAt: number;
+  /** Gates shut since `shutAt`; how much the town has learned, from 0 to 3; attacks it has beaten; pilgrims welcomed. */
+  closed?: boolean; shutAt?: number; craft?: number; stood?: number; pilgrims?: number;
   graves: { t: number; m: Mortal }[]; history: number[][]; hungry: boolean;
 }
 export interface Vehicle {
@@ -107,6 +113,12 @@ export type Ev =
   | { e: 'level'; level: number }
   | { e: 'eased'; at: V3; id: number; text: string; need: NeedKind; way: string }
   | { e: 'shrug'; at: V3 }
+  | { e: 'step'; id: string }
+  | { e: 'crossroads' }
+  | { e: 'ready'; town: number; at: V3 }
+  | { e: 'opened-shrine'; town: number; at: V3 }
+  | { e: 'blessed'; at: V3; id: number; gift: string }
+  | { e: 'pilgrim'; at: V3; town: number }
   | { e: 'rite'; id: string; town: number; at: V3; dark: boolean }
   | { e: 'soul'; from: string; to: string }
   | { e: 'founded'; town: number; at: V3 }
@@ -137,6 +149,9 @@ export interface State {
   cutTrees: number[]; goneRocks: number[]; grown: [number, number, number, number][];
   stats: { born: number; died: number; thrown: number; orbit: number; peak: number };
   eased: number;
+  /** Goals reached, when the next may be, and the way you chose. */
+  steps?: string[]; stepAt?: number; way?: string;
+  saints?: number; pilgrims?: number; opened?: number; prayers?: number; battles?: number;
   /** When you may speak again, and the last things that brought insight. */
   voice?: number; earned?: { n: number; why: string }[];
   /** What kind of god you are: good or evil, friendly or feared, each from -100 to 100, and the deeds that made you so. */

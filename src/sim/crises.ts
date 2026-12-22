@@ -1,4 +1,5 @@
 import { PRAYERS } from './data';
+import { graced, holds } from './holy';
 import { INFO } from './layout';
 import { R, ground, toDir } from './planet';
 import type { Sim } from './sim';
@@ -16,8 +17,8 @@ export function stepCrises(sim: Sim) {
   // Whole towns only cry out once somebody is known to listen.
   if (s.crisisCount === 0 && sim.followers(YOU) < 7 && s.t < 20 * MONTH) s.nextCrisis = s.t + 16;
   else if (s.t > s.nextCrisis) {
-    const live = s.crises.filter((c) => !c.done).length, cap = s.gods[YOU].level >= 3 ? 3 : 2;
-    s.nextCrisis = s.t + sim.rng.range(38, 68);
+    const live = s.crises.filter((c) => !c.done).length, cap = s.gods[YOU].level >= 3 ? 2 : 1;
+    s.nextCrisis = s.t + sim.rng.range(70, 115);
     if (live < cap) direct(sim);
   }
   for (const c of s.crises) if (!c.done) check(sim, c);
@@ -59,14 +60,14 @@ export function tend(sim: Sim, id: string, at: V3, g: number): number {
 function direct(sim: Sim) {
   const s = sim.s, busy = new Set(s.crises.filter((c) => !c.done).map((c) => c.town));
   // Mostly what you could answer, so that a prayer is a question and not a taunt.
-  const has = (k: CrisisKind) => (canAnswer(sim, k) ? 1.5 : s.gods.some((g) => g.id !== YOU && g.arrived) ? 0.4 : 0.12);
-  const can: Record<CrisisKind, number> = { drought: has('drought'), fire: has('fire'), sickness: has('sickness'), dry: has('dry'), lost: 1.5, cart: has('cart'), meteor: canAnswer(sim, 'meteor') ? 1.2 : 0, downpour: has('downpour'), want: 1 };
+  const has = (k: CrisisKind) => (canAnswer(sim, k) ? 1.5 : !s.prayers ? 0.02 : s.gods.some((g) => g.id !== YOU && g.arrived) ? 0.4 : 0.12);
+  const can: Record<CrisisKind, number> = { drought: has('drought'), fire: has('fire'), sickness: has('sickness'), dry: has('dry'), lost: has('lost'), cart: has('cart'), meteor: canAnswer(sim, 'meteor') ? 1.2 : 0, downpour: has('downpour'), want: s.prayers ? 1 : 0.6 };
   const w: [readonly [CrisisKind, number], number][] = [];
   for (const t of s.towns) {
-    if (busy.has(t.id) || t.pop < 6) continue; const mine = 0.6 + t.share[0]; if (t.care! < 0.34) w.push([['want', t.id], (canAnswer(sim, 'want', YOU, t) ? 7 : 1.5) * mine]);
+    if (busy.has(t.id) || t.pop < 6) continue; const mine = 0.6 + t.share[0]; if (t.care! < 0.34) w.push([['want', t.id], (canAnswer(sim, 'want', YOU, t) ? 7 : s.prayers ? 1 : 0.05) * mine]);
     w.push([['drought', t.id], (t.moisture < 0.5 ? 1.3 : 0.5) * mine], [['fire', t.id], (t.blessed.trial ?? 0) > s.t ? 0 : mine], [['downpour', t.id], (t.moisture > 0.55 ? 0.9 : 0.3) * mine], [['sickness', t.id], 0.9 * mine], [['dry', t.id], t.flowing ? 0.9 * mine : 0], [['lost', t.id], 0.7 * mine], [['cart', t.id], (t.food < 20 ? 1.2 : 0.4) * mine], [['meteor', t.id], s.t > 34 * MONTH ? 0.75 * mine : 0]);
   }
-  for (const q of w) { const t = s.towns[q[0][1]], k = q[0][0]; q[1] *= can[k]; if (k === 'drought' && boon(sim, t, 'season') > 0.35) q[1] = 0; if (k === 'sickness') q[1] *= 1 - 0.5 * boon(sim, t, 'clean'); }
+  for (const q of w) { const t = s.towns[q[0][1]], k = q[0][0]; q[1] *= can[k]; if (k === 'drought' && (boon(sim, t, 'season') > 0.35 || holds(sim, t, 'bowl') || graced(sim, t, 'storm'))) q[1] = 0; if (k === 'sickness') q[1] *= 1 - 0.5 * boon(sim, t, 'clean'); }
   if (w.length) { const [k, t] = sim.rng.weighted(w); start(sim, k, t); }
 }
 
@@ -113,7 +114,7 @@ function quiet(c: Crisis) { c.done = 'lost'; c.until = 0; }
 function win(sim: Sim, c: Crisis) { return sim.by('prayer', () => winNow(sim, c)); }
 function winNow(sim: Sim, c: Crisis) {
   const s = sim.s, t = s.towns[c.town], g = c.helper, god = s.gods[g]; c.done = 'won'; c.until = s.t;
-  god.answered++; god.divinity += 24; if (g === YOU) { sim.wisdom(4, c.at, `Answered ${t.name}`); deed(sim, 4, 3, 'Answered a town\'s prayer'); } god.essence += g === YOU ? 14 : 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
+  god.answered++; god.divinity += 24; if (g === YOU) { s.prayers = (s.prayers ?? 0) + 1; sim.wisdom(2, c.at, `Answered ${t.name}`); deed(sim, 4, 3, 'Answered a town\'s prayer'); } god.essence += 8; const k = sim.taught(g, 'mercy') ? 1.5 : 1, first = c.kind === 'meteor' ? 20 : 10;
   for (const m of sim.people(t.id)) { sim.sway(m, g, (m.id === c.who ? 34 : m.parents.includes(c.who) || m.spouse === c.who ? 22 : first) * k); if (sim.near(m) && !m.path.length && sim.rng.chance(0.6)) { m.act = 'cheer'; m.until = s.t + sim.rng.range(2, 4); } }
   const w = sim.mortal(c.who); if (w) sim.note(w, `${god.name} answered my prayer`);
   const did: Record<CrisisKind, string> = { drought: 'ends the drought', fire: 'puts out the fire', sickness: 'cures the sickness', dry: 'frees the spring', lost: 'brings a lost child home', cart: 'fills the empty granary', downpour: 'sends the rain away', meteor: 'turns aside a falling star', want: 'gives them back what they live for' };

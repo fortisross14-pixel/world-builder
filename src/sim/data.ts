@@ -45,7 +45,6 @@ export const MIRACLES: Record<MiracleId, MiracleDef> = {
   valley: { id: 'valley', name: 'Sink land', cost: 50, r: 6, dur: 3, line: 'The ground drops, and the sea may come in.' },
   flood: { id: 'flood', name: 'Flood', cost: 55, r: 10, dur: 6, line: 'Drowns fires and droughts, and breaks what it meets.' },
   part: { id: 'part', name: 'Part the waters', cost: 46, r: 6, dur: 3, line: 'Dry land where there was sea, for ever.' },
-  prophet: { id: 'prophet', name: 'Name a prophet', cost: 48, r: 1.2, dur: 2, line: 'One follower speaks for you, wherever they walk.' },
 };
 export const LEVELS = [
   { at: 0, name: 'Rumour' }, { at: 90, name: 'Local legend' }, { at: 260, name: 'Cult' }, { at: 620, name: 'Faith' },

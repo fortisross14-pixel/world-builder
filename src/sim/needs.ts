@@ -50,7 +50,7 @@ export function spawnNeed(sim: Sim, town: number, kind: NeedKind): Need | null {
 /** At the start: your gift fits about two people in three. */
 export function firstNeeds(sim: Sim, gift: string) {
   const { s, rng } = sim, fit = rng.shuffle(KINDS.filter((k) => fits(k, gift))), rest = rng.shuffle(KINDS.filter((k) => !fits(k, gift)));
-  s.towns.forEach((t, i) => { spawnNeed(sim, t.id, fit[i % fit.length]); spawnNeed(sim, t.id, fit[(i + 5) % fit.length]); if (i < 4) spawnNeed(sim, t.id, rest[i % rest.length]); });
+  s.towns.forEach((t, i) => { spawnNeed(sim, t.id, fit[i % fit.length]); if (i % 2 === 0) spawnNeed(sim, t.id, fit[(i + 5) % fit.length]); if (i < 3) spawnNeed(sim, t.id, rest[i % rest.length]); });
 }
 /** Left alone, trouble has a price. */
 function neglect(sim: Sim, n: Need, m: Mortal) {
@@ -70,7 +70,7 @@ export function stepNeeds(sim: Sim) {
     s.needs.splice(s.needs.indexOf(n), 1); if (m && s.t > n.until && !neglect(sim, n, m)) continue; if (m && wild && m.act === 'lost') { m.act = 'idle'; sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); }
   }
   // There is always somebody out there you could help, if you look.
-  const yours = s.needs.filter((n) => canEase(sim, n)).length, short = yours < 6, full = s.needs.length >= 13; if ((full && !short) || s.needs.length > 18 || !rng.chance(short ? 0.4 : 0.1)) return;
+  const yours = s.needs.filter((n) => canEase(sim, n)).length, short = yours < 4, full = s.needs.length >= 9; if ((full && !short) || s.needs.length > 14 || !rng.chance(short ? 0.4 : 0.1)) return;
   const n = (t: number) => s.needs.filter((q) => q.town === t).length, low = Math.min(...s.towns.map((t) => n(t.id))), t = rng.pick(s.towns.filter((q) => n(q.id) <= low + 1)), pool = short ? KINDS.filter((k) => waysOf(sim, k).length) : KINDS;
   spawnNeed(sim, t.id, rng.weighted(pool.map((k) => [k, (s.needs.some((q) => q.kind === k) ? 0.35 : 1) * (PEOPLES[t.people!].troubles.includes(k) ? 3 : 1)] as [NeedKind, number])));
 }
@@ -88,10 +88,10 @@ export function relieve(sim: Sim, n: Need, g: number, word = false, by?: Mortal,
 function relieveNow(sim: Sim, n: Need, g: number, word = false, by?: Mortal, how = '') {
   const s = sim.s, m = sim.mortal(n.who), i = s.needs.indexOf(n); if (i < 0) return; s.needs.splice(i, 1); if (!m) return; const god = s.gods[g], at = spotOf(sim, n), d = NEEDS[n.kind];
   if (n.kind === 'ill') { m.sick = false; m.health = 1; }
-  const floor = word ? 26 : 30; sim.sway(m, g, (word ? 34 : 52) + (n.heard ? 14 : 0), ofKind(how) === 'bolt' ? 14 : 0); if ((!word || m.god < 1) && m.faith[g] < floor) { m.faith[g] = floor; sim.recheck(m); } sim.note(m, by ? `${by.name.split(' ')[0]} the apostle helped me when nobody else would` : d.note);
+  const floor = word ? 26 : 30; sim.sway(m, g, (word ? 34 : 52) + (n.heard ? 14 : 0), ofKind(how) === 'bolt' ? 14 : 0); if ((!word || m.god < 1) && m.faith[g] < floor) { m.faith[g] = floor; sim.recheck(m); } sim.note(m, by ? `${by.name.split(' ')[0]} the prophet helped me when nobody else would` : d.note);
   for (const o of sim.people(m.town)) if (o !== m && (o.id === m.spouse || o.parents.includes(m.id) || m.parents.includes(o.id))) { sim.sway(o, g, word ? 6 : 12); sim.note(o, `${m.name.split(' ')[0]} says something helped them`); }
   sim.spectacle(g, at, 5.5, word ? 1.5 : 3, ofKind(how) === 'bolt' ? 3 : 0, `Saw what happened to ${m.name.split(' ')[0]}`, 'need-' + n.kind, (o: Mortal) => (o === m ? 0 : 1)); if (m.act === 'lost' && NEEDS[n.kind].wild) sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); else if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 4; }
-  if (g !== YOU) return; god.essence += by ? 1 : word ? 3 : 6; god.answered++; god.divinity += word ? 4 : 6; s.eased++; const way = ofKind(how), text = `${m.name} ${by ? `is helped by ${by.name.split(' ')[0]}` : word ? (d.word ?? d.done) : (WAYS[n.kind][way] ?? d.done)}`; const key = `${n.kind}:${way}`, fresh = !by && way in HOW && !(s.tried ??= []).includes(key); if (fresh) s.tried!.push(key);
-  if (by) deed(sim, 0.4, 0.4, 'Your apostles helped people'); else deed(sim, 1.6, way === 'bolt' ? -1.6 : ['touch', 'soothe', 'sprout', 'catch', 'whisper', 'counsel'].includes(way) || word ? 1.4 : 0.8, 'Helped people in need'); sim.tell(`${text}.`, 'you', at, s.eased === 1); sim.emit({ e: 'eased', at, id: m.id, text, need: n.kind, way: by || word ? 'word' : way }); if (!by) sim.wisdom(fresh ? 2 : 1, at, fresh ? 'Found a new way to help' : `Helped ${m.name.split(' ')[0]}`);
+  if (g !== YOU) return; god.essence += by ? 0.5 : word ? 2 : 3; if (by) by.won = (by.won ?? 0) + 1; god.answered++; god.divinity += word ? 4 : 6; s.eased++; const way = ofKind(how), text = `${m.name} ${by ? `is helped by ${by.name.split(' ')[0]}` : word ? (d.word ?? d.done) : (WAYS[n.kind][way] ?? d.done)}`; const key = `${n.kind}:${way}`, fresh = !by && way in HOW && !(s.tried ??= []).includes(key); if (fresh) s.tried!.push(key);
+  if (by) deed(sim, 0.4, 0.4, 'Your prophets helped people'); else deed(sim, 1.6, way === 'bolt' ? -1.6 : ['touch', 'soothe', 'sprout', 'catch', 'whisper', 'counsel'].includes(way) || word ? 1.4 : 0.8, 'Helped people in need'); sim.tell(`${text}.`, 'you', at, s.eased === 1); sim.emit({ e: 'eased', at, id: m.id, text, need: n.kind, way: by || word ? 'word' : way }); if (fresh) sim.wisdom(1, at, 'Found a new way to help'); else if (!by && s.eased % 5 === 0) sim.wisdom(1, at, 'Helped five people');
 }
 

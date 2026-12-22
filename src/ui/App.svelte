@@ -6,9 +6,10 @@
   import Title from './Title.svelte';
   import Side from './Side.svelte';
   import Panel from './Panel.svelte';
+  import Event from './Event.svelte';
   let canvas: HTMLCanvasElement, labels: HTMLDivElement, game = $state.raw<Game | null>(null), tip = $state(''), list = $state(false);
   onMount(() => { setTimeout(() => { try { const g = new Game(canvas, labels); void g.boot().catch((e) => { console.error(e); ui.error = 'The game could not start.'; }); game = g; (window as unknown as { __game: Game }).__game = g; } catch (e) { console.error(e); ui.error = 'This browser could not start 3D graphics.'; } }, 30); });
-  const prayers = $derived([...ui.prayers].sort((a, b) => +b.urgent - +a.urgent || a.left - b.left).slice(0, 3));
+  const prayers = $derived([...ui.prayers].sort((a, b) => +b.urgent - +a.urgent || a.left - b.left).slice(0, 2));
   const shown = $derived(ui.powers.find((p) => p.id === (tip || ui.armed)));
 </script>
 <div class="stage"><canvas bind:this={canvas} aria-label="The world"></canvas></div>
@@ -37,6 +38,8 @@
       </nav>
     </header>
     <aside aria-label="Prayers">
+      {#if ui.quest}{@const q = ui.quest}<div class="slab quest"><h2><Icon name={q.icon} size={24} />{q.title}</h2><p>{q.how}</p>{#if q.n > 1}<div class="bar"><i style:width="{(q.k / q.n) * 100}%"></i></div>{/if}<button class="btn main" onclick={() => game!.showMe()}>Show me</button></div>
+      {:else if ui.mayWay}<div class="slab quest"><h2><Icon name="omen" size={24} />{ui.way ? 'You have walked this way to its end' : 'Choose your way'}</h2><p>{ui.way ? 'There are others, or simply watch over them' : 'What kind of faith will this be?'}</p><button class="btn main" onclick={() => game!.chooseWay()}>Choose</button></div>{/if}
       {#if ui.war}<button class="slab prayer war" onclick={() => game!.goWar()}><b>{ui.war.text}</b><span>{ui.war.line}</span></button>{/if}
       {#each prayers as p (p.id)}
         <button class={['slab prayer', (p.urgent) && 'urgent']} onclick={() => game!.goPrayer(p.id)}><b>{p.title} in {p.town}</b><span>{p.tip}</span><span class="bar"><i style:width="{p.left * 100}%"></i></span></button>
@@ -57,13 +60,14 @@
         {#each ui.powers as p, i}
           <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.cost} essence" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}>{#if i < 9}<kbd>{i + 1}</kbd>{/if}<Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.cost}</small></button>
         {/each}
-        {#if ui.apostles}<button class="pw beast" aria-label="Visit your apostles" onclick={() => game!.goApostle()}><kbd>P</kbd><Icon name="prophet" size={34} /><span>{ui.apostles === 1 ? 'Apostle' : 'Apostles'}</span><small>{ui.apostles} of {ui.seats}</small></button>{/if}
+        {#if ui.apostles}<button class="pw beast" aria-label="Visit your prophets" onclick={() => game!.goApostle()}><kbd>P</kbd><Icon name="prophet" size={34} /><span>{ui.apostles === 1 ? 'Prophet' : 'Prophets'}</span><small>{ui.apostles} of {ui.seats}</small></button>{/if}
         {#if ui.guardian}<button class="pw beast" aria-label="Visit {ui.guardianName}" onclick={() => game!.goGuardian()}><kbd>G</kbd><Icon name="beast" size={34} /><span>{ui.guardianName}</span><small>Visit</small></button>{/if}
       </div>
     </footer>
   {/if}
   <div class="toasts" role="status">{#each ui.toasts as t (t.id)}<p class={t.tone}>{t.text}</p>{/each}</div>
   <Panel {game} />
+  <Event {game} />
 {/if}
 <style>
   .load { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font: 40px var(--head); } .err { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); padding: 24px; z-index: 9; }
@@ -74,6 +78,7 @@
   .hint { padding: 13px 22px 16px; font-size: 20px; font-weight: 700; pointer-events: none; text-align: center; max-width: 560px; text-wrap: balance; }
   nav { display: flex; align-items: center; padding: 4px 6px 7px 16px; } .date { min-width: 122px; } nav button { min-width: 42px; height: 44px; border-radius: 5px; display: grid; place-items: center; font-weight: 700; } nav .on { background: var(--ink); color: #fff; } nav .on:hover { background: var(--ink); }
   aside { position: fixed; left: 18px; top: 142px; max-height: calc(100vh - 160px); width: 252px; display: flex; flex-direction: column; gap: 9px; pointer-events: none; } aside > * { pointer-events: auto; flex: none; }
+  .quest { padding: 13px 16px 16px; border-left: 5px solid var(--you); } .quest h2 { font-size: 22px; display: flex; gap: 9px; align-items: center; } .quest p { margin: 6px 0 10px; font-size: 16px; color: var(--soft); } .quest .bar { margin-bottom: 11px; } .quest .btn { width: 100%; min-height: 40px; padding: 5px 12px 8px; }
   .next { display: flex; align-items: center; gap: 10px; padding: 8px 14px 11px; font-weight: 700; text-align: left; color: var(--soft); min-height: 46px; } .some { color: var(--ink); box-shadow: 0 -3px 0 #cfd9d3 inset, 0 10px 28px #06141a59, 5px 0 0 var(--gold, #f0b63a) inset; } .next:hover { background: #fff; }
   .places { padding: 6px 6px 9px; flex: 0 1 auto; min-height: 60px; overflow: auto; } .fold { display: none; } .rows button { width: 100%; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 2px 9px 4px; border-radius: 4px; text-align: left; } .rows button:hover { background: #fff; } .rows i { width: 11px; height: 11px; border-radius: 50%; box-shadow: inset 0 0 0 1px #12303a66; } .rows b { margin-left: auto; min-width: 42px; text-align: right; } .rows em { font-style: normal; font-weight: 700; font-size: 15px; color: var(--bad); } .rows u { text-decoration: none; min-width: 21px; padding: 0 6px 2px; border-radius: 11px; background: #f0b63a; font-weight: 700; font-size: 15px; text-align: center; } .rows p { color: var(--soft); padding: 4px 9px 0; font-size: 16px; }
   .view { display: grid; grid-template-columns: 1.5fr 1fr; padding: 3px 5px 6px; } .view button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 42px; font-weight: 700; border-radius: 4px; } .view button:hover:not(:disabled) { background: #fff; } .view button:disabled { opacity: .45; cursor: default; } .prayer { text-align: left; padding: 11px 16px 15px; display: grid; gap: 4px; animation: p .3s ease-out; } @keyframes p { from { transform: translateX(-30px); opacity: 0; } } .prayer:hover { background: #fff; } .prayer b { font-size: 18px; } .prayer .bar { margin-top: 5px; height: 6px; } .urgent b { color: var(--bad); } .urgent .bar i { background: var(--bad); }

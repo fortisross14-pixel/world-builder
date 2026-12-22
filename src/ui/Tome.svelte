@@ -6,6 +6,7 @@
   import Icon from './Icon.svelte';
   import Tabs from './Tabs.svelte';
   let { game }: { game: Game } = $props();
+  const cost = (l: { cost: number }) => Math.round(l.cost * ui.priceK);
   let pick = $state(''), over = $state(''), sure = $state(false);
   // Reading `ui` here is what makes the page redraw when something is learnt or earned.
   const st = $derived.by(() => { void ui.insight; void ui.pages.length; return Object.fromEntries(TOME.map((l) => [l.id, standing(game.sim, l.id)])); });
@@ -13,10 +14,10 @@
   const next: Record<string, string> = Object.fromEntries(BOOKS.filter((b) => b.from).map((b) => [b.from!, b.id]));
   const book = $derived(BOOK[ui.book] ?? BOOK[ui.books[ui.books.length - 1]] ?? BOOKS[0]), leaves = $derived(leavesOf(book.id)), wide = $derived(Math.max(...leaves.map((l) => l.x)) + 1), held = $derived(sh[book.id].st === 'held');
   const leaf = $derived([over, pick].map((q) => LEAF[q]).find((l) => l?.book === book.id) ?? leaves.find((l) => st[l.id] === 'open') ?? leaves.find((l) => st[l.id] === 'poor') ?? leaves[0]);
-  const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.ceil(leaf.cost - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
+  const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.max(1, cost(leaf) - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
   const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes with ${ui.nextSlot} followers` : 'Seven tomes is all a god can hold') : '');
   const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
-  const earn: [number, string][] = [[1, 'help someone'], [2, 'help in a new way'], [4, 'answer a prayer'], [1, 'find a town'], [2, 'read ruins'], [5, 'finish a shrine']];
+  const earn: [string, string][] = [['1 to 4', 'reach a goal'], ['1', 'help in a new way'], ['1', 'every fifth person'], ['2', 'answer a town'], ['1', 'find a town or ruins'], ['3', 'open a shrine']];
   function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
 </script>
 {#snippet cover(id: string)}
@@ -38,7 +39,7 @@
         <h2>{book.name}<small>{book.line}</small></h2>
         <div class="grid" style:--w={wide}>
           <svg viewBox="0 0 {wide * 100} 300" preserveAspectRatio="none" aria-hidden="true">{#each leaves as l}{#if l.needs}{@const f = LEAF[l.needs]}<path class={[st[l.id] === 'known' && 'lit']} d="M{f.x * 100 + 50} {f.y * 100 + 50} C{f.x * 100 + 100} {f.y * 100 + 50} {l.x * 100} {l.y * 100 + 50} {l.x * 100 + 50} {l.y * 100 + 50}" vector-effect="non-scaling-stroke" />{/if}{/each}</svg>
-          {#each leaves as l}<button class={['leaf', held ? st[l.id] : 'shut', leaf.id === l.id && 'at']} style:grid-column={l.x + 1} style:grid-row={l.y + 1} onclick={() => (pick = l.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') over = l.id; }} onpointerleave={() => (over = '')}><Icon name={kind(l.id)} size={26} /><span>{l.name}</span>{#if st[l.id] !== 'known'}<small>{l.cost}</small>{/if}</button>{/each}
+          {#each leaves as l}<button class={['leaf', held ? st[l.id] : 'shut', leaf.id === l.id && 'at']} style:grid-column={l.x + 1} style:grid-row={l.y + 1} onclick={() => (pick = l.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') over = l.id; }} onpointerleave={() => (over = '')}><Icon name={kind(l.id)} size={26} /><span>{l.name}</span>{#if st[l.id] !== 'known'}<small>{cost(l)}</small>{/if}</button>{/each}
         </div>
       </div>
       <aside>
@@ -47,7 +48,7 @@
         <div class="do">
           {#if !held}
             {#if sh[book.id].st === 'free'}{#if sure}<p><b>Tomes are for ever.</b> Hold {book.name}?</p><div class="two"><button class="btn" onclick={() => (sure = false)}>Not yet</button><button class="btn main" onclick={() => { sure = false; game.openBook(book.id); }}>Yes</button></div>{:else}<button class="btn main go" onclick={() => (sure = true)}>Choose {book.name}</button>{/if}{:else}<p class="why">{shut}</p>{/if}
-          {:else if st[leaf.id] === 'open'}<button class="btn main go" onclick={() => { const id = leaf.id; pick = ''; game.learn(id); }}>Learn for {leaf.cost}</button>{:else}<p class="why">{why}</p>{/if}
+          {:else if st[leaf.id] === 'open'}<button class="btn main go" onclick={() => { const id = leaf.id; pick = ''; game.learn(id); }}>Learn for {cost(leaf)}</button>{:else}<p class="why">{why}</p>{/if}
         </div>
       </aside>
     </div>

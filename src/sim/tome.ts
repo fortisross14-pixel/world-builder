@@ -74,7 +74,7 @@ const PAGES: Record<string, Row[]> = {
   quake: [['quake', 0, 1, null, 14], ['spare', 1, 0, 'quake', 13, 'Spared houses', 'Your quakes pass over your own followers.'], ['seams', 2, 0, 'spare', 15, 'Rich seams', 'A quake throws up 20 wood and stone.'], ['mountain', 1, 2, 'quake', 15], ['valley', 2, 2, 'mountain', 18]],
   deluge: [['flood', 0, 1, null, 14], ['ark', 1, 0, 'flood', 13, 'The ark', 'Your followers and their homes ride out any flood.'], ['silt', 2, 0, 'ark', 15, 'Good silt', 'Flooded fields give far more for six months.'], ['part', 1, 2, 'flood', 15], ['drown', 2, 2, 'part', 22, 'Drowned armies', 'A flood can swallow an army on the road.']],
   rebirth: [['dawn', 0, 1, null, 16], ['again', 1, 0, 'dawn', 14, 'Open tombs', 'Second Dawn raises up to eight.'], ['phoenix', 2, 0, 'again', 22, 'Second chance', 'One follower in three who should die gets up again.'], ['farewell', 1, 2, 'dawn', 11, 'Good death', 'A follower\'s family believes more deeply after the funeral.'], ['ancestors', 2, 2, 'farewell', 18, 'Ancestors', 'Your dead go on paying essence.']],
-  prophecy: [['omen', 0, 1, null, 16], ['prophet', 1, 0, 'omen', 16], ['martyr', 2, 0, 'prophet', 16, 'Martyrs', 'When your priest or prophet dies, a whole town is moved.'], ['foresee', 1, 2, 'omen', 11, 'Foresight', 'Prayers wait half as long again for your answer.'], ['oracle', 2, 2, 'foresee', 18, 'Oracles', 'Each of your holy places gives insight every month.']],
+  prophecy: [['omen', 0, 1, null, 16], ['prophet', 1, 0, 'omen', 16, 'Many voices', 'You may name three more prophets.'], ['martyr', 2, 0, 'prophet', 16, 'Martyrs', 'When your priest or prophet dies, a whole town is moved.'], ['foresee', 1, 2, 'omen', 11, 'Foresight', 'Prayers wait half as long again for your answer.'], ['oracle', 2, 2, 'foresee', 18, 'Oracles', 'Each of your holy places gives insight every month.']],
   conquest: [['army', 0, 1, null, 14, 'Send the army', 'March your soldiers on another town.', 'ask'], ['armoury', 1, 0, 'army', 14, 'Sacred armoury', 'A town can keep ten of your soldiers, not six.'], ['siege', 2, 0, 'armoury', 18, 'Siege craft', 'Your armies hit harder, and walls do not stop them.'], ['crusade', 1, 2, 'army', 15, 'Crusades', 'Ask a ruler to go to war.', 'ask'], ['conquer', 2, 2, 'crusade', 20, 'Conquered hearts', 'A town your army takes begins to believe.']],
   temples: [['temple', 0, 1, null, 12, 'Temples', 'A wider reach and steadier faith.', 'ask'], ['sanct', 1, 0, 'temple', 13, 'Sanctuary', 'Your holy places cannot be damaged.'], ['pilgrims', 2, 0, 'sanct', 17, 'Pilgrims', 'People come from other towns to see your temples.'], ['grand', 1, 2, 'temple', 20, 'Grand temples', 'A reach across a third of the planet.', 'ask'], ['wonder', 2, 2, 'grand', 32, 'Wonder', 'A colossus. The greatest thing mortals can build.', 'ask']],
   empire: [['union', 0, 1, null, 14, 'Kingmaker', 'Crown a follower of yours in any town, and join two such realms into one.', 'ask'], ['heirs', 1, 0, 'union', 14, 'Chosen heirs', 'Where you are the official god, every new ruler follows you.'], ['lawgiver', 2, 0, 'heirs', 16, 'Lawgiver', 'Rulers will hear you again after two months, not five.'], ['roads', 1, 2, 'union', 13, 'Royal roads', 'Traders from your towns carry your name.'], ['emperor', 2, 2, 'roads', 24, 'One crown', 'A realm can hold any number of towns.']],
@@ -98,13 +98,15 @@ export function openBook(sim: Sim, id: string, g = YOU): boolean {
   if (!BOOK[id] || shelf(sim, id, g) !== 'free') return false; const q = sim.s.gods[g], first = firstOf(id).id; q.books.push(id); if (!q.pages.includes(first)) q.pages.push(first);
   sim.tell(`${q.name} opens the tome of ${BOOK[id].name}.`, g === YOU ? 'you' : 'rival', null, true); sim.emit({ e: 'opened', god: g, id }); return true;
 }
+/** The more you know, the harder the next page is to learn. */
+export const price = (sim: Sim, id: string, g = YOU) => Math.round(LEAF[id].cost * (1 + 0.035 * Math.max(0, sim.s.gods[g].pages.length - 1)));
 export type Standing = 'known' | 'shut' | 'far' | 'poor' | 'open';
 export function standing(sim: Sim, id: string, g = YOU): Standing {
   const q = LEAF[id], god = sim.s.gods[g]; if (god.pages.includes(id)) return 'known'; if (!god.books.includes(q.book)) return 'shut'; if (q.needs && !god.pages.includes(q.needs)) return 'far';
-  return god.insight >= q.cost ? 'open' : 'poor';
+  return god.insight >= price(sim, id, g) ? 'open' : 'poor';
 }
 export function learn(sim: Sim, id: string, g = YOU): boolean {
-  if (!LEAF[id] || standing(sim, id, g) !== 'open') return false; const god = sim.s.gods[g]; god.insight -= LEAF[id].cost; god.pages.push(id);
+  if (!LEAF[id] || standing(sim, id, g) !== 'open') return false; const god = sim.s.gods[g]; god.insight -= price(sim, id, g); god.pages.push(id);
   if (g === YOU) { sim.tell(`${god.name} learns ${LEAF[id].name}.`, 'you'); sim.emit({ e: 'learnt', id }); } return true;
 }
 /** Can your hand lift this yet? */

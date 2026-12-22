@@ -1,4 +1,5 @@
 import { READY } from './ready';
+import { holds, waiting } from './holy';
 import { INFO, SACRED } from './layout';
 import type { Sim } from './sim';
 import { declare, enthrone, heirOf, realmOf, rulerOf, truce } from './realms';
@@ -6,9 +7,9 @@ import { deed } from './soul';
 import { LEAF, knows } from './tome';
 import { MONTH, YOU, type BType, type Town } from './types';
 
-export type Ask = 'build' | 'festival' | 'mission' | 'army' | 'kingdom';
+export type Ask = 'build' | 'festival' | 'mission' | 'army' | 'kingdom' | 'close';
 export interface Verdict { ok: boolean; name: string; what: BType | null; why: { ok: boolean; text: string }[] }
-const price = (sim: Sim, g: number, b: BType, t: Town) => Math.round(INFO[b].cost * (sim.taught(g, 'build') ? 0.6 : 1) * (realmOf(sim, t.id).law.faith === g ? 0.7 : 1));
+const price = (sim: Sim, g: number, b: BType, t: Town) => Math.round(INFO[b].cost * (sim.taught(g, 'build') ? 0.6 : 1) * (realmOf(sim, t.id).law.faith === g ? 0.7 : 1) * (g === YOU && holds(sim, t, 'corner') ? 0.7 : 1));
 const pct = (x: number) => Math.round(x * 100) + '%';
 
 /** What a town would say if asked, and why. */
@@ -17,16 +18,20 @@ export function weigh(sim: Sim, g: number, t: Town, ask: Ask): Verdict {
   const law = realmOf(sim, t.id).law; if (law.ban.includes(g)) why.push({ ok: false, text: 'Praying to you is forbidden here' });
   const lean = t.share[g] + (law.faith === g ? 0.1 : 0) + (archon?.god === g ? 0.15 : 0);
   const support = (need: number) => why.push({ ok: lean >= need, text: `${pct(t.share[g])} follow you${archon?.god === g ? ', and the archon' : ''}. Needs ${pct(need)}` });
-  const rising = t.buildings.some((b) => b.god === g && b.progress < 1);
+  const rising = t.buildings.some((b) => b.god === g && (b.progress < 1 || !!b.adding || b.open === false));
   if (ask === 'build') {
     const what: BType | null = !cur || cur.type === 'cairn' ? 'shrine' : cur.type === 'shrine' ? 'temple' : cur.type === 'temple' ? 'grand' : cur.type === 'grand' ? 'wonder' : null;
     if (!what) return { ok: false, name: 'Fully built', what: null, why: [{ ok: true, text: 'Nothing greater can be built here' }] };
-    const name = INFO[what].name, cost = price(sim, g, what, t); if (what !== 'shrine' && !knows(sim, what, g)) return { ok: false, name, what, why: [{ ok: false, text: `Learn ${LEAF[what].name} in the tome of Temples` }] }; if (rising) return { ok: false, name, what, why: [{ ok: false, text: 'Builders are already at work' }] };
+    const name = INFO[what].name, cost = price(sim, g, what, t); if (what !== 'shrine' && !knows(sim, what, g)) return { ok: false, name, what, why: [{ ok: false, text: `Learn ${LEAF[what].name} in the tome of Temples` }] }; if (rising) return { ok: false, name, what, why: [{ ok: false, text: waiting(t) ? 'Choose a holy object for the shrine first' : 'Builders are already at work' }] };
     support({ shrine: 0.18, temple: 0.4, grand: 0.62, wonder: 0.75 }[what as 'shrine']);
     why.push({ ok: t.materials >= cost, text: `${Math.floor(t.materials)} of ${cost} materials${t.materials < cost ? '. Drop trees and rocks in town' : ''}` });
     if (what !== 'shrine') why.push({ ok: !t.hungry, text: t.hungry ? 'They are too hungry to build' : 'They have food to spare' });
     if (g !== YOU && ((what === 'temple' && god.level < 2) || (what === 'grand' && god.level < 4))) why.push({ ok: false, text: 'Not yet' });
     return { ok: why.every((w) => w.ok), name, what, why };
+  }
+  if (ask === 'close') {
+    why.length = 0; if (t.closed) return { ok: true, name: 'Open the gates', what: null, why: [{ ok: true, text: 'Traders, pilgrims and other gods may come in again' }] };
+    const b = sim.sacredDone(t, g); why.push({ ok: !!b && b.type !== 'cairn', text: 'Needs an open shrine' }, { ok: t.share[g] >= 0.6, text: `${pct(t.share[g])} follow you. Needs 60%` }); return { ok: why.every((w) => w.ok), name: 'Close the gates', what: null, why };
   }
   if (ask === 'kingdom') {
     const r = realmOf(sim, t.id), done = r.crowned && r.capital === t.id && r.law.faith === g && rulerOf(sim, r)?.god === g; why.length = 0; why.push({ ok: knows(sim, 'union', g), text: 'Learn Kingmaker in the tome of Empire' }, { ok: s.gods[g].peak >= READY, text: `You have had ${s.gods[g].peak} followers. Needs ${READY}` }, { ok: !done, text: 'Your own ruler sits here already' }, { ok: t.pop >= 24, text: `${t.pop} people. Needs 24` }, { ok: t.share[g] >= 0.55, text: `${pct(t.share[g])} follow you. Needs 55%` }, { ok: !!heirOf(sim, t), text: 'Nobody here could wear a crown for you' }, { ok: !s.war, text: 'Not while there is a war' });
@@ -56,6 +61,7 @@ export const marks = (sim: Sim, t: Town) => { const a = realmOf(sim, t.id); retu
 export function request(sim: Sim, g: number, t: Town, ask: Ask, dest = -1): boolean {
   const v = weigh(sim, g, t, ask); if (!v.ok) return false; const s = sim.s, god = s.gods[g];
   if (ask === 'kingdom') return enthrone(sim, t);
+  if (ask === 'close') { t.closed = !t.closed; if (t.closed) t.shutAt = s.t; const text = t.closed ? `${t.name} shuts its gates` : `${t.name} opens its gates`; sim.tell(`${text}.`, 'you', sim.at(t.id, 0, 0), true); sim.emit({ e: 'say', text, tone: 'info', at: sim.at(t.id, 0, 0) }); sim.emit({ e: 'buildings', town: t.id }); return true; }
   if (ask === 'build' && v.what) {
     t.materials -= price(sim, g, v.what, t); const cur = sim.sacred(t, g); const used = new Set(t.buildings.map((b) => b.slot));
     const slot = cur ? cur.slot : 100 + (SACRED.find((x) => !used.has(100 + x)) ?? SACRED[g]); sim.place(t, v.what, slot, g, 0.02);

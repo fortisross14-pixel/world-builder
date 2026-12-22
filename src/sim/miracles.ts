@@ -1,4 +1,5 @@
 import { blast, fling } from './bodies';
+import { room } from './holy';
 import { MIRACLES } from './data';
 import { INFO } from './layout';
 import { ground, toDir } from './planet';
@@ -9,7 +10,7 @@ import { deed, slew } from './soul';
 import { settle, unfit } from './found';
 import { calm, finish } from './realms';
 import { knows } from './tome';
-import { MONTH, YOU, type CrisisKind, type MiracleId, type Mortal, type Zone } from './types';
+import { MONTH, YOU, type CrisisKind, type MiracleId, type Mortal, type Town, type Zone } from './types';
 import { add, cross, frame, mul, nlerp, norm, sub, type V3 } from './vec';
 
 /** Why a miracle can't be cast here, or null if it can. */
@@ -27,14 +28,12 @@ export function blocked(sim: Sim, g: number, k: MiracleId, at: V3): string | nul
   if (k === 'settle') { const no = unfit(sim, at, g); if (no) return no; }
   if (k === 'part' && sim.planet.isLand(at)) return 'Aim at the sea';
   if (k === 'mountain' || k === 'valley' || k === 'part') { const no = sim.planet.fixed(at, def.r); if (no && (k !== 'part' || no.endsWith('town'))) return no; if (sim.s.shaped.length >= 80) return 'The land will not move again'; }
-  if (k === 'militia') { const n = sim.people(t!.id).filter((m) => m.job === 'soldier' && m.god === g).length; if (n >= garrison(sim, g)) return `${t!.name} already keeps ${n} of your soldiers`; if (!recruits(sim, t!.id, g).length) return `Nobody in ${t!.name} would fight for you`; }
-  if (k === 'prophet') { if (sim.s.mortals.filter((m) => m.prophet && m.god === g).length >= 3) return 'You have three prophets already'; if (!chosen(sim, at, g)) return 'Aim at someone who follows you'; }
+  if (k === 'militia') { const n = sim.people(t!.id).filter((m) => m.job === 'soldier' && m.god === g).length; if (n >= garrison(sim, g, t!)) return `${t!.name} already keeps ${n} of your soldiers`; if (!recruits(sim, t!.id, g).length) return `Nobody in ${t!.name} would fight for you`; }
   if (k === 'dawn' && !recentDead(sim, t!.id).length) return `Nobody in ${t!.name} has died lately`;
   return null;
 }
-export const garrison = (sim: Sim, g: number) => (knows(sim, 'armoury', g) ? 10 : 6);
+export const garrison = (sim: Sim, g: number, t?: Town) => (knows(sim, 'armoury', g) ? 10 : 6) + (g === YOU && t ? room(sim, t) : 0);
 const recruits = (sim: Sim, town: number, g: number) => sim.people(town).filter((m) => m.god === g && m.faith[g] > 25 && m.age > 16 && m.age < 50 && !m.archon && !m.prophet && m.job !== 'priest' && m.job !== 'apostle' && m.job !== 'soldier' && !m.sick && sim.near(m)).sort((a, b) => Number(b.traits.includes('brave')) - Number(a.traits.includes('brave')) || b.faith[g] - a.faith[g]);
-const chosen = (sim: Sim, at: V3, g: number) => sim.s.mortals.filter((m) => m.god === g && !m.prophet && m.age > 15 && m.job !== 'soldier' && sim.near(m) && ground(m.p, at) < 1.4).sort((a, b) => ground(a.p, at) - ground(b.p, at))[0];
 const recentDead = (sim: Sim, town: number) => sim.s.towns[town].graves.filter((q) => sim.s.t - q.t < 8 * MONTH);
 
 /** Seconds a miracle takes to come down. You see it travel, and only then does it do its work. */
@@ -104,7 +103,7 @@ function beginNow(sim: Sim, z: Zone) {
     case 'catch': { sim.emit({ e: 'splash', at: z.at }); const n = ease(sim, 'catch', z.at, z.r + 0.8, g); if (t) { t.food += 3; sim.emit({ e: 'give', at: z.at, text: '+3 food' }); if (!n) sim.spectacle(g, z.at, 4, t.food < 10 ? 5 : 1.2, 0, 'Found wet fish on a dry step', 'catch'); } else shrug(n); break; }
     case 'shoal': { const o = sim.townAt(z.at, 24); if (!o) break; const low = o.food < 15, c = sim.planet.sites[o.id].c; o.food += 16; sim.emit({ e: 'splash', at: z.at }); sim.emit({ e: 'give', at: c, text: '+16 food' }); for (const m of sim.people(o.id)) ease(sim, 'shoal', m.p, 0.1, g); aid(sim, 'cart', o.id, g); sim.spectacle(g, c, 13, low ? 15 : 6, 0, 'Saw the fish leap ashore', 'shoal'); break; }
     case 'rampart': { t!.blessed.wall = s.t + 12 * MONTH; sim.emit({ e: 'buildings', town: t!.id }); sim.emit({ e: 'impact', at: z.at, speed: 9, kind: 'rock' }); const need = s.war?.to === t!.id; sim.spectacle(g, z.at, 14, need ? 16 : 9, 0, `Saw ${name} raise walls out of the ground`, 'rampart'); break; }
-    case 'militia': { const men = recruits(sim, t!.id, g).slice(0, Math.min(3, garrison(sim, g) - sim.people(t!.id).filter((m) => m.job === 'soldier' && m.god === g).length)); for (const m of men) { m.job = 'soldier'; m.work = 0; m.until = Math.min(m.until, s.t); sim.note(m, `Took up a spear for ${name}`); ease(sim, 'courage', m.p, 0.3, g); } sim.emit({ e: 'give', at: z.at, text: `+${men.length} soldiers` }); sim.tell(`${men.length === 1 ? men[0].name : men.length + ' people'} in ${t!.name} ${men.length === 1 ? 'takes' : 'take'} up spears for ${name}.`, g === YOU ? 'you' : 'rival', z.at); break; }
+    case 'militia': { const men = recruits(sim, t!.id, g).slice(0, Math.min(3, garrison(sim, g, t!) - sim.people(t!.id).filter((m) => m.job === 'soldier' && m.god === g).length)); for (const m of men) { m.job = 'soldier'; m.work = 0; m.until = Math.min(m.until, s.t); sim.note(m, `Took up a spear for ${name}`); ease(sim, 'courage', m.p, 0.3, g); } sim.emit({ e: 'give', at: z.at, text: `+${men.length} soldiers` }); sim.tell(`${men.length === 1 ? men[0].name : men.length + ' people'} in ${t!.name} ${men.length === 1 ? 'takes' : 'take'} up spears for ${name}.`, g === YOU ? 'you' : 'rival', z.at); break; }
     case 'rally': { const w = s.war; let n = 0; if (w) for (const id of [...w.men, ...w.guard]) { const m = sim.mortal(id); if (m && m.god === g && ground(m.p, z.at) < z.r + 1) { m.health = 1; sim.sway(m, g, 8); n++; } } shrug(n); break; }
     case 'mist': { const w = s.war; if (w?.phase === 'march') { const from = sim.planet.sites[w.to].c; finish(sim, w, 'scattered'); sim.spectacle(g, from, 14, 14, 0, `Heard how ${name} hid us from an army`, 'mist'); if (g === YOU) sim.wisdom(4, z.at); } break; }
     case 'starfall': { const up = mul(z.at, 60), f = frame(z.at), pos = add(up, mul(z.at, 50)), side = mul(f.e, 26); s.bodies.push({ id: s.nextId, kind: 'meteor', ref: s.nextId++, pos: add(pos, side), vel: add(mul(z.at, -16), mul(side, -0.5)), held: false, god: g, s: 1.5, age: 0, cast: g }); break; }
@@ -135,7 +134,6 @@ function beginNow(sim: Sim, z: Zone) {
       if (t) t.moisture = Math.max(0, t.moisture - 0.06); if (n && g === YOU) sim.spectacle(g, z.at, z.r + 4, 5, 0, `Saw ${name} send the clouds away`, 'clouds'); shrug(n); break;
     }
     case 'settle': settle(sim, z.at, g); break;
-    case 'prophet': { const m = chosen(sim, z.at, g); if (!m) { shrug(0); break; } m.prophet = true; if (m.job !== 'priest' && m.job !== 'apostle') { m.job = 'builder'; m.work = 0; } m.faith[g] = 100; sim.recheck(m); sim.note(m, `Named a prophet by ${name}`); sim.tell(`${m.name} of ${s.towns[m.town].name} begins to speak for ${name}.`, g === YOU ? 'you' : 'rival', m.p, true); sim.spectacle(g, z.at, 8, 9, 0, `Saw the light come down on ${m.name.split(' ')[0]}`, 'prophet', (o: Mortal) => (o === m ? 0 : 1)); break; }
     case 'bloom': {
       const f = frame(z.at);
       for (let i = 0; i < 16; i++) { const a = sim.rng.range(0, 6.28), r = Math.sqrt(sim.rng.next()) * z.r, d = toDir({ c: z.at, ...f }, Math.cos(a) * r, Math.sin(a) * r); if (sim.planet.isLand(d) && !sim.townAt(d, 8.2)) s.grown.push([d[0], d[1], d[2], sim.rng.range(0.7, 1.2)]); }

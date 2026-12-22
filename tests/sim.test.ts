@@ -1,3 +1,4 @@
+import { enshrine, waiting } from '../src/sim/holy';
 import { describe, expect, it } from 'vitest';
 import { Sim } from '../src/sim/sim';
 import { Planet, R, ground } from '../src/sim/planet';
@@ -37,7 +38,7 @@ it('starts with nobody believing in anything', () => { const s = born(); for (co
   it('answering a drought brings enough support for a shrine, and people build it', () => {
     const s = make(); run(s, 0.1); const c = start(s, 'drought', 0)!; run(s, 0.3); s.s.gods[0].essence = 100; expect(cast(s, 0, 'rain', s.planet.sites[0].c)).toBeNull(); run(s, 0.6);
     expect(c.done).toBe('won'); const t = s.s.towns[0]; for (const m of s.people(0).slice(0, 14)) s.sway(m, 0, 40); s.census(t); t.materials = 60; expect(weigh(s, 0, t, 'build').ok).toBe(true);
-    request(s, 0, t, 'build'); run(s, 3); expect(s.sacredDone(t, 0)?.type).toBe('shrine');
+    request(s, 0, t, 'build'); run(s, 3); expect(s.sacredDone(t, 0)?.type).not.toBe('shrine'); expect(waiting(t)).toBeTruthy(); s.s.gods[0].essence = 50; expect(enshrine(s, t, 'crown')).toBeNull(); run(s, 1); expect(s.sacredDone(t, 0)?.relic).toBe('crown');
   });
   it('a gentle drop is safe and a hard throw is not', () => {
     const s = make(); s.s.gods[0].pages = ['touch']; run(s, 0.1); const m = s.people(0).find((q) => q.act !== 'ride' && q.age > 20)!; const b = grab(s, 'person', m.id)!;

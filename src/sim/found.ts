@@ -29,8 +29,8 @@ export function settle(sim: Sim, at: V3, g: number): Town | null {
   s.realms.push(newRealm(sim, id)); for (const [q, v] of [[s.rel, 0], [s.truce, 0]] as const) { for (const row of q) row.push(v); q.push(Array(id + 1).fill(v)); } s.rel[id][home.id] = s.rel[home.id][id] = 45; s.truce[id][home.id] = s.truce[home.id][id] = s.t + 48 * MONTH;
   for (const m of go) { s.needs = s.needs.filter((n) => n.who !== m.id); m.town = id; m.home = 0; m.work = 0; m.archon = false; if (m.job === 'apostle') m.order = { do: 'preach', town: id }; else if (m.age >= 16) m.job = 'builder'; sim.sway(m, g, 14); sim.note(m, `Left ${home.name} to build ${name}`); sim.goWild(m, sim.at(id, rng.range(-3, 3), rng.range(-3, 3)), 'cheer', 4); }
   const chief = [...go].filter((m) => m.age > 20 && m.job !== 'apostle')[0]; if (chief) { chief.archon = true; s.realms[s.realms.length - 1].ruler = chief.id; }
-  if (!s.found.includes(id)) s.found.push(id); sim.assignJobs(t); sim.census(t); sim.census(home); const who = led ? `${led.name.split(' ')[0]} the apostle leads ${go.size - 1} people` : `${go.size} people walk`;
-  sim.tell(`${who} out of ${home.name} to the land ${s.gods[g].name} promised them. They call it ${name}.`, g === YOU ? 'you' : 'rival', c, true); if (g === YOU) { sim.wisdom(10, c, `Founded ${name}`); deed(sim, 2, 3, 'Led people to a new land'); s.gods[g].divinity += 60; } sim.emit({ e: 'founded', town: id, at: c }); return t;
+  if (!s.found.includes(id)) s.found.push(id); sim.assignJobs(t); sim.census(t); sim.census(home); const who = led ? `${led.name.split(' ')[0]} the prophet leads ${go.size - 1} people` : `${go.size} people walk`;
+  sim.tell(`${who} out of ${home.name} to the land ${s.gods[g].name} promised them. They call it ${name}.`, g === YOU ? 'you' : 'rival', c, true); if (g === YOU) { sim.wisdom(5, c, `Founded ${name}`); deed(sim, 2, 3, 'Led people to a new land'); s.gods[g].divinity += 60; } sim.emit({ e: 'founded', town: id, at: c }); return t;
 }
 /** Build the land up again as it was left: every change and every new town, in order. */
 export function refound(planet: Planet, s: State) {

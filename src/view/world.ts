@@ -11,6 +11,7 @@ import { YOU, type Building, type Ev, type Mortal, type Town, type Zone } from '
 import { clamp, type V3 } from '../sim/vec';
 import { realmOf } from '../sim/realms';
 import { MODELS, PEOPLES, modelOf } from '../sim/peoples';
+import { PARTS, PART, RELICS } from '../sim/holy';
 import { nature } from '../sim/guardian';
 import { FALL } from '../sim/miracles';
 import { Acts } from './acts';
@@ -87,17 +88,24 @@ export class World {
   }
   private parched(town: number, x: number, z: number) { const n = this.sim.s.needs.find((q) => q.kind === 'parched' && q.town === town); return !!n && ground(n.at, this.sim.at(town, x, z)) < 0.5; }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold']; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold', ...PARTS.map((p) => 'part_' + p.id), ...RELICS.map((r) => 'relic_' + r.id)]; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
-      if ((town.blessed.wall ?? 0) > this.sim.s.t) for (let i = 0; i < 30; i++) { const a = (i / 30) * 6.2832, x = Math.cos(a) * 12, z = Math.sin(a) * 12, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1))) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 30); }
+      if ((town.blessed.wall ?? 0) > this.sim.s.t || town.closed) for (let i = 0; i < 34; i++) { const a = (i / 34) * 6.2832, x = Math.cos(a) * 13.5, z = Math.sin(a) * 13.5, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1)) && !town.closed) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 34); }
       for (const b of town.buildings) {
         const who = town.people!, name = modelOf(who, b.type, b.v), walls = WALLS[who]; let tint = walls[b.v % walls.length].clone();
         if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.parched(town.id, b.x, b.z) ? 0 : town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
         const g = b.progress, s = 1; const sy = g < 1 ? 0.08 + g * 0.92 : b.type === 'field' ? 0.45 + clamp(this.parched(town.id, b.x, b.z) ? 0 : town.moisture * 1.3) * 0.75 : b.hp < 0.35 && !isSacred(b.type) ? 0.75 : 1;
         this.place(name, town.id, b.x, b.z, b.rot, s, sy, tint, b.type === 'palace' ? new T.Color(realmOf(this.sim, town.id).color) : b.god >= 0 ? this.gods[b.god] : flag, (b.v % 100) / 100);
+        // The holy object stands in front, and the wings gather around.
+        if (isSacred(b.type) && b.god === YOU && b.type !== 'cairn') {
+          const fx = Math.sin(b.rot), fz = Math.cos(b.rot), put = (n: string, px: number, pz: number, k: number, sy = 1) => { const x = b.x + fx * pz + fz * px, z = b.z + fz * pz - fx * px; this.place(n, town.id, x, z, b.rot, k, sy, tint, this.gods[YOU], 0.3); return [x, z]; }, k = { shrine: 0.9, temple: 1.12, grand: 1.3, wonder: 1.3 }[b.type as 'shrine'];
+          if (b.relic) put('relic_' + b.relic, b.type === 'shrine' ? 0 : 0.62, { shrine: 1.05, temple: 1.4, grand: 1.75, wonder: 1.75 }[b.type as 'shrine'], 0.85);
+          for (const id of b.parts ?? []) put('part_' + id, PART[id].at[0] * k, PART[id].at[1] * k + (id === 'court' && b.relic ? 0.35 : 0), 1);
+          if (b.adding) { const p = PART[b.adding.id], n = 'part_' + p.id, [x, z] = put(n, p.at[0] * k, p.at[1] * k + (p.id === 'court' ? 0.35 : 0), 1, 0.08 + b.adding.k * 0.92); this.place('scaffold', town.id, x, z, b.rot, 1.3, Math.max(0.6, this.models[n].height * 0.8 * Math.min(1, b.adding.k + 0.3)), WHITE, WHITE, 0); }
+        }
         if (g < 1 && b.type !== 'field') { const q = INFO[b.type].size * 2.1; this.place('scaffold', town.id, b.x, b.z, b.rot, q, Math.max(0.7, this.models[name].height * 0.85 * Math.min(1, g + 0.35)), WHITE, WHITE, 0); }
       }
     }
@@ -109,6 +117,7 @@ export class World {
     P.trees.forEach((q, i) => { if (!cut.has(i)) put(N[q.kind], q.d, q.s, i); }); s.grown.forEach((q, i) => put('tree_a', [q[0], q[1], q[2]], q[3], i + 5000)); P.rocks.forEach((q, i) => { if (!gone.has(i)) put('rock', q.d, q.s, i + 9000); });
     for (const n of [...N, 'rock']) this.pool(n).end(); this.treeAt.copy(F); this.treeDist = near; this.treesDirty = false;
   }
+  private halo = 0;
   private crowd(dt: number) {
     const s = this.sim.s, P = this.sim.planet, a = this.pool('person'), b = this.pool('person_f'), sol = this.pool('soldier'), apo = this.pool('apostle'), ban = this.pool('banner'); a.begin(); b.begin(); sol.begin(); apo.begin(); ban.begin(); const war = s.war, side = new Map<number, T.Color>(); if (war) for (const [ids, q] of [[war.men, war.a], [war.guard, war.b]] as const) { const c = new T.Color(s.realms.find((r) => r.id === q)?.color ?? '#888').lerp(WHITE, 0.12); ids.forEach((i) => side.set(i, c)); } let flags = 0; const far = this.rig.dist, big = 1.12 + smooth(24, 80, far) * 0.9, F = this.rig.focus, k = 1 - Math.exp(-dt * 13); const horizon = far < 60 ? Math.cos(clamp((far * 1.6 + 14) / R, 0, 1.4)) : 0.1;
     if (far < 105) for (const m of s.mortals) {
@@ -118,7 +127,7 @@ export class World {
       g.p.lerp(to, m.act === 'held' ? 1 : k); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const seed = ((m.id * 61) % 997) / 997; const cloth = CLOTH[s.towns[m.town].people!], c = col.copy(cloth[m.id % cloth.length]); if (m.god >= 0) c.lerp(this.gods[m.god], 0.3 + 0.65 * clamp(this.sim.score(m, m.god) / 75)); if (m.job === 'priest' && m.god >= 0) c.copy(this.gods[m.god]).lerp(WHITE, 0.15); if (m.sick) c.lerp(new T.Color('#8fae5a'), 0.45); const arms = side.get(m.id); if (arms && !['march', 'siege', 'fight', 'held', 'air'].includes(m.act)) side.delete(m.id);
       const sz = (m.age < 16 ? 0.55 + (m.age / 16) * 0.42 : m.job === 'priest' ? 1.1 : 1) * big * (m.id === this.selected ? 1.12 : 1); if (arms && side.has(m.id)) { if (flags++ % 6 === 0) ban.add(stand(vc.copy(g.p).addScaledVector(vb.crossVectors(up, g.f), 0.35), up.clone(), g.f, big * 0.85), arms, arms, 0, 0, seed); if (m.act === 'fight' && Math.random() < dt * 1.6) this.fx.burst(g.p.clone().addScaledVector(up, 0.25), 3, '#ffe9b0', { speed: 1.2, up: 1.2, glow: 1.4, size: 0.09, life: 0.35, gravity: 4 }); // One townsperson stands for a small squad.
         const file = vb.crossVectors(up, g.f).normalize().clone(), squad = m.act === 'held' || m.act === 'air' ? 1 : 3; for (let i = 0; i < squad; i++) sol.add(stand(g.p.clone().addScaledVector(file, [0, 0.3, -0.27][i] * big).addScaledVector(g.f, [0, -0.22, -0.3][i] * big), up.clone(), g.f, sz * 1.02), arms, arms, 0, m.path.length ? 1 : (POSE[m.act] ?? 0), (seed + i * 0.31) % 1, 1.15); continue; }
-      if (m.job === 'apostle' && m.god >= 0) { apo.add(stand(g.p, up.clone(), g.f, sz * 1.12), WHITE, this.gods[m.god], 0, m.path.length ? 1 : (POSE[m.act] ?? 0), seed, 1); if (m.act === 'preach' && Math.random() < dt * 3) this.fx.spark(g.p.clone().addScaledVector(up, 0.6 * big), up.clone().multiplyScalar(0.4), this.gods[m.god].clone().multiplyScalar(1.7), 0.12 * big, 1, 0.8); continue; }
+      if (m.job === 'apostle' && m.god >= 0) { apo.add(stand(g.p, up.clone(), g.f, sz * 1.12), WHITE, this.gods[m.god], 0, m.path.length ? 1 : (POSE[m.act] ?? 0), seed, 1); if (m.saint && Math.random() < dt * 14) { const a = this.halo += 0.7, e1 = vb.crossVectors(up, g.f).normalize(); this.fx.spark(g.p.clone().addScaledVector(up, 0.72 * big).addScaledVector(e1, Math.cos(a) * 0.17 * big).addScaledVector(g.f, Math.sin(a) * 0.17 * big), up.clone().multiplyScalar(0.02), new T.Color('#ffe08a').multiplyScalar(2), 0.09 * big, 0.9, 0.95); } if (m.act === 'preach' && Math.random() < dt * 3) this.fx.spark(g.p.clone().addScaledVector(up, 0.6 * big), up.clone().multiplyScalar(0.4), this.gods[m.god].clone().multiplyScalar(1.7), 0.12 * big, 1, 0.8); continue; }
       if (m.job === 'soldier' && m.god >= 0) { sol.add(stand(g.p, up.clone(), g.f, sz * 1.02), this.gods[m.god], this.gods[m.god], 0, m.path.length ? 1 : 0, seed, 1); continue; }
       if (m.prophet && m.god >= 0) { c.copy(WHITE); if (Math.random() < dt * 9) this.fx.spark(g.p.clone().addScaledVector(up, 0.62 * big), new T.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).addScaledVector(up, 0.5).multiplyScalar(0.5), this.gods[m.god].clone().multiplyScalar(1.8), 0.13 * big, 1.1, 0.9); }
       (m.id % 2 ? a : b).add(stand(g.p, up.clone(), g.f, sz), c.clone(), WHITE, 0, m.path.length && m.act !== 'panic' ? 1 : (POSE[m.act] ?? 0), seed, m.act === 'panic' ? 1.4 : m.path.length ? 0.62 : 1);
@@ -169,6 +178,9 @@ export class World {
       case 'strike': fx.bolt(e.at, this.gods[e.god]); this.rig.shake = Math.min(1, this.rig.shake + 0.55 * this.near(e.at)); break;
       case 'impact': { const p = fx.on(e.at, 0.1), big = e.kind === 'meteor' ? 3 : clamp(e.speed / 14, 0.2, 1.6); fx.burst(p, 8 + big * 16, '#c9b48a', { speed: 1.5 + big * 2, up: 1.5 + big * 1.5, size: 0.35 * big + 0.12, life: 0.9, gravity: 4, alpha: 0.75, grow: 0.7 }); if (e.speed > 8) this.rig.shake = Math.min(1, this.rig.shake + 0.25 * big * this.near(e.at)); if (e.kind === 'meteor') { fx.burst(p, 90, '#ff9a42', { speed: 9, up: 8, glow: 2.2, size: 0.5, life: 1.4, gravity: 10 }); fx.pulse(e.at, 1, 14, '#ffb46a', 1.2); if (!fx.reduceFlash) { fx.flash.position.copy(p).multiplyScalar(1.06); fx.flash.intensity = 600; } } break; }
       case 'eased': this.acts.eased(e); break;
+      case 'opened-shrine': fx.pulse(e.at, 0.5, 14, this.gods[YOU], 3); fx.pulse(e.at, 0.2, 6, '#fff3c4', 2); fx.burst(fx.on(e.at, 1.2), 90, this.gods[YOU], { speed: 3, up: 5, glow: 1.8, size: 0.22, life: 2.2 }); break;
+      case 'blessed': fx.pulse(e.at, 0.2, 5, '#ffe9a0', 2); fx.burst(fx.on(e.at, 0.7), 46, '#ffe9a0', { speed: 1, up: 2.4, glow: 1.9, size: 0.15, life: 1.8, gravity: 0 }); break;
+      case 'pilgrim': fx.burst(fx.on(e.at, 0.5), 12, this.gods[YOU], { speed: 0.4, up: 1.4, glow: 1.6, size: 0.12, life: 1.3, gravity: 0 }); break;
       case 'splash': fx.burst(fx.on(e.at, 0.05), 34, '#d8f3ff', { speed: 1.6, up: 5, size: 0.26, life: 0.9, gravity: 12 }); fx.pulse(e.at, 0.2, 3.4, '#e6fbff', 0.9); break;
       case 'convert': { const m = this.sim.mortal(e.id); if (m) { const p = fx.on(m.p, 0.4 + m.alt); fx.burst(p, 7, this.gods[e.god], { speed: 0.5, up: 1.3, glow: 1.7, size: 0.13, life: 1, gravity: 0 }); } break; }
       case 'death': fx.burst(fx.on(e.at, 0.2), 12, '#e8ecff', { speed: 0.3, up: 1.4, size: 0.16, life: 1.7, gravity: -0.4, alpha: 0.7 }); break;

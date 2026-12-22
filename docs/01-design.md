@@ -100,6 +100,29 @@ The full list of pages is `src/sim/tome.ts`; that file is the only place to edit
 - **Conquest does not convert.** The town keeps its gods, and may in time change its conqueror's.
 - You never command a ruler. You ask, and only one who believes in you (or fears you) listens.
 
+## Goals and ways
+
+The game leads by the hand first and opens up later. Twelve first goals, one shown at a time: find a town, convert a person,
+name a prophet, learn a page, six followers, a second tome, build a shrine, open it, answer a town, convert a town, spread,
+go deep. Each one met stops the world and opens a window that says what happened and what comes next.
+
+After that the player picks a way, and can change it: **the great temple** (wings and pilgrims), **the holy war** (soldiers and
+battles), **the walled garden** (one closed, learned town that holds out) or **the living word** (prophets). A way gives five goals
+and a small advantage. It closes nothing.
+
+## Holy places
+
+A shrine is stone until a holy object is carried in. The rock of faith is always offered; the others come from tomes held.
+It costs essence and stays for good. Temples and grand temples grow wing by wing (gate, garden, pool, bell tower, scrolls, guard
+house, dome, spire), each paid in essence and in the town's wood and stone. Open holy places draw pilgrims.
+
+Prophets can be given one gift from each advanced tome held, and be named holy after winning people over.
+
+## Pace
+
+Miracles answer a trouble only where a person would believe it: rain puts out a fire, a stone does not. Insight comes from new
+ways of helping, from every fifth person helped, from goals and from town prayers. Page prices rise with every page known.
+
 ## The loop
 
 1. **A prayer arrives**: drought, fire, sickness, a dry spring, a lost child, a stranded grain cart, a falling star.

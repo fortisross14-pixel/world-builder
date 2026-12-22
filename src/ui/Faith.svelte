@@ -29,7 +29,7 @@
 <div class="two">
   <section><h2>Why they follow you</h2>{#each f.why as w (w.name)}<div class="why" title="{w.n} of {me.people} followers"><span>{w.name}</span><span class="track"><i style:width="{(w.n / top) * 100}%"></i><b>{w.n}</b></span></div>{:else}<p class="soft">Nobody follows you yet</p>{/each}</section>
   <section><h2>The faiths compared</h2><table><thead><tr><th></th>{#each f.rows as r (r.id)}<th class="n"><i style:background={r.color}></i>{r.id ? r.name : 'You'}</th>{/each}</tr></thead><tbody>
-    {#each [['Followers', 'people'], ['Towns mostly theirs', 'most'], ['Towns with a follower', 'present'], ['Holy places', 'holy'], ['Priests and apostles', 'clergy'], ['Realms with this faith', 'kings']] as [n, k]}{@const best = Math.max(...f.rows.map((r) => r[k as 'people']))}<tr><td>{n}</td>{#each f.rows as r (r.id)}<td class="n">{#if best && r[k as 'people'] === best}<b>{r[k as 'people']}</b>{:else}{r[k as 'people']}{/if}</td>{/each}</tr>{/each}
+    {#each [['Followers', 'people'], ['Towns mostly theirs', 'most'], ['Towns with a follower', 'present'], ['Holy places', 'holy'], ['Priests and prophets', 'clergy'], ['Realms with this faith', 'kings']] as [n, k]}{@const best = Math.max(...f.rows.map((r) => r[k as 'people']))}<tr><td>{n}</td>{#each f.rows as r (r.id)}<td class="n">{#if best && r[k as 'people'] === best}<b>{r[k as 'people']}</b>{:else}{r[k as 'people']}{/if}</td>{/each}</tr>{/each}
   </tbody></table><p class="soft">{f.none} {f.none === 1 ? 'person follows' : 'people follow'} no god{f.rows.length === 1 ? '. No other god has come yet' : ''}</p></section>
 </div>
 {#if past.length > 2}<h2>Followers over the years</h2>

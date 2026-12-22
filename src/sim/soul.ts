@@ -40,7 +40,7 @@ export const RITES: Rite[] = [
   { id: 'oath', corner: 'judge', at: 20, name: 'The oath of stone', line: 'For a year, faith in you here does not fade.' },
   { id: 'trial', corner: 'judge', at: 50, name: 'The trial by fire', line: 'Four of the faithful become soldiers, and the town cannot burn for a year.' },
   { id: 'mask', corner: 'trickster', at: 20, name: 'The night of masks', line: 'Under a mask, people try another god. Yours.' },
-  { id: 'lie', corner: 'trickster', at: 50, name: 'The golden lie', line: 'They tell you all their secrets. 12 insight, and a bitter morning.' },
+  { id: 'lie', corner: 'trickster', at: 50, name: 'The golden lie', line: 'They tell you all their secrets. 6 insight, and a bitter morning.' },
   { id: 'blood', corner: 'tyrant', at: 20, name: 'The blood offering', line: 'One of your followers dies. 30 essence.' },
   { id: 'dread', corner: 'tyrant', at: 50, name: 'The night of dread', line: 'This town and every town near it learn to fear you.' },
 ];
@@ -61,7 +61,7 @@ function holdNow(sim: Sim, id: string, t: Town, relieveAll: (t: Town) => void): 
   else if (id === 'oath') { t.blessed.oath = s.t + 12 * MONTH; for (const m of mine) sim.sway(m, YOU, 12); end = 'and every hand touches the stone'; }
   else if (id === 'trial') { t.blessed.trial = s.t + 12 * MONTH; const men = mine.filter((m) => m.age > 16 && m.age < 50 && m.job !== 'priest' && m.job !== 'apostle' && m.job !== 'soldier' && !m.archon && sim.near(m)).slice(0, 4); for (const m of men) { m.job = 'soldier'; m.work = 0; sim.note(m, 'Walked through the fire'); } for (const b of t.buildings) b.fire = 0; all((m) => sim.sway(m, YOU, 8, 12)); end = `and ${men.length} walk out of the fire as soldiers`; }
   else if (id === 'mask') { all((m) => sim.sway(m, YOU, m.god > 0 ? 34 : 14)); end = 'and nobody knows who prayed to whom'; }
-  else if (id === 'lie') { sim.wisdom(12, at, 'The golden lie'); all((m) => { m.happy = Math.max(0, m.happy - 0.22); sim.sway(m, YOU, 6); }); end = 'and tells you everything'; }
+  else if (id === 'lie') { sim.wisdom(6, at, 'The golden lie'); all((m) => { m.happy = Math.max(0, m.happy - 0.22); sim.sway(m, YOU, 6); }); end = 'and tells you everything'; }
   else if (id === 'blood') { const v = mine.filter((m) => m.age > 17 && m.job !== 'apostle' && !m.archon && sim.near(m)).sort((a, b) => a.faith[YOU] - b.faith[YOU])[0]; if (!v) return false; const name = v.name; sim.kill(v, 'the blood offering'); god.essence += 30; for (const m of sim.people(t.id)) sim.sway(m, YOU, 3, 24); end = `and ${name} does not come down from the altar`; }
   else if (id === 'dread') { for (const m of s.mortals) if (ground(sim.planet.sites[m.town].c, at) < 60 && sim.near(m)) { sim.sway(m, YOU, 0, 34); if (rng.chance(0.3)) sim.flee(m, at); } end = 'and no one sleeps for three towns around'; }
   if (id !== 'dread') for (const m of sim.people(t.id)) if (sim.near(m)) { const a = rng.range(0, 6.28), d = rng.range(0.6, 3.2); if (rng.chance(0.6)) { sim.goLocal(m, Math.cos(a) * d, Math.sin(a) * d, m.god === YOU ? 'worship' : 'cheer', rng.range(5, 9)); } }
