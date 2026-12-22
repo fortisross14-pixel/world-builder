@@ -1,0 +1,57 @@
+import { grudge } from './city';
+import { enact, realmOf, warm } from './realms';
+import type { Sim } from './sim';
+import { deed } from './soul';
+import { MONTH, YOU, type Mortal, type Town } from './types';
+
+/** Now and then the world asks you a real question. Every answer costs something. */
+export interface Choice { id: string; name: string; line: string; icon: string; did: string; go: (sim: Sim, t: Town, m: Mortal | undefined) => void }
+export interface Dilemma { id: string; icon: string; title: string; text: string; who?: (sim: Sim, t: Town) => Mortal | undefined; fits: (sim: Sim, t: Town) => boolean; picks: Choice[] }
+const all = (sim: Sim, t: Town, love: number, fear = 0, f: (m: Mortal) => boolean = () => true) => { for (const m of sim.people(t.id)) if (f(m)) sim.sway(m, YOU, love, fear); };
+const rival = (t: Town) => (t.share[1] >= t.share[2] ? 1 : 2), mine = (t: Town, k = 0.45) => t.share[YOU] > k;
+const other = (sim: Sim, t: Town) => [...sim.s.towns].filter((o) => o !== t && realmOf(sim, o.id) !== realmOf(sim, t.id)).sort((a, b) => a.food - b.food)[0];
+export const DILEMMAS: Dilemma[] = [
+  { id: 'few', icon: 'people', title: 'They pray to someone else', text: 'Most of {t} follows you. A few still pray to {r}, and their neighbours want them gone.', fits: (_, t) => mine(t, 0.55) && Math.max(t.share[1], t.share[2]) > 0.04, picks: [
+    { id: 'guard', name: 'Protect them', line: 'They will not forget it. Your own people grumble', icon: 'ward', did: 'Nobody touches them', go: (s, t) => { all(s, t, 20, 0, (m) => m.god > 0); all(s, t, -3, 0, (m) => m.god === YOU); deed(s, 6, 4, 'Protected a few'); } },
+    { id: 'send', name: 'Send them away', line: 'The town is yours alone. Their god remembers', icon: 'back', did: 'They leave before dawn', go: (s, t) => { const g = rival(t), o = s.s.towns.filter((q) => q !== t && !q.closed)[0], fam = s.people(t.id).filter((m) => m.god > 0 && s.near(m) && !m.archon && m.job !== 'priest').slice(0, 6); if (o && fam.length) s.dispatch(t.id, o.id, 'mule', fam); s.s.gods[g].grudge = 0; deed(s, -5, -3, 'Drove people out'); } },
+    { id: 'kneel', name: 'Make them kneel', line: 'They will follow you, and be afraid of you', icon: 'scales', did: 'They kneel, and say nothing', go: (s, t) => { all(s, t, 6, 34, (m) => m.god > 0); t.grudge = grudge(t) + 14; deed(s, -4, -6, 'Forced people to kneel'); } } ] },
+  { id: 'bread', icon: 'bloom', title: '{o} is hungry', text: '{o} has almost nothing left to eat. {t} has a full granary, and is not sure it wants to share.', fits: (s, t) => mine(t) && t.food > 40 && (other(s, t)?.food ?? 99) < 22, picks: [
+    { id: 'share', name: 'Send them grain', line: '15 food goes. The two towns grow closer', icon: 'mission', did: 'A line of carts leaves for {o}', go: (s, t) => { const o = other(s, t); t.food -= 15; s.dispatch(t.id, o.id, 'cart', [], 15); all(s, o, 7); warm(s, realmOf(s, t.id), realmOf(s, o.id), 24); deed(s, 5, 4, 'Fed another town'); } },
+    { id: 'price', name: 'Sell it to them', line: '8 food for 20 wood and stone', icon: 'trade', did: 'They pay, and do not say thank you', go: (s, t) => { const o = other(s, t), n = Math.min(20, o.materials); t.food -= 8; o.food += 8; o.materials -= n; t.materials = Math.min(120, t.materials + n); warm(s, realmOf(s, t.id), realmOf(s, o.id), -8); deed(s, -1, -1, 'Drove a hard bargain'); } },
+    { id: 'keep', name: 'Keep it', line: 'Nothing is lost, except what they think of you', icon: 'granary', did: 'The granary doors stay shut', go: (s, t) => { all(s, other(s, t), -6); deed(s, -3, -2, 'Let a town go hungry'); } } ] },
+  { id: 'thief', icon: 'scales', title: 'A thief in the shrine', text: '{m} took an offering from your altar in {t}, to feed three children. The town is waiting to see what you do.', who: (s, t) => s.people(t.id).find((m) => m.age > 24 && m.age < 55 && m.god !== YOU && s.near(m) && !m.archon) ?? s.people(t.id).find((m) => m.age > 24 && s.near(m)), fits: (s, t) => mine(t, 0.3) && !!s.sacredDone(t, YOU), picks: [
+    { id: 'forgive', name: 'Forgive {m}', line: 'A follower for life. Some will think you soft', icon: 'heal', did: '{m} weeps, and gives half of it back', go: (s, t, m) => { if (m) s.sway(m, YOU, 90); all(s, t, 4); deed(s, 4, 5, 'Forgave a thief'); } },
+    { id: 'work', name: 'Let {m} work it off', line: 'Fair, and everyone can see it is fair', icon: 'stones', did: '{m} sweeps the steps for a year', go: (s, t, m) => { if (m) s.sway(m, YOU, 30, 10); all(s, t, 2, 4); t.materials = Math.min(120, t.materials + 8); deed(s, 3, -2, 'Judged fairly'); } },
+    { id: 'mark', name: 'Make an example', line: 'Nobody steals from you again', icon: 'bolt', did: 'Thunder, and then silence', go: (s, t, m) => { if (m) s.sway(m, YOU, 0, 70); all(s, t, 0, 20); s.emit({ e: 'strike', at: s.at(t.id, 1, 1), god: YOU }); deed(s, -4, -6, 'Made an example'); } } ] },
+  { id: 'crowd', icon: 'mission', title: 'Too many pilgrims', text: 'Pilgrims are sleeping in the streets of {t}. The town is proud, tired and running out of bread.', fits: (s, t) => mine(t) && (t.guests?.length ?? 0) > 7 && !t.closed && t.materials >= 20, picks: [
+    { id: 'beds', name: 'Build beds for them', line: '20 wood and stone. More will come', icon: 'inn', did: 'The first beds are full by nightfall', go: (s, t) => { t.materials = Math.max(0, t.materials - 20); t.blessed.beds = s.s.t + 36 * MONTH; deed(s, 3, 3, 'Made room for strangers'); } },
+    { id: 'coin', name: 'Ask them to pay', line: '25 essence, and fewer come for a year', icon: 'grand', did: 'The bowls fill up quickly', go: (s, t) => { s.s.gods[YOU].essence += 25; t.blessed.toll = s.s.t + 12 * MONTH; deed(s, -3, -1, 'Sold blessings'); } } ] },
+  { id: 'crown', icon: 'crown', title: 'A ruler makes an offer', text: '{m} will make you the god of {k}, if you help build a palace worthy of it.', who: (s, t) => s.mortal(realmOf(s, t.id).ruler), fits: (s, t) => { const r = realmOf(s, t.id); return s.s.gods[YOU].essence >= 40 && r.crowned && r.capital === t.id && r.law.faith !== YOU && !r.law.ban.includes(YOU) && t.share[YOU] > 0.2; }, picks: [
+    { id: 'pay', name: 'Agree', line: '40 essence. You become the official god', icon: 'edict', did: 'The words are read out in the square', go: (s, t) => { const g = s.s.gods[YOU]; g.essence = Math.max(0, g.essence - 40); enact(s, realmOf(s, t.id), YOU); deed(s, 0, 1, 'Bargained with a king'); } },
+    { id: 'no', name: 'Refuse', line: 'Gods are not bought. The people like that', icon: 'hush', did: 'The ruler laughs. The people do not', go: (s, t, m) => { if (m) s.sway(m, YOU, -14); all(s, t, 9, 0, (q) => q !== m); deed(s, 2, 0, 'Could not be bought'); } } ] },
+  { id: 'harsh', icon: 'hush', title: '{m} has questions', text: '{m} stands up in the square of {t} and asks whether you were right to be so hard on them.', who: (s, t) => s.people(t.id).filter((m) => m.god === YOU && m.age > 20 && m.job !== 'apostle' && !m.archon).sort((a, b) => b.fear[YOU] - a.fear[YOU])[0], fits: (_, t) => mine(t) && grudge(t) > 28, picks: [
+    { id: 'hear', name: 'Listen', line: 'Resentment falls. So does their fear', icon: 'whisper', did: 'For once, a god is quiet', go: (s, t) => { t.grudge = Math.max(0, grudge(t) - 35); for (const m of s.people(t.id)) m.fear[YOU] *= 0.7; deed(s, 4, 6, 'Listened'); } },
+    { id: 'silence', name: 'Silence them', line: 'Their fear grows, and so does their anger', icon: 'bolt', did: 'Nobody else stands up', go: (s, t, m) => { if (m) s.sway(m, YOU, -30, 60); all(s, t, 0, 14); t.grudge = grudge(t) + 12; deed(s, -6, -7, 'Silenced a question'); } } ] },
+  { id: 'child', icon: 'sign', title: 'A child who dreams', text: 'Every night, a child in {t} dreams of what will happen the next day. The parents are frightened.', fits: (_, t) => mine(t, 0.3), picks: [
+    { id: 'teach', name: 'Teach the child', line: '4 insight now, and the town talks of nothing else', icon: 'book', did: 'The child explains the stars to the priests', go: (s, t) => { s.wisdom(4, s.at(t.id, 0, 0), 'A child who dreamed'); all(s, t, 4); deed(s, 1, 1, 'Taught a child'); } },
+    { id: 'rest', name: 'Let the child sleep', line: 'No more dreams. The family is yours for ever', icon: 'dream', did: 'That night, everybody sleeps', go: (s, t) => { t.care = Math.min(1, (t.care ?? 0.6) + 0.3); all(s, t, 7); deed(s, 5, 4, 'Let a child rest'); } } ] },
+  { id: 'spy', icon: 'omen', title: 'A priest changes sides', text: 'A priest of {r} comes to {t} at night, and offers to tell you everything.', fits: (s, t) => mine(t) && s.s.gods.slice(1).some((g) => g.arrived && s.followers(g.id) > 4), picks: [
+    { id: 'use', name: 'Listen, then send them back', line: '20 essence of theirs becomes yours. They will be angry', icon: 'whisper', did: 'By morning you know every secret', go: (s, t) => { const g = s.s.gods[s.s.gods[2].arrived && s.followers(2) >= s.followers(1) ? 2 : 1], n = Math.min(20, g.essence); g.essence -= n; s.s.gods[YOU].essence += n; g.grudge = 0; deed(s, -3, 1, 'Used a spy'); void t; } },
+    { id: 'honest', name: 'Refuse to listen', line: 'Word of it spreads, even among their own people', icon: 'ward', did: 'You let the priest go, unharmed', go: (s) => { for (const m of s.s.mortals) if (m.god > 0) s.sway(m, YOU, 6); deed(s, 5, 2, 'Fought fair'); } } ] },
+];
+export const DILEMMA: Record<string, Dilemma> = Object.fromEntries(DILEMMAS.map((d) => [d.id, d]));
+const fill = (sim: Sim, text: string, t: Town, m?: Mortal) => { const r = realmOf(sim, t.id); return text.replaceAll('{t}', t.name).replaceAll('{m}', m?.name.split(' ')[0] ?? 'Somebody').replaceAll('{o}', other(sim, t)?.name ?? 'Another town').replaceAll('{k}', r.crowned ? `the ${r.name}` : r.name).replaceAll('{r}', sim.s.gods[sim.s.gods[1].arrived && t.share[1] >= t.share[2] ? 1 : 2].name); };
+/** The question waiting for an answer, in words. */
+export function asked(sim: Sim) {
+  const q = sim.s.asked; if (!q) return null; const d = DILEMMA[q.id], t = sim.s.towns[q.town], m = q.who ? sim.mortal(q.who) : undefined, f = (x: string) => fill(sim, x, t, m);
+  return { icon: d.icon, title: f(d.title), text: f(d.text), town: q.town, picks: d.picks.map((p) => ({ id: p.id, name: f(p.name), line: f(p.line), icon: p.icon })) };
+}
+export function decide(sim: Sim, id: string): string {
+  const q = sim.s.asked; if (!q) return ''; const d = DILEMMA[q.id], p = d.picks.find((c) => c.id === id) ?? d.picks[d.picks.length - 1], t = sim.s.towns[q.town], m = q.who ? sim.mortal(q.who) : undefined, did = fill(sim, p.did, t, m); sim.s.asked = undefined;
+  sim.tell(`${fill(sim, d.title, t, m)}. ${fill(sim, p.name, t, m)}. ${did}.`, 'you', sim.at(t.id, 0, 0), true); sim.by('voice', () => p.go(sim, t, m)); sim.census(t); return did;
+}
+export function stepDilemmas(sim: Sim) {
+  const { s, rng } = sim; s.nextAsk ??= Math.max(s.t + 5 * MONTH, 16 * MONTH); if (s.asked || s.t < s.nextAsk || s.war || sim.followers(YOU) < 10) return;
+  const open = DILEMMAS.filter((d) => s.lastAsk !== d.id && (s.askedOf?.[d.id] ?? -1e9) < s.t - 90 * MONTH).flatMap((d) => s.towns.filter((t) => s.found.includes(t.id) && d.fits(sim, t)).map((t) => ({ d, t }))); if (!open.length) { s.nextAsk = s.t + 3 * MONTH; return; }
+  const { d, t } = rng.pick(open), who = d.who?.(sim, t); if (d.who && !who) { s.nextAsk = s.t + 2 * MONTH; return; } s.asked = { id: d.id, town: t.id, who: who?.id }; s.lastAsk = d.id; (s.askedOf ??= {})[d.id] = s.t; s.nextAsk = s.t + rng.range(16, 26) * MONTH; sim.emit({ e: 'asked', id: d.id });
+}

@@ -17,12 +17,17 @@ towns and kingdoms you found yourself, and a page for your faith.
 **Round 5: five peoples (done).** Each town has its own culture, buildings and need. Every miracle can be seen where it lands.
 People walk slower, rivals start small and pay the same prices, and every place is one click away.
 
-**Round 6: goals, holy places, four ways (this version).** Twelve first goals with event windows, then a way to follow.
+**Round 6: goals, holy places, four ways (done).** Twelve first goals with event windows, then a way to follow.
 Believable miracles only, a much slower purse, shrines opened with a holy object, temples built wing by wing, pilgrims,
 prophets with gifts, closed towns.
 
-**Round 7: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
+**Round 7: deep towns and fair rules (this version).** Tomes come from renown, which counts devotion, great towns, holy works and deeds
+as well as numbers. Town characters and laws, fear with a price, three temple shapes and fourteen wings, two advisers without bonuses,
+questions with no right answer, war spoils, six legacies, rival difficulty, hunger that never empties a town, worlds kept as files,
+larger text and high contrast.
 
-**Round 8: more gods.** Order, Death, Chaos and Prosperity domains, pantheons and pacts with rivals, legendary miracles.
+**Round 8: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
 
-**Round 9: ages.** The world moves on from bronze to iron to empire, with prayers to match.
+**Round 9: more gods.** Order, Death, Chaos and Prosperity domains, pantheons and pacts with rivals, legendary miracles.
+
+**Round 10: ages.** The world moves on from bronze to iron to empire, with prayers to match.

@@ -1,5 +1,6 @@
 import { NEEDS, relieve } from './needs';
 import { ground } from './planet';
+import { renown } from './renown';
 import type { Sim } from './sim';
 import { deed, good, warm } from './soul';
 import { MONTH, YOU, type Mortal, type Need } from './types';
@@ -40,12 +41,12 @@ function speakNow(sim: Sim, m: Mortal): Reply | null {
   if (first && !other) { m.faith[YOU] = Math.min(19, m.faith[YOU] + 3); sim.recheck(m); } return done('shrugs');
 }
 
-/** One apostle with your first follower, then another for every fifteen you have ever had, up to twelve. */
-export const seats = (sim: Sim) => (sim.s.gods[YOU].peak < 1 && sim.followers(YOU) < 1 ? 0 : Math.min(12, 1 + Math.floor(sim.s.gods[YOU].peak / 15) + (sim.taught(YOU, 'prophet') ? 3 : 0)));
+/** One apostle with your first follower, then another for every twenty renown, up to twelve. */
+export const seats = (sim: Sim) => (sim.s.gods[YOU].peak < 1 && sim.followers(YOU) < 1 ? 0 : Math.min(12, 1 + Math.floor(renown(sim) / 20) + (sim.taught(YOU, 'prophet') ? 3 : 0)));
 export const apostles = (sim: Sim) => sim.s.mortals.filter((m) => m.job === 'apostle');
 export function naming(sim: Sim, m: Mortal): { ok: boolean; why: string } | null {
   if (m.god !== YOU || m.job === 'apostle') return null; const n = apostles(sim).length, k = seats(sim);
-  const why = m.age < 16 ? 'Too young' : m.job === 'priest' ? 'Priests stay with their temple' : m.archon ? 'They already lead the town' : !sim.near(m) ? 'Not just now' : n >= k ? (k >= 12 ? 'You have twelve' : (k ? `Your next prophet comes at ${k * 15} followers` : 'You need a follower first')) : ''; return { ok: !why, why };
+  const why = m.age < 16 ? 'Too young' : m.job === 'priest' ? 'Priests stay with their temple' : m.archon ? 'They already lead the town' : !sim.near(m) ? 'Not just now' : n >= k ? (k >= 12 ? 'You have twelve' : (k ? `Your next prophet comes at ${(k - (sim.taught(YOU, 'prophet') ? 3 : 0)) * 20} renown` : 'You need a follower first')) : ''; return { ok: !why, why };
 }
 export function ordain(sim: Sim, m: Mortal): boolean {
   if (!naming(sim, m)?.ok) return false; m.job = 'apostle'; m.work = 0; m.prophet = false; m.faith[YOU] = 100; m.order = { do: 'preach', town: m.town }; m.path = []; m.act = 'cheer'; m.until = sim.s.t + 3; const n = apostles(sim).length;
@@ -55,8 +56,11 @@ export function command(sim: Sim, m: Mortal, order: NonNullable<Mortal['order']>
 
 /** Apostles have no trade and no hearth. They go where they were sent. */
 export function wander(sim: Sim, m: Mortal) {
-  const { s, rng } = sim, o = (m.order ??= { do: 'preach', town: m.town }), here = ground(m.p, sim.planet.sites[o.town].c), a = rng.range(0, 6.28), r = rng.range(1.2, 4.5), x = Math.cos(a) * r, z = Math.sin(a) * r;
-  if (o.do === 'help') {
+  const { s, rng } = sim, o = (m.order ??= { do: 'preach', town: m.town });
+  // A prophet who roams moves on by themselves, to wherever you are least known and nobody else has gone.
+  if (o.do === 'roam' && (o.since == null || s.t - o.since > 9 * MONTH || s.towns[o.town].share[YOU] > 0.7)) { const taken = new Set(apostles(sim).filter((q) => q !== m).map((q) => q.order?.town)), to = s.towns.filter((t) => s.found.includes(t.id) && !t.closed && t.pop > 0 && t.id !== o.town).sort((a, b) => a.share[YOU] + (taken.has(a.id) ? 0.5 : 0) - b.share[YOU] - (taken.has(b.id) ? 0.5 : 0))[0]; if (to) o.town = to.id; o.since = s.t; }
+  const here = ground(m.p, sim.planet.sites[o.town].c), a = rng.range(0, 6.28), r = rng.range(1.2, 4.5), x = Math.cos(a) * r, z = Math.sin(a) * r;
+  if (o.do !== 'preach') {
     const n = s.needs.filter((q) => q.town === o.town && !q.advised && q.who !== m.id && (q.since ?? 0) < s.t - 3 * MONTH).sort((p, q) => ground(p.at, m.p) - ground(q.at, m.p))[0], who = n && sim.mortal(n.who);
     if (n && who) { if (ground(who.p, m.p) < 1.3) { m.act = 'preach'; m.until = s.t + 20; if (rng.chance(0.4)) relieve(sim, n, YOU, true, m); return; } sim.goWild(m, who.p, 'idle', 0.5); return; }
   }
@@ -67,5 +71,5 @@ export function wander(sim: Sim, m: Mortal) {
 export function carry(sim: Sim, m: Mortal) { return sim.by('preach', () => carryNow(sim, m)); }
 function carryNow(sim: Sim, m: Mortal) {
   m.faith[YOU] = Math.max(m.faith[YOU], 80); if (m.act !== 'preach' || !sim.rng.chance(0.4)) return;
-  const near = sim.s.mortals.filter((q) => q !== m && q.age > 5 && (q.god !== YOU || q.faith[YOU] < 40) && ground(q.p, m.p) < 5); if (!near.length) return; const o = [0, 1, 2, 3].map(() => sim.rng.pick(near)).sort((a, b) => b.faith[YOU] - a.faith[YOU])[0], was = o.god; sim.sway(o, YOU, (o.god > 0 ? 8 : 13) * (m.gifts?.includes('tongue') ? 2 : 1) * (m.saint ? 1.5 : 1) * (sim.s.way === 'word' ? 1.25 : 1)); if (was !== YOU && o.god === YOU) m.won = (m.won ?? 0) + 1; if (was !== YOU && o.god === YOU) sim.note(o, `Won over by ${m.name.split(' ')[0]}, the prophet`);
+  const near = sim.s.mortals.filter((q) => q !== m && q.age > 5 && (q.god !== YOU || q.faith[YOU] < 40) && ground(q.p, m.p) < 5); if (!near.length) return; const o = [0, 1, 2, 3].map(() => sim.rng.pick(near)).sort((a, b) => b.faith[YOU] - a.faith[YOU])[0], was = o.god; sim.sway(o, YOU, (o.god > 0 ? 7 : 10) * (m.gifts?.includes('tongue') ? 2 : 1) * (m.saint ? 1.5 : 1)); if (was !== YOU && o.god === YOU) m.won = (m.won ?? 0) + 1; if (was !== YOU && o.god === YOU) sim.note(o, `Won over by ${m.name.split(' ')[0]}, the prophet`);
 }

@@ -23,10 +23,14 @@ async function read(key: string): Promise<Rec | null> {
 /** All or nothing: the new copy goes in and the old one moves aside in a single transaction. */
 async function swap(slot: number, rec: Rec | null): Promise<boolean> {
   const db = await open(), key = `world-${slot}`, bak = key + '-old';
-  if (!db) { try { if (rec) localStorage.setItem('ogam-' + key, JSON.stringify(rec)); else localStorage.removeItem('ogam-' + key); return true; } catch { return false; } }
+  if (!db) {
+    // The small store keeps an older copy too, as long as there is room for both.
+    const k = 'ogam-' + key, old = 'ogam-' + bak; try { if (!rec) { localStorage.removeItem(k); localStorage.removeItem(old); return true; } const was = localStorage.getItem(k), text = JSON.stringify(rec); if (was) try { localStorage.setItem(old, was); } catch { localStorage.removeItem(old); }
+      try { localStorage.setItem(k, text); } catch { localStorage.removeItem(old); localStorage.setItem(k, text); } return true; } catch { return false; }
+  }
   return new Promise((done) => {
     try {
-      const tx = db.transaction(STORE, 'readwrite'), st = tx.objectStore(STORE); tx.oncomplete = () => { try { localStorage.removeItem('ogam-' + key); } catch { /* storage blocked */ } done(true); }; tx.onerror = tx.onabort = () => done(false);
+      const tx = db.transaction(STORE, 'readwrite'), st = tx.objectStore(STORE); tx.oncomplete = () => { try { localStorage.removeItem('ogam-' + key); localStorage.removeItem('ogam-' + bak); } catch { /* storage blocked */ } done(true); }; tx.onerror = tx.onabort = () => done(false);
       if (!rec) { st.delete(key); st.delete(bak); return; } const r = st.get(key); r.onsuccess = () => { if (r.result) st.put(r.result, bak); st.put(rec, key); };
     } catch { done(false); }
   });
@@ -54,7 +58,7 @@ export function dropLegacy() { try { OLD.forEach((k) => localStorage.removeItem(
 /** Ask the browser not to clear our worlds when the disk is full. */
 export function keep() { try { void navigator.storage?.persist?.().catch(() => false); } catch { /* not offered */ } }
 
-export interface Options { music: number; sfx: number; air: number; shake: number; calm: boolean; quality: number }
-export const DEFAULTS: Options = { music: 0.55, sfx: 0.8, air: 0.6, shake: 1, calm: false, quality: -1 };
+export interface Options { music: number; sfx: number; air: number; shake: number; calm: boolean; quality: number; big: boolean; clear: boolean; fav: string[] }
+export const DEFAULTS: Options = { music: 0.55, sfx: 0.8, air: 0.6, shake: 1, calm: false, quality: -1, big: false, clear: false, fav: [] };
 export function readOptions(): Options { try { return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(OPT) ?? '{}') }; } catch { return { ...DEFAULTS }; } }
 export function writeOptions(o: Options) { try { localStorage.setItem(OPT, JSON.stringify(o)); } catch { /* storage blocked */ } }

@@ -1,9 +1,10 @@
+import { builds, chartered, defends, law, learns } from './city';
 import { INFO, isSacred } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
 import { deed } from './soul';
 import { BOOKS } from './tome';
-import { MONTH, YOU, type Mortal, type Town } from './types';
+import { MONTH, YOU, type Building, type Mortal, type Town } from './types';
 import { apostles } from './voice';
 
 /**
@@ -40,32 +41,58 @@ export function enshrine(sim: Sim, t: Town, relic: string): string | null {
 }
 
 // ---------- wings ----------
-export interface Part { id: string; name: string; line: string; cost: number; tier: number; at: [number, number] }
-/** Where each wing stands, from the middle of the holy place, with the front towards the square. */
+export interface Part { id: string; name: string; line: string; cost: number; tier: number; at: [number, number]; /** The wing that would stand in the same place. */ or?: string }
+/** Where each wing stands, from the middle of the holy place, with the front towards the square. Most places can hold one of two. */
 export const PARTS: Part[] = [
   { id: 'court', name: 'Pilgrims\' gate', line: 'One more pilgrim every month', cost: 12, tier: 1, at: [0, 1.75] },
-  { id: 'garden', name: 'Quiet garden', line: 'People in this town are happier', cost: 12, tier: 1, at: [-1.75, -0.5] },
-  { id: 'pool', name: 'Sacred pool', line: 'Heals the sick, and one more pilgrim', cost: 16, tier: 2, at: [1.75, -0.5] },
-  { id: 'tower', name: 'Bell tower', line: 'You reach half as far again', cost: 20, tier: 2, at: [-1.6, 1.15] },
-  { id: 'library', name: 'House of scrolls', line: 'A third of an insight every month', cost: 22, tier: 2, at: [-1.1, -1.85] },
+  { id: 'garden', name: 'Quiet garden', line: 'People in this town are happier', cost: 12, tier: 1, at: [-1.75, -0.5], or: 'inn' },
+  { id: 'inn', name: 'Pilgrims\' inn', line: 'Pilgrims stay longer, and more of them go home believing', cost: 14, tier: 1, at: [-1.75, -0.5], or: 'garden' },
+  { id: 'pool', name: 'Sacred pool', line: 'Heals the sick, and one more pilgrim', cost: 16, tier: 2, at: [1.75, -0.5], or: 'altar' },
+  { id: 'altar', name: 'Great altar', line: 'You may hold rites twice as often', cost: 18, tier: 2, at: [1.75, -0.5], or: 'pool' },
+  { id: 'tower', name: 'Bell tower', line: 'You reach half as far again', cost: 20, tier: 2, at: [-1.6, 1.15], or: 'giants' },
+  { id: 'giants', name: 'Stone giants', line: 'People here never quite stop fearing you', cost: 20, tier: 2, at: [-1.6, 1.15], or: 'tower' },
+  { id: 'library', name: 'House of scrolls', line: 'A third of an insight every month', cost: 22, tier: 2, at: [-1.1, -1.85], or: 'treasury' },
+  { id: 'treasury', name: 'Treasury', line: 'Holds 20 more essence, and pays one a month', cost: 22, tier: 2, at: [-1.1, -1.85], or: 'library' },
   { id: 'guard', name: 'Guard house', line: 'Keeps four more of your soldiers', cost: 18, tier: 2, at: [1.6, 1.15] },
-  { id: 'dome', name: 'Great dome', line: 'Holds 30 more essence', cost: 30, tier: 3, at: [0.95, -1.95] },
-  { id: 'spire', name: 'Golden spire', line: 'Seen from every town. Two more pilgrims', cost: 40, tier: 3, at: [0, -2.25] },
+  { id: 'dome', name: 'Great dome', line: 'Holds 30 more essence', cost: 30, tier: 3, at: [0.95, -1.95], or: 'tomb' },
+  { id: 'tomb', name: 'Hall of the dead', line: 'Every follower who dies here leaves you half an insight', cost: 28, tier: 3, at: [0.95, -1.95], or: 'dome' },
+  { id: 'spire', name: 'Golden spire', line: 'Seen from every town. Two more pilgrims', cost: 40, tier: 3, at: [0, -2.25], or: 'star' },
+  { id: 'star', name: 'Star house', line: 'This town learns a third faster', cost: 36, tier: 3, at: [0, -2.25], or: 'spire' },
 ];
 export const PART: Record<string, Part> = Object.fromEntries(PARTS.map((p) => [p.id, p]));
 const TIER: Record<string, number> = { shrine: 1, temple: 2, grand: 3, wonder: 3 };
-export const LIMIT = [0, 1, 4, 8];
+export const LIMIT = [0, 1, 4, 6], QUEUE = 3;
+/** The three ways to build a temple. It keeps the same shape as it grows. */
+export interface Style { id: string; name: string; line: string; icon: string }
+export const STYLES: Style[] = [
+  { id: 'hall', name: 'Hall of columns', line: 'Open on every side. One more pilgrim every month', icon: 'temple' },
+  { id: 'round', name: 'Round temple', line: 'One great dome. Holds 20 more essence', icon: 'dawn' },
+  { id: 'steps', name: 'Stepped mountain', line: 'Built like a hill. Faith stands higher here, and it is hard to take', icon: 'stones' },
+];
+export const styled = (sim: Sim, t: Town, id: string) => { const b = sim.sacredDone(t, YOU); return !!b && b.type !== 'shrine' && b.type !== 'cairn' && (b.style ?? 'hall') === id; };
+/** All your open holy places. */
+export const holySites = (sim: Sim) => sim.s.towns.flatMap((t) => { const b = sim.sacredDone(t, YOU); return b && b.type !== 'cairn' ? [{ t, b }] : []; });
+/** How many different people have come to this town as pilgrims. */
+export const seen = (t: Town) => t.guests?.length ?? 0;
 export const wing = (sim: Sim, t: Town, id: string, g = YOU) => !!sim.sacredDone(t, g)?.parts?.includes(id);
-export const partCost = (sim: Sim, t: Town, p: Part) => Math.round(p.cost * (holds(sim, t, 'corner') ? 0.7 : 1) * (sim.taught(YOU, 'build') ? 0.75 : 1));
-export interface Offer { id: string; name: string; line: string; cost: number; ok: boolean; why: string; have: boolean }
+export const partCost = (sim: Sim, t: Town, p: Part) => Math.round(p.cost * (chartered(t, 'capital') ? 0.75 : 1) * (holds(sim, t, 'corner') ? 0.7 : 1) * (sim.taught(YOU, 'build') ? 0.75 : 1));
+export interface Offer { id: string; name: string; line: string; cost: number; ok: boolean; why: string; have: boolean; /** Under way: how far, or its place in the line. */ k?: number; wait?: number; or?: string }
 export function offers(sim: Sim, t: Town): Offer[] {
-  const b = sim.sacredDone(t, YOU); if (!b || b.type === 'cairn') return []; const tier = TIER[b.type], n = b.parts?.length ?? 0;
-  return PARTS.map((p) => { const have = !!b.parts?.includes(p.id), cost = partCost(sim, t, p), why = have ? '' : b.adding ? (b.adding.id === p.id ? `${Math.floor(b.adding.k * 100)}% built` : 'Builders are busy') : p.tier > tier ? `Needs a ${tier === 1 ? 'temple' : 'grand temple'}` : n >= LIMIT[tier] ? `A ${INFO[b.type].name.toLowerCase()} has room for ${LIMIT[tier]}` : t.buildings.some((q) => q.god === YOU && q.progress < 1) ? 'Builders are busy' : t.materials < cost ? `${Math.floor(t.materials)} of ${cost} wood and stone` : sim.s.gods[YOU].essence < cost ? `Needs ${cost} essence` : ''; return { id: p.id, name: p.name, line: p.line, cost, ok: !have && !why, why, have }; });
+  const b = sim.sacredDone(t, YOU); if (!b || b.type === 'cairn') return []; const tier = TIER[b.type], n = (b.parts?.length ?? 0) + (b.adding ? 1 : 0) + (b.queue?.length ?? 0), all = [...(b.parts ?? []), ...(b.adding ? [b.adding.id] : []), ...(b.queue ?? [])];
+  return PARTS.map((p) => { const have = !!b.parts?.includes(p.id), cost = partCost(sim, t, p), wait = (b.queue ?? []).indexOf(p.id), why = have ? '' : b.adding?.id === p.id ? `${Math.floor(b.adding.k * 100)}% built` : wait >= 0 ? 'Waiting its turn' : p.or && all.includes(p.or) ? `The ${PART[p.or].name.toLowerCase()} stands there` : p.tier > tier ? `Needs a ${tier === 1 ? 'temple' : 'grand temple'}` : n >= LIMIT[tier] ? `A ${INFO[b.type].name.toLowerCase()} has room for ${LIMIT[tier]}` : t.buildings.some((q) => q.god === YOU && isSacred(q.type) && q.progress < 1) ? 'Builders are busy' : (b.queue?.length ?? 0) >= QUEUE - 1 ? 'Three at a time is enough' : t.materials < cost ? `${Math.floor(t.materials)} of ${cost} wood and stone` : sim.s.gods[YOU].essence < cost ? `Needs ${cost} essence` : ''; return { id: p.id, name: p.name, line: p.line, cost, ok: !have && !why, why, have, k: b.adding?.id === p.id ? b.adding.k : undefined, wait: wait >= 0 ? wait : undefined, or: p.or ? PART[p.or].name : undefined }; });
 }
 export function extend(sim: Sim, t: Town, id: string): boolean {
-  const o = offers(sim, t).find((q) => q.id === id), b = sim.sacredDone(t, YOU); if (!o?.ok || !b) return false; t.materials -= o.cost; sim.s.gods[YOU].essence -= o.cost; b.adding = { id, k: 0 }; sim.emit({ e: 'buildings', town: t.id });
+  const o = offers(sim, t).find((q) => q.id === id), b = sim.sacredDone(t, YOU); if (!o?.ok || !b) return false; t.materials -= o.cost; sim.s.gods[YOU].essence -= o.cost; if (b.adding) (b.queue ??= []).push(id); else b.adding = { id, k: 0 }; sim.emit({ e: 'buildings', town: t.id });
   sim.tell(`${t.name} begins a ${o.name.toLowerCase()} for ${sim.s.gods[YOU].name}.`, 'you', sim.at(t.id, b.x, b.z)); return true;
 }
+
+/** Change your mind. What has not been started is paid back in full; what has, by half. */
+export function cancelWing(sim: Sim, t: Town, id: string): boolean {
+  const b = sim.sacredDone(t, YOU); if (!b) return false; const cost = partCost(sim, t, PART[id]), back = (k: number) => { t.materials = Math.min(120, t.materials + Math.round(cost * k)); sim.s.gods[YOU].essence += Math.round(cost * k); };
+  if (b.queue?.includes(id)) { b.queue = b.queue.filter((q) => q !== id); back(1); } else if (b.adding?.id === id) { b.adding = undefined; back(0.5); next(b); } else return false; sim.emit({ e: 'buildings', town: t.id }); return true;
+}
+const next = (b: Building) => { const id = b.queue?.shift(); if (id) b.adding = { id, k: 0 }; if (!b.queue?.length) b.queue = undefined; };
+export function name(sim: Sim, t: Town, title: string) { const b = sim.sacredDone(t, YOU); if (!b) return; b.title = title.trim().slice(0, 28) || undefined; if (b.title) sim.tell(`The ${INFO[b.type].name.toLowerCase()} in ${t.name} is given a name: ${b.title}.`, 'you', sim.at(t.id, b.x, b.z)); }
 
 // ---------- prophets ----------
 export interface Gift { id: string; book: string; name: string; line: string }
@@ -83,7 +110,7 @@ export const GIFTS: Gift[] = [
   { id: 'seal', book: 'empire', name: 'Kings\' seal', line: 'Leaders come to believe wherever they stay' },
 ];
 export const GIFT: Record<string, Gift> = Object.fromEntries(GIFTS.map((g) => [g.id, g]));
-export const GRANT = 30, SANCTIFY = 8, WON = 5;
+export const GRANT = 30, SANCTIFY = 8, WON = 8;
 export const stands = (sim: Sim, m: Mortal, t: Town) => ground(m.p, sim.planet.sites[t.id].c) < 14;
 /** Is one of your prophets with this gift in town? 2 if they are holy. */
 export function graced(sim: Sim, t: Town, gift: string) { let k = 0; for (const m of apostles(sim)) if (m.gifts?.includes(gift) && stands(sim, m, t)) k = Math.max(k, m.saint ? 2 : 1); return k; }
@@ -106,16 +133,17 @@ export function sanctify(sim: Sim, m: Mortal): boolean {
 /** Pilgrims a month who set out for this town. */
 export function draw(sim: Sim, t: Town): number {
   const b = sim.sacredDone(t, YOU); if (!b || b.type === 'cairn' || t.closed) return 0; const has = (p: string) => !!b.parts?.includes(p);
-  let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); if (sim.s.way === 'pilgrims') n *= 1.3; return n * (b.relic === 'bones' ? 2 : 1);
+  let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); n += (styled(sim, t, 'hall') ? 1 : 0) + (law(t, 'guests') ? 1 : 0) + ((t.blessed.beds ?? 0) > sim.s.t ? 1.5 : 0); return n * (b.relic === 'bones' ? 2 : 1) * (chartered(t, 'sanctuary') ? 1.5 : 1) * ((t.blessed.toll ?? 0) > sim.s.t ? 0.5 : 1);
 }
 function gather(sim: Sim, t: Town, dt: number) {
-  const { rng, s } = sim, n = draw(sim, t); if (!n || !rng.chance(n * dt) || s.mortals.filter((m) => m.pilgrim != null).length > 14) return;
-  const from = s.mortals.filter((m) => m.town !== t.id && m.pilgrim == null && m.age > 15 && m.age < 68 && !m.sick && sim.near(m) && !m.archon && !['priest', 'apostle', 'soldier'].includes(m.job) && !s.towns[m.town].closed && m.god < 1 && !s.needs.some((q) => q.who === m.id)); if (!from.length) return;
-  const m = rng.pick(from), b = sim.sacredDone(t, YOU)!, a = rng.range(-0.8, 0.8), k = 1 - 2.6 / Math.hypot(b.x, b.z); m.pilgrim = t.id; sim.goWild(m, toDir(sim.planet.sites[t.id], b.x * k - b.z * a * 0.12, b.z * k + b.x * a * 0.12), 'worship', rng.range(12, 20)); sim.note(m, `Set out on a pilgrimage to ${t.name}`);
+  const { rng, s } = sim, n = draw(sim, t); if (!n || !rng.chance(n * dt) || s.mortals.filter((m) => m.pilgrim != null).length >= 14) return;
+  const from = s.mortals.filter((m) => m.town !== t.id && m.pilgrim == null && m.age > 15 && m.age < 68 && !m.sick && sim.near(m) && !m.archon && !['priest', 'apostle', 'soldier'].includes(m.job) && !s.towns[m.town].closed && !s.needs.some((q) => q.who === m.id)); if (!from.length) return;
+  // People who follow another god come too, though fewer of them. Somebody who has never been is always more curious.
+  const m = rng.weighted(from.map((q) => [q, (q.god > 0 ? 0.3 : 1) * (t.guests?.includes(q.id) ? 0.35 : 1)] as [Mortal, number])), b = sim.sacredDone(t, YOU)!, a = rng.range(-0.8, 0.8), k = 1 - 2.6 / Math.hypot(b.x, b.z); m.pilgrim = t.id; sim.goWild(m, toDir(sim.planet.sites[t.id], b.x * k - b.z * a * 0.12, b.z * k + b.x * a * 0.12), 'worship', rng.range(12, 20)); sim.note(m, `Set out on a pilgrimage to ${t.name}`);
 }
 /** Called when somebody on a pilgrimage has said their prayer. */
 export function arrived(sim: Sim, m: Mortal) {
-  const t = sim.s.towns[m.pilgrim!]; m.pilgrim = undefined; if (!t || ground(m.p, sim.planet.sites[t.id].c) > 14 || !sim.sacredDone(t, YOU)) return; sim.by('holy', () => sim.sway(m, YOU, 26)); sim.s.gods[YOU].essence += 2; t.food = Math.min(t.food + 0.5, 200); t.materials = Math.min(120, t.materials + 1); t.pilgrims = (t.pilgrims ?? 0) + 1; sim.s.pilgrims = (sim.s.pilgrims ?? 0) + 1; sim.note(m, `Prayed at the ${INFO[sim.sacredDone(t, YOU)!.type].name.toLowerCase()} in ${t.name}`); sim.emit({ e: 'pilgrim', at: m.p, town: t.id });
+  const t = sim.s.towns[m.pilgrim!]; m.pilgrim = undefined; if (!t || ground(m.p, sim.planet.sites[t.id].c) > 14 || !sim.sacredDone(t, YOU)) return; const first = !(t.guests ??= []).includes(m.id), was = m.god; if (first) t.guests.push(m.id); sim.by('holy', () => sim.sway(m, YOU, (first ? 26 : 9) * (wing(sim, t, 'inn') ? 1.5 : 1) * (law(t, 'guests') ? 1.2 : 1))); if (was !== YOU && m.god === YOU) t.swayed = (t.swayed ?? 0) + 1; sim.s.gods[YOU].essence += first ? 2 : 0.7; t.food = Math.min(t.food + 0.5, 200); t.materials = Math.min(120, t.materials + 1); t.pilgrims = (t.pilgrims ?? 0) + 1; sim.s.pilgrims = (sim.s.pilgrims ?? 0) + 1; sim.note(m, `Prayed at the ${INFO[sim.sacredDone(t, YOU)!.type].name.toLowerCase()} in ${t.name}`); sim.emit({ e: 'pilgrim', at: m.p, town: t.id });
 }
 
 // ---------- closed towns ----------
@@ -132,7 +160,7 @@ export function holyPulse(sim: Sim, dt: number) {
     const ps = sim.people(t.id);
     for (const b of t.buildings) {
       if (b.rite && s.t > b.rite) { b.rite = undefined; b.open = true; const at = sim.at(t.id, b.x, b.z); god.divinity += 25; sim.spectacle(YOU, at, 14, 12, 0, 'Saw the shrine opened', 'opening'); sim.wisdom(3, at, 'Opened a shrine'); s.opened = (s.opened ?? 0) + 1; sim.tell(`The shrine in ${t.name} is open. Inside it: the ${RELIC[b.relic!].name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'opened-shrine', town: t.id, at }); sim.emit({ e: 'buildings', town: t.id }); }
-      if (b.adding) { let hands = 0; for (const m of ps) if (m.act === 'build') hands += m.god >= 0 && sim.taught(m.god, 'backs') ? 1.5 : 1; b.adding.k += (dt / 2.2) * (0.25 + Math.min(1.5, hands * 0.4)) * speed(sim, t); if (b.adding.k >= 1) { const p = PART[b.adding.id], at = sim.at(t.id, b.x, b.z); (b.parts ??= []).push(p.id); b.adding = undefined; god.divinity += 20; sim.wisdom(2, at, `${p.name} finished`); sim.tell(`${t.name} finishes the ${p.name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'built', at, type: b.type, god: YOU }); sim.emit({ e: 'say', text: `${t.name} finishes the ${p.name.toLowerCase()}`, tone: 'good', at }); for (const m of ps) if (m.act === 'build') { m.act = 'cheer'; m.until = s.t + 3; } } sim.emit({ e: 'buildings', town: t.id }); }
+      if (b.adding) { let hands = 0; for (const m of ps) if (m.act === 'build') { const [x, z] = sim.local(t.id, m.p); if (Math.hypot(x - b.x, z - b.z) < INFO[b.type].size + 1.4) hands += m.god >= 0 && sim.taught(m.god, 'backs') ? 1.5 : 1; } b.adding.k += (dt / 2.2) * (0.25 + Math.min(1.5, hands * 0.4)) * speed(sim, t); if (b.adding.k >= 1) { const p = PART[b.adding.id], at = sim.at(t.id, b.x, b.z); (b.parts ??= []).push(p.id); b.adding = undefined; next(b); god.divinity += 20; sim.wisdom(2, at, `${p.name} finished`); sim.tell(`${t.name} finishes the ${p.name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'built', at, type: b.type, god: YOU }); sim.emit({ e: 'say', text: `${t.name} finishes the ${p.name.toLowerCase()}`, tone: 'good', at }); for (const m of ps) if (m.act === 'build') { m.act = 'cheer'; m.until = s.t + 3; } } sim.emit({ e: 'buildings', town: t.id }); }
     }
     gather(sim, t, dt);
     if (wing(sim, t, 'library')) god.insight += dt * 0.33; if (holds(sim, t, 'mask')) god.insight += dt * 0.5;
@@ -142,13 +170,15 @@ export function holyPulse(sim: Sim, dt: number) {
     if (ha && rng.chance(dt * 2 * ha)) { const m = ps.find((q) => q.sick); if (m) { m.sick = false; m.health = 1; sim.by('preach', () => sim.sway(m, YOU, 30)); sim.note(m, 'A prophet laid hands on me, and I got up'); } }
     if (se || holds(sim, t, 'crown')) { const m = ps.find((q) => q.archon); if (m && m.god !== YOU) sim.by('preach', () => sim.sway(m, YOU, dt * 26)); }
     // A town learns by itself. One that keeps its gates shut has more time for it.
-    const was = stage(t); t.craft = Math.min(3.2, (t.craft ?? 0) + dt * 0.014 * (0.4 + t.happy) * (t.hungry ? 0 : 1) * (1 + (sim.has(t, 'academy') ? 0.4 : 0) + (sim.has(t, 'work') ? 0.2 : 0)) * (t.closed ? 2.4 + t.share[YOU] * (s.way === 'quiet' ? 2.2 : 1.4) : 1)); const now = stage(t);
+    const was = stage(t); t.craft = Math.min(3.2, (t.craft ?? 0) + dt * 0.014 * (0.4 + t.happy) * (t.hungry ? 0 : 1) * (1 + (sim.has(t, 'academy') ? 0.4 : 0) + (sim.has(t, 'work') ? 0.2 : 0)) * (t.closed ? 2.4 + t.share[YOU] * 1.6 : 1) * learns(t) * (wing(sim, t, 'star') ? 1.33 : 1)); const now = stage(t);
     if (now > was) { sim.tell(`${t.name} is now ${now === 3 ? 'in its golden age' : `a ${STAGES[now].toLowerCase()} town`}.`, 'world', sim.at(t.id, 0, 0), true); if (t.share[YOU] > 0.4) { sim.wisdom(1 + now, sim.at(t.id, 0, 0), `${t.name} has learned much`); sim.emit({ e: 'say', text: now === 3 ? `${t.name} enters its golden age` : `${t.name} is now a ${STAGES[now].toLowerCase()} town. It makes more of everything`, tone: 'good', at: sim.at(t.id, 0, 0) }); } }
     if (t.closed) { for (const m of ps) if (m.god === YOU) m.faith[YOU] = Math.min(100, m.faith[YOU] + dt * 1.2); if (t.share[YOU] < 0.4) { t.closed = false; sim.emit({ e: 'say', text: `${t.name} opens its gates again. Too few there follow you`, tone: 'bad', at: sim.at(t.id, 0, 0) }); sim.emit({ e: 'buildings', town: t.id }); } }
   }
 }
 /** How fast things are built here. */
-export const speed = (sim: Sim, t: Town) => (holds(sim, t, 'hand') ? 1.5 : 1) * (1 + graced(sim, t, 'strength')) * skill(t);
-export const room = (sim: Sim, t: Town) => (wing(sim, t, 'guard') ? 4 : 0);
+export const speed = (sim: Sim, t: Town) => (holds(sim, t, 'hand') ? 1.5 : 1) * (1 + graced(sim, t, 'strength')) * skill(t) * builds(t);
+export const room = (sim: Sim, t: Town) => (wing(sim, t, 'guard') ? 4 : 0) + (chartered(t, 'fortress') ? 4 : 0);
 /** What makes one of your fighters stronger than another man. */
-export function edge(sim: Sim, m: Mortal): number { const t = sim.s.towns[m.town]; let k = 1 + 0.12 * stage(t); if (m.god === YOU) { if (holds(sim, t, 'spear')) k *= 1.33; if (apostles(sim).some((a) => a.gifts?.includes('sword') && (a.order?.town ?? a.town) === m.town)) k *= 1.33; if (sim.s.way === 'war') k *= 1.15; } return k; }
+export function edge(sim: Sim, m: Mortal): number { const t = sim.s.towns[m.town]; let k = 1 + 0.12 * stage(t); if (m.god === YOU) { if (holds(sim, t, 'spear')) k *= 1.33; if (blade(sim, m.town)) k *= 1.33; if (sim.s.war?.led && sim.s.war.men.includes(m.id)) k *= 1.1; } if (sim.s.war?.to === m.town) k *= defends(t) * (styled(sim, t, 'steps') ? 1.15 : 1); return k; }
+/** A prophet with the sword blesses the town they are standing in, and an army keeps the blessing it marched out with. */
+const blade = (sim: Sim, town: number) => { const w = sim.s.war; return w && w.from === town && w.blade != null ? w.blade > 0 : graced(sim, sim.s.towns[town], 'sword') > 0; };

@@ -1,4 +1,5 @@
 import { MIRACLES } from './data';
+import { RENOWN, renown } from './renown';
 import type { Sim } from './sim';
 import { YOU, type BodyKind, type MiracleId, type Town } from './types';
 
@@ -20,7 +21,7 @@ export const BOOKS: Book[] = [
 ];
 export const BOOK: Record<string, Book> = Object.fromEntries(BOOKS.map((q) => [q.id, q]));
 export const BASIC = BOOKS.filter((q) => !q.from);
-/** Followers needed, at your best, for the second tome, the third and so on. */
+/** Followers it took to hold a second tome, a third and so on, before renown was counted. Older worlds keep what that gave them. */
 export const SLOTS = [0, 6, 22, 42, 62, 82, 100];
 /** Pages of a basic tome that must be known before its partner opens. */
 export const GATE = 4;
@@ -91,15 +92,18 @@ export function boon(sim: Sim, t: Town, id: string) { let n = 0; for (const g of
 export const readIn = (sim: Sim, book: string, g = YOU) => leavesOf(book).filter((q) => knows(sim, q.id, g)).length;
 
 /** Tomes a god may hold. Losing followers never closes one. */
-export function slots(sim: Sim, g = YOU) { const q = sim.s.gods[g]; return Math.max(q.books.length, SLOTS.filter((n) => q.peak >= n).length); }
+export function slots(sim: Sim, g = YOU) { const q = sim.s.gods[g]; return Math.max(q.books.length, q.floor ?? 0, RENOWN.filter((n) => renown(sim, g) >= n).length); }
 export type Shelf = 'held' | 'locked' | 'full' | 'free';
 export function shelf(sim: Sim, id: string, g = YOU): Shelf { const q = sim.s.gods[g], from = BOOK[id].from; if (q.books.includes(id)) return 'held'; if (from && readIn(sim, from, g) < GATE) return 'locked'; return q.books.length < slots(sim, g) ? 'free' : 'full'; }
 export function openBook(sim: Sim, id: string, g = YOU): boolean {
   if (!BOOK[id] || shelf(sim, id, g) !== 'free') return false; const q = sim.s.gods[g], first = firstOf(id).id; q.books.push(id); if (!q.pages.includes(first)) q.pages.push(first);
   sim.tell(`${q.name} opens the tome of ${BOOK[id].name}.`, g === YOU ? 'you' : 'rival', null, true); sim.emit({ e: 'opened', god: g, id }); return true;
 }
-/** The more you know, the harder the next page is to learn. */
-export const price = (sim: Sim, id: string, g = YOU) => Math.round(LEAF[id].cost * (1 + 0.035 * Math.max(0, sim.s.gods[g].pages.length - 1)));
+/** Once, early on, a tome of which you know only the first page may be put back. */
+export function returnable(sim: Sim, id: string): boolean { const q = sim.s.gods[YOU]; return !sim.s.swapped && q.books.length > 1 && q.books.length < 4 && q.books.includes(id) && readIn(sim, id) === 1; }
+export function giveBack(sim: Sim, id: string): boolean { if (!returnable(sim, id)) return false; const q = sim.s.gods[YOU]; q.books = q.books.filter((b) => b !== id); q.pages = q.pages.filter((p) => LEAF[p].book !== id); sim.s.swapped = true; sim.tell(`${q.name} closes the tome of ${BOOK[id].name}, and gives it back.`, 'you', null, true); return true; }
+/** The more you know, the harder the next page is to learn, up to half as hard again. */
+export const price = (sim: Sim, id: string, g = YOU) => Math.round(LEAF[id].cost * (1 + Math.min(0.7, 0.035 * Math.max(0, sim.s.gods[g].pages.length - 1))));
 export type Standing = 'known' | 'shut' | 'far' | 'poor' | 'open';
 export function standing(sim: Sim, id: string, g = YOU): Standing {
   const q = LEAF[id], god = sim.s.gods[g]; if (god.pages.includes(id)) return 'known'; if (!god.books.includes(q.book)) return 'shut'; if (q.needs && !god.pages.includes(q.needs)) return 'far';

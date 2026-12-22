@@ -21,10 +21,10 @@ describe('talking', () => {
 });
 describe('apostles', () => {
   it('come with the first follower, one at a time', () => {
-    const s = born(4); run(s, 0.1); expect(seats(s)).toBe(0); expect(naming(s, s.s.mortals[0])).toBeNull(); const m = follower(s); s.s.gods[YOU].peak = 1; expect(ordain(s, m)).toBe(true); expect(apostles(s).length).toBe(1); const o = follower(s, 1); expect(naming(s, o)?.ok).toBe(false); s.s.gods[YOU].peak = 15; expect(naming(s, o)?.ok).toBe(true);
+    const s = born(4); run(s, 0.1); expect(seats(s)).toBe(0); expect(naming(s, s.s.mortals[0])).toBeNull(); const m = follower(s); s.s.gods[YOU].peak = 1; expect(ordain(s, m)).toBe(true); expect(apostles(s).length).toBe(1); const o = follower(s, 1); expect(naming(s, o)?.ok).toBe(false); s.s.gods[YOU].peak = 20; expect(naming(s, o)?.ok).toBe(true);
   });
   it('walk where they are sent, win people over and stay loyal', () => {
-    const s = born(5); run(s, 0.1); const m = follower(s); s.s.gods[YOU].peak = 1; ordain(s, m); expect(command(s, m, { do: 'preach', town: 1 })).toBe(true); let there = 0; for (let i = 0; i < 20 * MONTH * 10; i++) { s.step(); if (!there && ground(m.p, s.planet.sites[1].c) < 8) there = s.s.t / MONTH; } console.log('ARRIVES', there.toFixed(1), 'won', s.s.towns[1].followers[YOU]); expect(there).toBeGreaterThan(0); expect(there).toBeLessThan(6); expect(s.s.towns[1].followers[YOU]).toBeGreaterThan(1); expect(m.job).toBe('apostle'); expect(m.town).toBe(0);
+    const s = born(5); run(s, 0.1); const m = follower(s); s.s.gods[YOU].peak = 1; ordain(s, m); expect(command(s, m, { do: 'preach', town: 1 })).toBe(true); let there = 0; for (let i = 0; i < 34 * MONTH * 10; i++) { s.step(); if (!there && ground(m.p, s.planet.sites[1].c) < 8) there = s.s.t / MONTH; } console.log('ARRIVES', there.toFixed(1), 'won', s.s.towns[1].followers[YOU]); expect(there).toBeGreaterThan(0); expect(there).toBeLessThan(6); expect(s.s.towns[1].followers[YOU]).toBeGreaterThan(1); expect(m.job).toBe('apostle'); expect(m.town).toBe(0);
   });
   it('help the troubled when told to, and survive a save', () => {
     const s = born(6); run(s, 0.1); const m = follower(s); s.s.gods[YOU].peak = 1; ordain(s, m); command(s, m, { do: 'help', town: 0 }); run(s, 14); expect(s.s.eased).toBeGreaterThan(0); const b = Sim.load(s.save()); expect(b.save()).toBe(s.save()); expect(b.mortal(m.id)?.order).toEqual({ do: 'help', town: 0 });

@@ -5,6 +5,9 @@ body { font: 17px/1.35 var(--body); color: var(--ink); word-spacing: -.12em; fon
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 h1, h2, h3 { font-family: var(--head); font-weight: 400; line-height: 1.1; }
 canvas { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; outline: 0; }
+:root.big :is(.slab, .toasts) { zoom: 1.12; } .big .powers { zoom: 1 !important; } .big .side { max-height: calc((100vh - 270px) / 1.12) !important; } .big :is(.box, .tome, .event) { max-height: 80vh !important; } .big .labels > * { font-size: 19px; } .big .powers :is(small, kbd) { font-size: 17px; }
+:root.clear { --soft: #1f3b44; --line: #5f787e; --sea: #0d5060; --bad: #96201d; --good: #14563a; --stone: #fff; --stone2: #dbe4e0; } .clear .slab { box-shadow: 0 0 0 2px var(--ink), 0 10px 28px #06141a80; } .clear .bar, .clear .shares { box-shadow: inset 0 0 0 1px var(--ink); }
+.clear :is(.shares > i, .tag u):nth-child(2) { background-image: repeating-linear-gradient(45deg, #0009 0 2px, #0000 2px 6px) !important; } .clear :is(.shares > i, .tag u):nth-child(3) { background-image: radial-gradient(#0009 1.3px, #0000 1.6px) !important; background-size: 5px 5px !important; }
 :focus-visible { outline: 3px solid var(--you); outline-offset: 2px; }
 .slab { background: var(--stone); border-radius: 6px; box-shadow: 0 1px 0 #fff inset, 0 -3px 0 #cfd9d3 inset, 0 10px 28px #06141a59; }
 .btn { min-height: 44px; padding: 8px 18px 11px; border-radius: 6px; background: var(--stone2); box-shadow: 0 -3px 0 #c0ccc6 inset; font-weight: 700; transition: transform .12s, background .12s; }

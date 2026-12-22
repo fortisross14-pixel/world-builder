@@ -55,6 +55,7 @@ export const INFO: Record<BType, { name: string; cost: number; months: number; h
   workshop: { name: 'Workshop', cost: 14, months: 1.6, homes: 0, size: 0.7 },
   baths: { name: 'Baths', cost: 24, months: 2.4, homes: 0, size: 0.72 },
   palace: { name: 'Palace', cost: 0, months: 3, homes: 0, size: 0.75 },
+  idol: { name: 'Watching statue', cost: 16, months: 1.8, homes: 0, size: 0.55 },
   cairn: { name: 'Prayer stones', cost: 0, months: 0.1, homes: 0, size: 0.4 },
   shrine: { name: 'Shrine', cost: 8, months: 1.4, homes: 0, size: 0.8 },
   temple: { name: 'Temple', cost: 26, months: 2.6, homes: 0, size: 1.2 },

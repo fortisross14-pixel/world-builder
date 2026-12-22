@@ -2,6 +2,7 @@ import { FIELDS, FORGE, PLOTS, SPRING } from './layout';
 import { ground, type Planet } from './planet';
 import { newRealm } from './realms';
 import { READY } from './ready';
+import { renown } from './renown';
 import type { Sim } from './sim';
 import { deed } from './soul';
 import { MONTH, YOU, type Mortal, type State, type Town } from './types';
@@ -14,7 +15,7 @@ const free = (sim: Sim, t: Town, g: number) => sim.people(t.id).filter((m) => m.
 /** The town that would send them: the nearest one with enough of the faithful to spare. */
 const mother = (sim: Sim, at: V3, g: number) => sim.s.towns.filter((t) => t.pop >= 26 && free(sim, t, g).length >= SETTLERS + 2).sort((a, b) => ground(sim.planet.sites[a.id].c, at) - ground(sim.planet.sites[b.id].c, at))[0];
 export function unfit(sim: Sim, at: V3, g = YOU): string | null {
-  if (sim.s.towns.length >= MOST) return 'There is no room for another town'; if (sim.s.gods[g].peak < READY) return `People will follow you that far once you have had ${READY} followers`;
+  if (sim.s.towns.length >= MOST) return 'There is no room for another town'; if (renown(sim, g) < READY) return `People will follow you that far once you have ${READY} renown`;
   const no = sim.planet.room(at); if (no) return no; if (!mother(sim, at, g)) return 'No town has twelve grown followers to spare'; return null;
 }
 export function settle(sim: Sim, at: V3, g: number): Town | null {

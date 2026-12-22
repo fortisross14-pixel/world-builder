@@ -10,14 +10,14 @@ export type MiracleId = 'rain' | 'heal' | 'bolt' | 'bloom' | 'eden' | 'ward' | '
 export type Trait = 'devout' | 'skeptic' | 'timid' | 'brave' | 'loyal' | 'curious' | 'kind' | 'restless';
 export type Job = 'child' | 'farmer' | 'forge' | 'healer' | 'granary' | 'forum' | 'mason' | 'builder' | 'priest' | 'retired' | 'soldier' | 'apostle';
 export type Act = 'idle' | 'walk' | 'work' | 'home' | 'worship' | 'panic' | 'cheer' | 'build' | 'held' | 'air' | 'ride' | 'lost' | 'play' | 'march' | 'siege' | 'fight' | 'guard' | 'preach';
-export type BType = 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace' | 'work' | 'market' | 'workshop' | 'baths';
+export type BType = 'idol' | 'house' | 'insula' | 'granary' | 'forum' | 'healer' | 'academy' | 'beacon' | 'spring' | 'forge' | 'field' | 'cairn' | 'shrine' | 'temple' | 'grand' | 'wonder' | 'palace' | 'work' | 'market' | 'workshop' | 'baths';
 export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor' | 'downpour' | 'want';
 export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel' | 'goat' | 'well' | 'choice' | 'thirst' | 'blaze' | 'soaked' | 'wolves';
 /** One person's small trouble. */
 export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
 export interface Realm { id: number; name: string; capital: number; towns: number[]; ruler: number; crowned: boolean; color: string; law: { faith: number; ban: number[]; grain: boolean }; asked: number; since: number }
-export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number }
+export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number; /** The prophet who marched with them. */ led?: number; /** Marched out blessed by the sword of heaven. */ blade?: number }
 /** The peoples of the world, described in peoples.ts. */
 export type People = 'coast' | 'river' | 'steppe' | 'north' | 'stars';
 export type TownKind = 'farm' | 'port' | 'smiths' | 'scholars' | 'market';
@@ -39,6 +39,10 @@ export interface God {
   books: string[]; pages: string[]; insight: number;
   /** Most followers ever, which decides how many tomes may be held; and followers who died in the faith. */
   peak: number; souls: number;
+  /** The most each kind of renown has ever been. */
+  best?: number[];
+  /** Tomes an older world had already earned. */
+  floor?: number;
 }
 export interface LogLine { t: number; text: string }
 export type Cause = 'prayer' | 'miracle' | 'fear' | 'voice' | 'preach' | 'word' | 'holy' | 'rite' | 'war' | 'born';
@@ -50,13 +54,15 @@ export interface Mortal {
   /** What won them to the god they follow. */ via?: Cause;
   /** Prophets: gifts carried, whether they are holy, and people won over. Pilgrims: the town they are walking to. */
   gifts?: string[]; saint?: boolean; won?: number; pilgrim?: number;
-  spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; /** When you last spoke to them, and what an apostle was sent to do. */ told?: number; order?: { do: 'preach' | 'help'; town: number }; log: LogLine[]; seen: number;
+  spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; /** When you last spoke to them, and what an apostle was sent to do. */ told?: number; order?: { do: 'preach' | 'help' | 'roam'; town: number; since?: number }; log: LogLine[]; seen: number;
 }
 export interface Building {
   id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
   progress: number; hp: number; fire: number; v: number;
   /** Holy places only: what is kept inside, whether it has been opened, when the opening ends, and the wings around it. */
   relic?: string; open?: boolean; rite?: number; parts?: string[]; adding?: { id: string; k: number };
+  /** Wings paid for and waiting their turn, the way it was built, and the name you gave it. */
+  queue?: string[]; style?: string; title?: string;
 }
 export interface News { god: number; love: number; fear: number; left: number; hop: number; text: string }
 export interface Town {
@@ -69,6 +75,10 @@ export interface Town {
   share: number[]; followers: number[]; devotion: number[]; pop: number; happy: number; refusedAt: number;
   /** Gates shut since `shutAt`; how much the town has learned, from 0 to 3; attacks it has beaten; pilgrims welcomed. */
   closed?: boolean; shutAt?: number; craft?: number; stood?: number; pilgrims?: number;
+  /** What it has decided to be, the laws it lives by, how much it fears you and how much it holds against you. */
+  charter?: string; chartAt?: number; laws?: string[]; awe?: number; grudge?: number; revolts?: number; calm?: number;
+  /** Everybody who ever came as a pilgrim, and how many of them went home believing. */
+  guests?: number[]; swayed?: number;
   graves: { t: number; m: Mortal }[]; history: number[][]; hungry: boolean;
 }
 export interface Vehicle {
@@ -113,8 +123,11 @@ export type Ev =
   | { e: 'level'; level: number }
   | { e: 'eased'; at: V3; id: number; text: string; need: NeedKind; way: string }
   | { e: 'shrug'; at: V3 }
-  | { e: 'step'; id: string }
+  | { e: 'step'; id: string; quiet?: boolean }
   | { e: 'crossroads' }
+  | { e: 'asked'; id: string }
+  | { e: 'revolt'; town: number; at: V3 }
+  | { e: 'spoils'; town: number; at: V3 }
   | { e: 'ready'; town: number; at: V3 }
   | { e: 'opened-shrine'; town: number; at: V3 }
   | { e: 'blessed'; at: V3; id: number; gift: string }
@@ -151,6 +164,14 @@ export interface State {
   eased: number;
   /** Goals reached, when the next may be, and the way you chose. */
   steps?: string[]; stepAt?: number; way?: string;
+  /** The advisers you listen to. */
+  ways?: string[];
+  /** How hard the other gods try, whether you have changed your mind about a tome, and the clock between saves. */
+  mode?: 'calm' | 'fair' | 'hard'; swapped?: boolean; phase?: number; acc?: number;
+  /** A question that waits for you, and when the next may come. */
+  asked?: { id: string; town: number; who?: number }; nextAsk?: number; lastAsk?: string; askedOf?: Record<string, number>;
+  /** A town your army has taken, waiting to hear what happens to it. */
+  spoils?: { town: number; from: number; t: number };
   saints?: number; pilgrims?: number; opened?: number; prayers?: number; battles?: number;
   /** When you may speak again, and the last things that brought insight. */
   voice?: number; earned?: { n: number; why: string }[];

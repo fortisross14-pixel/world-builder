@@ -28,7 +28,7 @@
 <p class="key">{#each f.rows as r (r.id)}<span><i style:background={r.color}></i>{r.name}</span>{/each}<span><i class="no"></i>No god</span>{#if f.hidden}<span class="hid">{f.hidden} {f.hidden === 1 ? 'town' : 'towns'} still to find</span>{/if}</p>
 <div class="two">
   <section><h2>Why they follow you</h2>{#each f.why as w (w.name)}<div class="why" title="{w.n} of {me.people} followers"><span>{w.name}</span><span class="track"><i style:width="{(w.n / top) * 100}%"></i><b>{w.n}</b></span></div>{:else}<p class="soft">Nobody follows you yet</p>{/each}</section>
-  <section><h2>The faiths compared</h2><table><thead><tr><th></th>{#each f.rows as r (r.id)}<th class="n"><i style:background={r.color}></i>{r.id ? r.name : 'You'}</th>{/each}</tr></thead><tbody>
+  <section><h2>The faiths compared</h2><p class="mode">The other gods play {ui.mode ?? 'fair'}</p><table><thead><tr><th></th>{#each f.rows as r (r.id)}<th class="n"><i style:background={r.color}></i>{r.id ? r.name : 'You'}</th>{/each}</tr></thead><tbody>
     {#each [['Followers', 'people'], ['Towns mostly theirs', 'most'], ['Towns with a follower', 'present'], ['Holy places', 'holy'], ['Priests and prophets', 'clergy'], ['Realms with this faith', 'kings']] as [n, k]}{@const best = Math.max(...f.rows.map((r) => r[k as 'people']))}<tr><td>{n}</td>{#each f.rows as r (r.id)}<td class="n">{#if best && r[k as 'people'] === best}<b>{r[k as 'people']}</b>{:else}{r[k as 'people']}{/if}</td>{/each}</tr>{/each}
   </tbody></table><p class="soft">{f.none} {f.none === 1 ? 'person follows' : 'people follow'} no god{f.rows.length === 1 ? '. No other god has come yet' : ''}</p></section>
 </div>
@@ -43,6 +43,7 @@
 <div class="foot"><button class="btn" onclick={() => (ui.panel = 'goals')}>Ways to win</button><button class="btn" onclick={() => { ui.panel = ''; if (ui.overlay !== 1) game.toggleOverlay(1); }}>Show faith on the land</button></div>
 {/if}
 <style>
+  .mode { margin: -4px 0 8px; color: var(--soft, #4d6468); font-size: 15px; }
   .head { display: flex; gap: 40px; flex-wrap: wrap; } .head p { color: var(--soft); } .head b { display: block; font: 400 44px/1 var(--head); color: var(--ink); } h2 { font-size: 25px; margin: 26px 0 8px; } .soft { color: var(--soft); margin-top: 8px; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th { text-align: left; font-weight: 400; color: var(--soft); padding: 4px 10px 4px 0; } td { padding: 8px 10px 8px 0; border-top: 1px solid var(--line); } .n { text-align: right; white-space: nowrap; } td small { color: var(--soft); font-size: 15px; } td.n small { display: inline-block; width: 40px; } .w { width: 38%; padding-left: 22px; }
   td button { font: 400 21px var(--head); text-decoration: underline; text-decoration-color: var(--line); text-underline-offset: 4px; } td button:hover { text-decoration-color: var(--ink); } em { font-style: normal; font-weight: 700; color: var(--good); margin-left: 10px; } td button ~ small { margin-left: 10px; }

@@ -13,10 +13,19 @@ import { type V3 } from './vec';
 /** Korvan rules by awe and grudge; Ilune by patience and care. Both pay the same prices as you. */
 const MIND = [null, { warm: 0.55, wrath: 1, wait: 22 }, { warm: 1, wrath: 0.08, wait: 27 }] as const;
 
+/** How hard the other gods try. Shown when a world begins, so nothing about it is a secret. */
+export interface Mode { id: 'calm' | 'fair' | 'hard'; name: string; line: string; purse: number; reach: number; wait: number }
+export const MODES: Mode[] = [
+  { id: 'calm', name: 'Calm', line: 'The other gods earn as much as you would, and take their time', purse: 1, reach: 0.75, wait: 1.5 },
+  { id: 'fair', name: 'Fair', line: 'They earn twice what you would', purse: 2, reach: 1, wait: 1 },
+  { id: 'hard', name: 'Hard', line: 'They earn four times what you would, and move fast', purse: 4, reach: 1.25, wait: 0.75 },
+];
+export const modeOf = (sim: Sim) => MODES.find((m) => m.id === (sim.s.mode ?? 'fair'))!;
+
 /** Between miracles, their people talk. At home, and in whichever town listens to nobody much. */
 export function preach(sim: Sim, g: number, dt: number) {
   const { s, rng } = sim, share = sim.followers(g) / Math.max(1, sim.population()); if (share > 0.27 || sim.followers(g) > Math.max(9, sim.followers(YOU) * 0.85)) return; // past that they must earn it
-  const away = [...s.towns].filter((t) => !sim.sacredDone(t, g)).sort((a, b) => b.share[g] - b.share[YOU] - a.share[g] + a.share[YOU])[0];
+  const away = [...s.towns].filter((t) => !t.closed && !sim.sacredDone(t, g)).sort((a, b) => b.share[g] - b.share[YOU] - a.share[g] + a.share[YOU])[0];
   for (const t of s.towns) {
     const home = !!sim.sacredDone(t, g); if (!home && t !== away) continue; const n = rng.chance(dt * (home ? 2.6 : 1.5)) ? 1 : 0;
     for (let i = 0; i < n; i++) { const ps = sim.people(t.id), m = rng.pick(ps); if (m && m.job !== 'priest' && !(m.god === YOU && m.faith[YOU] > 38)) sim.sway(m, g, (g === 2 ? 26 : 22), g === 1 ? 12 : 0); }
@@ -32,7 +41,7 @@ export function studies(sim: Sim, god: God) {
 export function stepRivals(sim: Sim, dt: number) {
   for (const g of sim.s.gods) {
     if (g.id === YOU || !g.arrived) continue; g.think -= dt; g.grudge = Math.max(0, g.grudge - dt);
-    if (g.think > 0) continue; g.think = sim.rng.range(5, 9); act(sim, g);
+    if (g.think > 0) continue; g.think = sim.rng.range(5, 9) * modeOf(sim).wait; act(sim, g);
   }
 }
 
@@ -48,7 +57,7 @@ function act(sim: Sim, god: God) {
   for (const t of s.towns) {
     if (t.share[g] > 0.1 && weigh(sim, g, t, 'build').ok) options.push({ v: 24 + rng.range(0, 6), go: () => { request(sim, g, t, 'build'); } });
     if (t.share[g] > 0.3 && t.food > 24 && weigh(sim, g, t, 'festival').ok) options.push({ v: 7 + rng.range(0, 6), go: () => { request(sim, g, t, 'festival'); } });
-    if (weigh(sim, g, t, 'mission').ok && t.share[g] > 0.4) { const dest = [...s.towns].filter((o) => o !== t).sort((a, b) => a.share[g] - b.share[g])[0]; options.push({ v: 9 + rng.range(0, 7), go: () => { request(sim, g, t, 'mission', dest.id); } }); }
+    if (weigh(sim, g, t, 'mission').ok && t.share[g] > 0.4) { const dest = [...s.towns].filter((o) => o !== t && !o.closed).sort((a, b) => a.share[g] - b.share[g])[0]; if (dest) options.push({ v: 9 + rng.range(0, 7), go: () => { request(sim, g, t, 'mission', dest.id); } }); }
     // Win over a town that is still open.
     const rich = Math.max(0, god.essence - 62) * 0.1, can = (q: MiracleId) => knows(sim, q, g), k: MiracleId = t.moisture < 0.42 && can('rain') ? 'rain' : t.food < 14 && can('bloom') ? 'bloom' : can('heal') ? 'heal' : can('bloom') ? 'bloom' : 'rain';
     if (can(k) && god.essence > 62 && (t.novelty[`${g}:${k}`] ?? 0) < 0.5 && s.t - god.since > 2 * MONTH) options.push({ v: 6 + rich + 5 * (1 - Math.max(...t.share)) + 5 * (t.share[g] > 0.05 && t.share[g] < 0.7 ? 1 : 0) + (t.moisture < 0.42 ? 9 : 0) + rng.range(0, 6), go: () => { const at = sim.at(t.id, rng.range(-2, 2), rng.range(-2, 2)); if (!cast(sim, g, k, at)) announce(`${god.name} sends ${{ rain: 'rain over', heal: 'healing to', bloom: 'a harvest to' }[k as 'rain']} ${t.name}.`, at); } });

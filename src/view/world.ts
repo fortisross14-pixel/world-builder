@@ -88,23 +88,24 @@ export class World {
   }
   private parched(town: number, x: number, z: number) { const n = this.sim.s.needs.find((q) => q.kind === 'parched' && q.town === town); return !!n && ground(n.at, this.sim.at(town, x, z)) < 0.5; }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold', ...PARTS.map((p) => 'part_' + p.id), ...RELICS.map((r) => 'relic_' + r.id)]; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold', 'idol', 'temple_round', 'temple_steps', 'grand_round', 'grand_steps', ...PARTS.map((p) => 'part_' + p.id), ...RELICS.map((r) => 'relic_' + r.id)]; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
       if ((town.blessed.wall ?? 0) > this.sim.s.t || town.closed) for (let i = 0; i < 34; i++) { const a = (i / 34) * 6.2832, x = Math.cos(a) * 13.5, z = Math.sin(a) * 13.5, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1)) && !town.closed) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 34); }
       for (const b of town.buildings) {
-        const who = town.people!, name = modelOf(who, b.type, b.v), walls = WALLS[who]; let tint = walls[b.v % walls.length].clone();
+        const who = town.people!, name = (b.type === 'temple' || b.type === 'grand') && b.style && b.style !== 'hall' ? `${b.type}_${b.style}` : modelOf(who, b.type, b.v), walls = WALLS[who]; let tint = walls[b.v % walls.length].clone();
         if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.parched(town.id, b.x, b.z) ? 0 : town.moisture - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
         const g = b.progress, s = 1; const sy = g < 1 ? 0.08 + g * 0.92 : b.type === 'field' ? 0.45 + clamp(this.parched(town.id, b.x, b.z) ? 0 : town.moisture * 1.3) * 0.75 : b.hp < 0.35 && !isSacred(b.type) ? 0.75 : 1;
         this.place(name, town.id, b.x, b.z, b.rot, s, sy, tint, b.type === 'palace' ? new T.Color(realmOf(this.sim, town.id).color) : b.god >= 0 ? this.gods[b.god] : flag, (b.v % 100) / 100);
         // The holy object stands in front, and the wings gather around.
         if (isSacred(b.type) && b.god === YOU && b.type !== 'cairn') {
           const fx = Math.sin(b.rot), fz = Math.cos(b.rot), put = (n: string, px: number, pz: number, k: number, sy = 1) => { const x = b.x + fx * pz + fz * px, z = b.z + fz * pz - fx * px; this.place(n, town.id, x, z, b.rot, k, sy, tint, this.gods[YOU], 0.3); return [x, z]; }, k = { shrine: 0.9, temple: 1.12, grand: 1.3, wonder: 1.3 }[b.type as 'shrine'];
-          if (b.relic) put('relic_' + b.relic, b.type === 'shrine' ? 0 : 0.62, { shrine: 1.05, temple: 1.4, grand: 1.75, wonder: 1.75 }[b.type as 'shrine'], 0.85);
+          if (b.relic) put('relic_' + b.relic, b.type === 'shrine' ? 0 : b.style === 'steps' ? (b.type === 'temple' ? 0.92 : 1.25) : 0.62, { shrine: 1.05, temple: 1.4, grand: 1.75, wonder: 1.75 }[b.type as 'shrine'], 0.85);
           for (const id of b.parts ?? []) put('part_' + id, PART[id].at[0] * k, PART[id].at[1] * k + (id === 'court' && b.relic ? 0.35 : 0), 1);
           if (b.adding) { const p = PART[b.adding.id], n = 'part_' + p.id, [x, z] = put(n, p.at[0] * k, p.at[1] * k + (p.id === 'court' ? 0.35 : 0), 1, 0.08 + b.adding.k * 0.92); this.place('scaffold', town.id, x, z, b.rot, 1.3, Math.max(0.6, this.models[n].height * 0.8 * Math.min(1, b.adding.k + 0.3)), WHITE, WHITE, 0); }
+          for (const id of b.queue ?? []) { const p = PART[id], px = p.at[0] * k, pz = p.at[1] * k; this.place('scaffold', town.id, b.x + fx * pz + fz * px, b.z + fz * pz - fx * px, b.rot, 1.2, 0.22, WHITE, WHITE, 0); }
         }
         if (g < 1 && b.type !== 'field') { const q = INFO[b.type].size * 2.1; this.place('scaffold', town.id, b.x, b.z, b.rot, q, Math.max(0.7, this.models[name].height * 0.85 * Math.min(1, g + 0.35)), WHITE, WHITE, 0); }
       }
@@ -141,7 +142,7 @@ export class World {
     for (const n of ['mule', 'cart', 'caravan', 'meteor']) this.pool(n).end(); dyn.tree.end(); dyn.rock.end(); if (this.carts.size > 60) this.carts.clear();
   }
   private streets: T.Mesh; private terrain!: Terrain; private loose = new Map<string, Pool>();
-  private faceOf(m: Mortal) { const t = this.sim.s.towns[m.town]; const b = m.act === 'build' ? t.buildings.find((q) => q.progress < 1) : m.god >= 0 ? this.sim.sacred(t, m.god) : null; return b ? this.spot(t.id, b.x, b.z) : null; }
+  private faceOf(m: Mortal) { const t = this.sim.s.towns[m.town]; const b = m.act === 'build' ? t.buildings.find((q) => q.progress < 1 || !!q.adding) : m.god >= 0 ? this.sim.sacred(t, m.god) : null; return b ? this.spot(t.id, b.x, b.z) : null; }
 
   private zones(dt: number, t: number) {
     const live = new Set<number>();

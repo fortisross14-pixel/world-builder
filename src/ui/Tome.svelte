@@ -1,13 +1,15 @@
 <script lang="ts">
   import { ui } from '../state.svelte';
   import { MIRACLES } from '../sim/data';
-  import { BASIC, BOOK, BOOKS, GATE, LEAF, SLOTS, TOME, leavesOf, readIn, shelf, standing } from '../sim/tome';
+  import { BASIC, BOOK, BOOKS, GATE, LEAF, TOME, leavesOf, readIn, shelf, standing } from '../sim/tome';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
   import Tabs from './Tabs.svelte';
+  import { modal } from './modal';
   let { game }: { game: Game } = $props();
   const cost = (l: { cost: number }) => Math.round(l.cost * ui.priceK);
-  let pick = $state(''), over = $state(''), sure = $state(false);
+  let pick = $state(ui.page), over = $state(''), sure = $state(false);
+  ui.page = '';
   // Reading `ui` here is what makes the page redraw when something is learnt or earned.
   const st = $derived.by(() => { void ui.insight; void ui.pages.length; return Object.fromEntries(TOME.map((l) => [l.id, standing(game.sim, l.id)])); });
   const sh = $derived.by(() => { void ui.books.length; void ui.pages.length; void ui.holds; return Object.fromEntries(BOOKS.map((b) => [b.id, { st: shelf(game.sim, b.id), n: readIn(game.sim, b.id), of: leavesOf(b.id).length }])); });
@@ -15,7 +17,7 @@
   const book = $derived(BOOK[ui.book] ?? BOOK[ui.books[ui.books.length - 1]] ?? BOOKS[0]), leaves = $derived(leavesOf(book.id)), wide = $derived(Math.max(...leaves.map((l) => l.x)) + 1), held = $derived(sh[book.id].st === 'held');
   const leaf = $derived([over, pick].map((q) => LEAF[q]).find((l) => l?.book === book.id) ?? leaves.find((l) => st[l.id] === 'open') ?? leaves.find((l) => st[l.id] === 'poor') ?? leaves[0]);
   const why = $derived({ known: 'Known', shut: '', far: `Needs ${LEAF[leaf.needs ?? '']?.name ?? ''} first`, poor: `Needs ${Math.max(1, cost(leaf) - ui.insight)} more insight`, open: '' }[st[leaf.id]]);
-  const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes with ${ui.nextSlot} followers` : 'Seven tomes is all a god can hold') : '');
+  const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes at ${ui.nextSlot} renown. You have ${ui.renown}` : 'Seven tomes is all a god can hold') : '');
   const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
   const earn: [string, string][] = [['1 to 4', 'reach a goal'], ['1', 'help in a new way'], ['1', 'every fifth person'], ['2', 'answer a town'], ['1', 'find a town or ruins'], ['3', 'open a shrine']];
   function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
@@ -27,10 +29,10 @@
   </button>
 {/snippet}
 <div class="veil" role="presentation" onclick={(e) => { if (e.target === e.currentTarget) ui.panel = ''; }}>
-  <div class="slab tome" role="dialog" aria-label="The Tomes" style:--you={ui.gods[0]?.color}>
+  <div class="slab tome" role="dialog" aria-modal="true" aria-label="The Tomes" {@attach modal} style:--you={ui.gods[0]?.color}>
     <Tabs {game} />
     <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight to spend</p>
-      <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><small>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `Next tome at ${ui.nextSlot} followers` : ''}</small>
+      <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><button class="ren" onclick={() => game.open('legend')}>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `${ui.renown} of ${ui.nextSlot} renown for the next` : `${ui.renown} renown`}</button>
       <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>
     <div class="earn"><b>Earn insight</b>{#each earn as [n, w]}<span><b>+{n}</b> {w}</span>{/each}<span><b>+{ui.devotion.toFixed(1)}</b> a month from worship</span>{#if ui.earned.length}<em>Last: {ui.earned[0].why}, +{ui.earned[0].n}</em>{/if}</div>
     <div class={['shelf', ui.canOpen && 'choose']}>{#each BASIC as b}<div>{@render cover(b.id)}{@render cover(next[b.id])}</div>{/each}</div>
@@ -49,6 +51,7 @@
           {#if !held}
             {#if sh[book.id].st === 'free'}{#if sure}<p><b>Tomes are for ever.</b> Hold {book.name}?</p><div class="two"><button class="btn" onclick={() => (sure = false)}>Not yet</button><button class="btn main" onclick={() => { sure = false; game.openBook(book.id); }}>Yes</button></div>{:else}<button class="btn main go" onclick={() => (sure = true)}>Choose {book.name}</button>{/if}{:else}<p class="why">{shut}</p>{/if}
           {:else if st[leaf.id] === 'open'}<button class="btn main go" onclick={() => { const id = leaf.id; pick = ''; game.learn(id); }}>Learn for {cost(leaf)}</button>{:else}<p class="why">{why}</p>{/if}
+          {#if held && ui.swap.includes(book.id)}<button class="back" onclick={() => game.returnBook(book.id)}>Give this tome back. You may do this once</button>{/if}
         </div>
       </aside>
     </div>
@@ -58,7 +61,7 @@
 <style>
   .veil { position: fixed; inset: 0; background: #06161d94; display: grid; place-items: center; padding: 16px; z-index: 5; animation: f .2s; } @keyframes f { from { opacity: 0; } }
   .tome { position: relative; width: min(1200px, 100%); max-height: 96vh; overflow: auto; padding: 20px 26px 22px; }
-  header { display: flex; align-items: baseline; gap: 26px; margin-bottom: 12px; padding-right: 50px; } h1 { font-size: 36px; } header p { font-size: 18px; } header p b { font-size: 32px; } header small { color: var(--sea); font-size: 17px; font-weight: 700; } .close { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; display: grid; place-items: center; }
+  header { display: flex; align-items: baseline; gap: 26px; margin-bottom: 12px; padding-right: 50px; } h1 { font-size: 36px; } header p { font-size: 18px; } header p b { font-size: 32px; } .ren { color: var(--sea); font-size: 17px; font-weight: 700; text-decoration: underline; text-underline-offset: 3px; min-height: 44px; } .back { margin-top: 10px; min-height: 44px; text-decoration: underline; text-underline-offset: 3px; color: var(--soft); font-weight: 700; text-align: left; } .close { position: absolute; right: 14px; top: 14px; width: 44px; height: 44px; display: grid; place-items: center; }
   .earn { display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; margin-bottom: 12px; padding: 7px 14px 9px; background: var(--stone2); border-radius: 6px; font-size: 15px; } .earn > b { font-size: 17px; } .earn span b { font-size: 18px; color: var(--sea); } .earn em { font-style: normal; color: var(--soft); margin-left: auto; }
   .shelf { display: grid; grid-template-columns: repeat(10, 1fr); gap: 7px; } .shelf div { display: grid; gap: 5px; }
   .cover { position: relative; min-height: 78px; border-radius: 5px; border: 2px solid var(--line); border-left-width: 7px; background: #fff; padding: 6px 3px 5px; display: grid; justify-items: center; align-content: center; line-height: 1.12; font-size: 16px; } .cover b { font-weight: 700; } .cover small { font-size: 14px; color: #c5d9dc; } .cover:hover { border-color: var(--sea); }

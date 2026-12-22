@@ -1,3 +1,4 @@
+import { wing } from './holy';
 import { ground } from './planet';
 import type { Sim } from './sim';
 import { MONTH, YOU, type Mortal, type Town } from './types';
@@ -54,7 +55,10 @@ export const hosts = (sim: Sim) => sim.s.towns.filter((t) => t.followers[YOU] >=
 export function hold(sim: Sim, id: string, t: Town, relieveAll: (t: Town) => void): boolean { return sim.by('rite', () => holdNow(sim, id, t, relieveAll)); }
 function holdNow(sim: Sim, id: string, t: Town, relieveAll: (t: Town) => void): boolean {
   const r = RITES.find((q) => q.id === id); if (!r || shut(sim, r) || !hosts(sim).includes(t)) return false;
-  const { s, rng } = sim, at = sim.planet.sites[t.id].c, ps = sim.people(t.id), mine = ps.filter((m) => m.god === YOU), c = CORNERS[r.corner], god = s.gods[YOU]; soul(sim).rite = s.t + PAUSE; let end = '';
+  const { s, rng } = sim, at = sim.planet.sites[t.id].c, ps = sim.people(t.id), mine = ps.filter((m) => m.god === YOU), c = CORNERS[r.corner], god = s.gods[YOU]; let end = '';
+  // Everything a rite needs is checked before it costs anything.
+  const victim = id === 'blood' ? mine.filter((m) => m.age > 17 && m.job !== 'apostle' && !m.archon && sim.near(m)).sort((a, b) => a.faith[YOU] - b.faith[YOU])[0] : undefined; if (id === 'blood' && !victim) return false;
+  soul(sim).rite = s.t + PAUSE * (wing(sim, t, 'altar') ? 0.5 : 1);
   const all = (f: (m: Mortal) => void) => ps.forEach(f);
   if (id === 'table') { t.food += 14; all((m) => { m.happy = Math.min(1, m.happy + 0.25); sim.sway(m, YOU, 13); }); end = 'and nobody goes home hungry'; }
   else if (id === 'mercy') { all((m) => { m.sick = false; m.health = 1; sim.sway(m, YOU, 15); }); relieveAll(t); end = 'and the sick get up and walk'; }
@@ -62,7 +66,7 @@ function holdNow(sim: Sim, id: string, t: Town, relieveAll: (t: Town) => void): 
   else if (id === 'trial') { t.blessed.trial = s.t + 12 * MONTH; const men = mine.filter((m) => m.age > 16 && m.age < 50 && m.job !== 'priest' && m.job !== 'apostle' && m.job !== 'soldier' && !m.archon && sim.near(m)).slice(0, 4); for (const m of men) { m.job = 'soldier'; m.work = 0; sim.note(m, 'Walked through the fire'); } for (const b of t.buildings) b.fire = 0; all((m) => sim.sway(m, YOU, 8, 12)); end = `and ${men.length} walk out of the fire as soldiers`; }
   else if (id === 'mask') { all((m) => sim.sway(m, YOU, m.god > 0 ? 34 : 14)); end = 'and nobody knows who prayed to whom'; }
   else if (id === 'lie') { sim.wisdom(6, at, 'The golden lie'); all((m) => { m.happy = Math.max(0, m.happy - 0.22); sim.sway(m, YOU, 6); }); end = 'and tells you everything'; }
-  else if (id === 'blood') { const v = mine.filter((m) => m.age > 17 && m.job !== 'apostle' && !m.archon && sim.near(m)).sort((a, b) => a.faith[YOU] - b.faith[YOU])[0]; if (!v) return false; const name = v.name; sim.kill(v, 'the blood offering'); god.essence += 30; for (const m of sim.people(t.id)) sim.sway(m, YOU, 3, 24); end = `and ${name} does not come down from the altar`; }
+  else if (id === 'blood') { const v = victim!, name = v.name; sim.kill(v, 'the blood offering'); god.essence += 30; for (const m of sim.people(t.id)) sim.sway(m, YOU, 3, 24); end = `and ${name} does not come down from the altar`; }
   else if (id === 'dread') { for (const m of s.mortals) if (ground(sim.planet.sites[m.town].c, at) < 60 && sim.near(m)) { sim.sway(m, YOU, 0, 34); if (rng.chance(0.3)) sim.flee(m, at); } end = 'and no one sleeps for three towns around'; }
   if (id !== 'dread') for (const m of sim.people(t.id)) if (sim.near(m)) { const a = rng.range(0, 6.28), d = rng.range(0.6, 3.2); if (rng.chance(0.6)) { sim.goLocal(m, Math.cos(a) * d, Math.sin(a) * d, m.god === YOU ? 'worship' : 'cheer', rng.range(5, 9)); } }
   rng.next(); deed(sim, c.good * 4, c.warm * 4, r.name); god.divinity += 18; sim.census(t); sim.tell(`${t.name} holds ${r.name.replace('The ', 'the ')} for ${god.name}, ${end}.`, 'you', at, true); sim.emit({ e: 'rite', id, town: t.id, at, dark: c.good < 0 }); return true;

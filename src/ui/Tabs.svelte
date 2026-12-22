@@ -2,7 +2,7 @@
   import { ui } from '../state.svelte';
   import type { Game } from '../game';
   let { game }: { game: Game } = $props();
-  const tabs = [['tome', 'Tomes'], ['faith', 'Faith'], ['soul', 'Nature'], ['realms', 'Realms'], ['goals', 'Goals'], ['chronicle', 'Story'], ['help', 'Controls'], ['settings', 'Settings']] as const;
+  const tabs = [['tome', 'Tomes'], ['prayers', 'Prayers'], ['faith', 'Faith'], ['soul', 'Nature'], ['realms', 'Realms'], ['goals', 'Goals'], ['legend', 'Legend'], ['chronicle', 'Story'], ['settings', 'Settings']] as const;
 </script>
 <nav aria-label="Pages">{#each tabs as [k, n]}<button class={[ui.panel === k && 'on']} aria-current={ui.panel === k ? 'page' : undefined} onclick={() => { if (ui.panel !== k) game.open(k); }}>{n}</button>{/each}</nav>
 <style>

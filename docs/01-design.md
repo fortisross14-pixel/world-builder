@@ -118,6 +118,16 @@ house, dome, spire), each paid in essence and in the town's wood and stone. Open
 
 Prophets can be given one gift from each advanced tome held, and be named holy after winning people over.
 
+## Towns, laws and renown
+
+- **Renown** opens tomes. It adds up followers, devotion, your best town, holy works and deeds, and never falls. A tall god and a wide god both get there.
+- **Characters:** a loyal town takes one of six (sanctuary, academy, fortress, merchant town, garden, capital). Each gives something and costs something.
+- **Laws:** eight, some loved and some feared. Fear pays at once and builds resentment; enough of it and the town rises up.
+- **Temples** come in three shapes with up to six wings. Some wings share a place, so no temple has them all.
+- **Questions:** now and then a town asks for a judgement. Every answer pleases someone.
+- **Legacies:** six ways for the story to end, and you can play on after each.
+- **Hunger is slow:** farms get more hands, births wait, families move to where there is bread. Nobody dies of hunger while there is somewhere to go.
+
 ## Pace
 
 Miracles answer a trouble only where a person would believe it: rain puts out a fire, a stone does not. Insight comes from new
