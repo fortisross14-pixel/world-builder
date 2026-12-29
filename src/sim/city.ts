@@ -1,3 +1,4 @@
+import { holdsTo } from './dispute';
 import { gifted } from './chapters';
 import { INFO } from './layout';
 import { stage } from './holy';
@@ -63,17 +64,17 @@ export function toggleLaw(sim: Sim, t: Town, id: string): boolean {
 
 // ---------- what they change ----------
 export const crops = (t: Town) => (chartered(t, 'garden') ? 1.33 : 1);
-export const hunger = (t: Town) => 1 + (chartered(t, 'academy') ? 0.16 : 0) + (law(t, 'school') ? 0.15 : 0) + (law(t, 'labour') ? 0.1 : 0);
+export const hunger = (t: Town) => (holdsTo(t, 'plain') ? 0.86 : holdsTo(t, 'sing') ? 1.05 : 1) + (chartered(t, 'academy') ? 0.16 : 0) + (law(t, 'school') ? 0.15 : 0) + (law(t, 'labour') ? 0.1 : 0);
 export const makes = (t: Town) => (chartered(t, 'garden') ? 0.75 : 1);
 export const builds = (t: Town) => (law(t, 'labour') ? 1.6 : 1);
 export const learns = (t: Town) => (chartered(t, 'academy') ? 1.66 : chartered(t, 'fortress') ? 0.75 : 1) * (law(t, 'school') ? 1.4 : 1) * (law(t, 'watch') ? 0.85 : 1) * (t.closed && law(t, 'gate') ? 0.85 : 1);
 export const defends = (t: Town) => (chartered(t, 'fortress') ? 1.35 : chartered(t, 'sanctuary') ? 0.8 : 1);
-export const mood = (sim: Sim, t: Town) => (chartered(t, 'garden') ? 0.08 : 0) - (law(t, 'watch') ? 0.07 : 0) - grudge(t) * 0.0015 - (t.charter !== 'capital' && t.share[YOU] > 0.3 && sim.s.towns.some((o) => o !== t && chartered(o, 'capital')) ? 0.03 : 0);
+export const mood = (sim: Sim, t: Town) => (chartered(t, 'garden') ? 0.08 : 0) - (law(t, 'watch') ? 0.07 : 0) + (holdsTo(t, 'sing') ? 0.07 : 0) - grudge(t) * 0.0015 - (t.charter !== 'capital' && t.share[YOU] > 0.3 && sim.s.towns.some((o) => o !== t && chartered(o, 'capital')) ? 0.03 : 0);
 /** What fear does to one person's mood. */
 export const dread = (t: Town, m: Mortal) => (m.god < 0 ? 0 : m.fear[m.god] * 0.004 * (m.god === YOU && law(t, 'just') ? 0 : 1));
 export const tributeOf = (t: Town) => (law(t, 'tribute') ? (t.pop * awe(t)) / 520 : 0) - (law(t, 'just') ? 0.5 : 0);
 /** Fear does not sink below this where people see your face every day. */
-export const looming = (sim: Sim, t: Town) => (sim.has(t, 'idol') ? 28 : 0) + (sim.sacredDone(t, YOU)?.parts?.includes('giants') ? 12 : 0) + (gifted(sim, 'shadow') ? 12 : 0);
+export const looming = (sim: Sim, t: Town) => (sim.has(t, 'idol') ? 28 : 0) + (sim.sacredDone(t, YOU)?.parts?.includes('giants') ? 12 : 0) + (gifted(sim, 'shadow') ? 12 : 0) + (holdsTo(t, 'stern') ? 10 : 0);
 
 /** By the month: tribute is paid, roads bring goods, and resentment grows or heals. */
 export function cityPulse(sim: Sim, dt: number) {
@@ -84,7 +85,7 @@ export function cityPulse(sim: Sim, dt: number) {
     if (chartered(t, 'sanctuary')) for (const m of sim.people(t.id)) if (m.sick && rng.chance(dt * 0.8)) m.sick = false;
     if (law(t, 'guests')) { t.food = Math.max(0, t.food - dt); if (t.closed) t.laws = t.laws!.filter((q) => q !== 'guests'); } if (!t.closed && law(t, 'gate')) t.laws = t.laws!.filter((q) => q !== 'gate');
     if (law(t, 'feast') && t.festival < s.t && s.t - t.refusedAt > 11 * MONTH && t.food > 24 && sim.sacredDone(t, YOU)) { t.refusedAt = s.t; t.festival = s.t + 1.6 * MONTH; t.festivalGod = YOU; t.food -= sim.taught(YOU, 'feast') ? 0 : 12; sim.tell(`${t.name} holds its yearly feast.`, 'you', sim.at(t.id, 0, 0)); }
-    const up = (law(t, 'tribute') ? 2.4 : 0) + (law(t, 'labour') ? 1.7 : 0) + Math.max(0, awe(t) - 25) * 0.035 + (t.hungry ? 2 : 0), down = 0.7 + t.happy * 1.1 + (content(t) ? 0.6 : 0) + (law(t, 'just') ? 2.2 : 0);
+    const up = (law(t, 'tribute') ? 2.4 : 0) + (law(t, 'labour') ? 1.7 : 0) + Math.max(0, awe(t) - 25) * 0.035 + (t.hungry ? 2 : 0), down = 0.7 + t.happy * 1.1 + (content(t) ? 0.6 : 0) + (law(t, 'just') ? 2.2 : 0) + (holdsTo(t, 'gentle') ? 1.6 : 0);
     const was = grudge(t); if (was || up > down) t.grudge = clamp(was + (up * (law(t, 'watch') ? 0.55 : 1) - down) * dt, 0, 100);
     if (was < 50 && grudge(t) >= 50) sim.emit({ e: 'say', text: `${t.name} has begun to resent you`, tone: 'bad', at: sim.at(t.id, 0, 0) });
     if (grudge(t) >= (law(t, 'watch') ? 88 : 70) && rng.chance(dt * 0.4)) revolt(sim, t);

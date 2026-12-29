@@ -5,6 +5,7 @@ import { INFO } from './layout';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
 import { knows } from './tome';
+import { splash } from './tangle';
 import { YOU, type MiracleId, type NeedKind, type Pour, type Zone } from './types';
 import { frame, nlerp, type V3 } from './vec';
 
@@ -76,6 +77,7 @@ function soak(sim: Sim, z: Zone, dt: number): boolean {
     }
     if (d.is === 'rain' && b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + INFO[b.type].size) useful = true;
   }
+  if (d.is === 'rain' && z.god === YOU) splash(sim, z.at, z.r, dt);
   for (const n of [...s.needs]) {
     if (!canEaseWith(sim, n.kind, z.kind)) continue; const at = spotOf(sim, n); if (ground(at, z.at) > z.r + (n.at === at ? 0.6 : 0.3)) continue;
     useful = true; const was = n.got ?? 0, now = (n.got = Math.min(1, was + dt / d.need)); if (Math.floor(now * 6) > Math.floor(was * 6)) sim.emit({ e: 'fill', at, id: n.id, k: now });

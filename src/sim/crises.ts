@@ -6,6 +6,8 @@ import { R, ground, toDir } from './planet';
 import type { Sim } from './sim';
 import { deed } from './soul';
 import { boon, knows } from './tome';
+import { overflow, reach } from './tangle';
+import { spawnNeed } from './needs';
 import { TOWN_WAYS, ofKind } from './ways';
 import { PEOPLES, content, lacking } from './peoples';
 import { MONTH, YOU, type Crisis, type CrisisKind, type Mortal, type Town } from './types';
@@ -41,7 +43,7 @@ export function pitch(sim: Sim, id: string, at: V3, r: number, g: number): numbe
     const w = c.done ? 0 : easing(c.kind, s.towns[c.town])[id]; if (!w || c.helper >= 0 || c.told) continue; const t = s.towns[c.town], one = c.kind === 'lost' || c.kind === 'cart', spot = c.kind === 'lost' ? sim.mortal(c.ref)?.p : c.kind === 'cart' ? s.vehicles.find((v) => v.id === c.ref)?.p : null;
     if (one ? !((spot && ground(spot, at) < r + 1.6) || ground(c.at, at) < r + 1.6) : sim.townAt(at, 15)?.id !== t.id) continue; n++; const e = (c.eased ??= [0, 0, 0]); e[g] += w; if (e[g] < 0.99) { sim.emit({ e: 'give', at, text: `${Math.round(e[g] * 100)}% settled` }); continue; }
     if (c.kind === 'lost') { const m = sim.mortal(c.ref); if (m) { c.told = true; c.until = Math.max(c.until, s.t + 5 * MONTH); sim.goWild(m, sim.planet.sites[m.town].c, 'idle', 3); } continue; }
-    c.helper = g;
+    c.helper = g; c.how = id;
     if (c.kind === 'drought') t.moisture = Math.max(t.moisture, 0.62); else if (c.kind === 'fire') for (const b of t.buildings) b.fire = 0; else if (c.kind === 'sickness') { for (const m of sim.people(t.id)) m.sick = false; } else if (c.kind === 'dry') { const b = t.buildings.find((q) => q.type === 'spring')!; b.hp = 1; b.fire = 0; t.flowing = true; } else if (c.kind === 'want') t.care = 0.95; else if (c.kind === 'cart') t.food += 14; else if (c.kind === 'meteor') { const b = s.bodies.find((q) => q.id === c.body); if (b) { s.bodies.splice(s.bodies.indexOf(b), 1); sim.emit({ e: 'say', text: 'The star breaks into a thousand sparks', tone: 'good' }); } }
     sim.emit({ e: 'buildings', town: t.id });
   }
@@ -90,7 +92,7 @@ export function start(sim: Sim, kind: CrisisKind, town: number): Crisis | null {
   if (kind === 'downpour') t.moisture = 1;
   const text = rng.pick(kind === 'want' ? PEOPLES[t.people!].prayer : PRAYERS[kind].lines).replace('{c}', name || 'My girl');
   const c: Crisis = { id: s.nextId++, kind, town, who: who.id, text, t0: s.t, until: s.t + LENGTH[kind] * MONTH * (kind !== 'meteor' && knows(sim, 'foresee') ? 1.5 : 1), at, ref, body, done: '', helper: -1, claimed: -1 };
-  s.crises.push(c); s.crisisCount++; sim.emit({ e: 'crisis', id: c.id });
+  s.crises.push(c); reach(sim, c); s.crisisCount++; sim.emit({ e: 'crisis', id: c.id });
   return c;
 }
 function near(sim: Sim, d: V3, r: number): V3 { return norm(add(d, mul(norm([sim.rng.range(-1, 1), sim.rng.range(-1, 1), sim.rng.range(-1, 1)]), r / R))); }
@@ -119,7 +121,7 @@ function winNow(sim: Sim, c: Crisis) {
   for (const m of sim.people(t.id)) { sim.sway(m, g, (m.id === c.who ? 34 : m.parents.includes(c.who) || m.spouse === c.who ? 22 : first) * k); if (sim.near(m) && !m.path.length && sim.rng.chance(0.6)) { m.act = 'cheer'; m.until = s.t + sim.rng.range(2, 4); } }
   const w = sim.mortal(c.who); if (w) sim.note(w, `${god.name} answered my prayer`);
   const did: Record<CrisisKind, string> = { drought: 'ends the drought', fire: 'puts out the fire', sickness: 'cures the sickness', dry: 'frees the spring', lost: 'brings a lost child home', cart: 'fills the empty granary', downpour: 'sends the rain away', meteor: 'turns aside a falling star', want: 'gives them back what they live for' };
-  sim.tell(`${god.name} ${did[c.kind]} in ${t.name}.`, g === YOU ? 'you' : 'rival', c.at, true); sim.emit({ e: 'solved', id: c.id, god: g });
+  sim.tell(`${god.name} ${did[c.kind]} in ${t.name}.`, g === YOU ? 'you' : 'rival', c.at, true); sim.emit({ e: 'solved', id: c.id, god: g }); overflow(sim, c, (town, kind) => spawnNeed(sim, town, kind));
 }
 function lose(sim: Sim, c: Crisis) {
   const s = sim.s, t = s.towns[c.town]; c.done = 'lost'; c.until = s.t; if (t.share[YOU] >= 0.2) s.missed = (s.missed ?? 0) + 1; if (c.kind === 'downpour') t.food = Math.max(0, t.food - 8); if (sim.mortal(c.who)?.god === YOU && canAnswer(sim, c.kind, YOU, t)) deed(sim, -2, -1, 'Left a prayer unanswered');

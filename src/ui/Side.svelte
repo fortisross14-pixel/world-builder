@@ -16,11 +16,13 @@
       {#key s.id}<Town {game} {s} />{/key}
     {:else if s.kind === 'person'}
       <p class="sub">{s.line}. <button class="to" onclick={() => game.goTown(s.town.id)}>See {s.town.name}</button></p>
+      {#if s.beside}{@const b = s.beside}<blockquote>{b.text}</blockquote><p class="tip">{b.name} next door needs help. <button class="to" onclick={() => game.goNeed(b.other)}>See {b.name}</button></p>{/if}
       {#if s.need}<blockquote>{s.need.text}</blockquote>
+        {#if s.need.warn && !s.need.told}<p class="warn">{s.need.warn} {s.need.rain && s.need.ways.some((w) => w.hurts) ? 'Pour carefully, or choose another way.' : s.need.ways.some((w) => !w.hurts) ? 'Another way would suit them both.' : ''}</p>{/if}
         {#if s.need.told}<p class="tip can">They are doing what you said</p>
         {:else}
           {#if s.need.heard}<p class="tip can">They are praying to you</p>{/if}
-          {#if s.need.ways.length}<h3>You could use</h3><div class="ways">{#each s.need.ways as w (w.id)}<button class="btn" disabled={!w.ok} onclick={() => game.help(w.id)}><Icon name={w.id} size={26} /><span>{w.name}</span>{#if w.cost}<small>{w.cost}</small>{/if}</button>{/each}</div>{/if}
+          {#if s.need.ways.length}<h3>You could use</h3><div class="ways">{#each s.need.ways as w (w.id)}<button class="btn" disabled={!w.ok} onclick={() => game.help(w.id)}><Icon name={w.id} size={26} /><span>{w.name}{#if w.hurts}<em>Hurts next door</em>{/if}</span>{#if w.cost}<small>{w.cost}</small>{/if}</button>{/each}</div>{/if}
           {#if s.need.more.length}<p class="more">{s.need.ways.length ? 'Other tomes that help' : 'Tomes that help'}: {s.need.more.join(', ')}</p>{/if}
         {/if}{:else}<p class="doing">{s.doing}{s.sick ? ', sick with fever' : ''}</p>{/if}
       {#if s.reply}<p class="reply">“{s.reply}”</p>{/if}
@@ -55,6 +57,7 @@
   .side { position: fixed; right: 18px; top: 84px; width: 344px; max-height: calc(100vh - 236px); overflow: auto; padding: 20px 20px 22px; animation: in .2s ease-out; } @keyframes in { from { transform: translateX(24px); opacity: 0; } }
   .close { position: absolute; right: 6px; top: 6px; width: 44px; height: 44px; display: grid; place-items: center; } h2 { font-size: 30px; padding-right: 34px; } h3 { font-size: 19px; margin: 16px 0 8px; } .sub { color: var(--soft); margin: 4px 0 12px; }
   blockquote { font: 400 19px/1.35 var(--head); margin: 8px 0; } .tip { font-weight: 700; margin-bottom: 14px; color: var(--soft); } .tip.can { color: var(--good); } 
+  .warn { margin: 4px 0 12px; padding: 9px 12px 11px; border-radius: 6px; background: #ffe9d6; } .ways em { display: block; font: 400 14px/1.1 var(--body); color: var(--bad); }
   .gift { margin: 6px 0; padding-left: 10px; border-left: 4px solid var(--you, #f0b63a); } .won { margin-top: 12px; } .doing { margin-bottom: 12px; font-weight: 700; }
   .ask { width: 100%; text-align: left; margin-bottom: 7px; padding-inline: 14px; } .ask span { display: block; } .ask small { font-weight: 400; font-size: 15px; } .ask:disabled { opacity: 1; color: var(--soft); } .dest { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 8px; } .dest .btn { padding-inline: 8px; background: #fff; }
   .ways { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-bottom: 10px; } .ways .btn { display: flex; align-items: center; gap: 7px; padding-inline: 9px; background: #fff; text-align: left; line-height: 1.1; } .ways small { margin-left: auto; font-weight: 400; color: var(--soft); } .more { color: var(--soft); margin-bottom: 14px; }

@@ -14,7 +14,7 @@ export type BType = 'idol' | 'house' | 'insula' | 'granary' | 'forum' | 'healer'
 export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor' | 'downpour' | 'want';
 export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel' | 'goat' | 'well' | 'choice' | 'thirst' | 'blaze' | 'soaked' | 'wolves';
 /** One person's small trouble. */
-export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; /** How far pouring has settled it, from 0 to 1. */ got?: number }
+export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; /** How far pouring has settled it, from 0 to 1. */ got?: number; /** A neighbour who could lose by it, described in tangle.ts. */ side?: { id: string; who: number; at: V3; wet?: number; lost?: boolean } }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
 export interface Realm { id: number; name: string; capital: number; towns: number[]; ruler: number; crowned: boolean; color: string; law: { faith: number; ban: number[]; grain: boolean }; asked: number; since: number }
 export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number; /** The prophet who marched with them. */ led?: number; /** Marched out blessed by the sword of heaven. */ blade?: number }
@@ -79,7 +79,7 @@ export interface Town {
   /** Gates shut since `shutAt`; how much the town has learned, from 0 to 3; attacks it has beaten; pilgrims welcomed. */
   closed?: boolean; shutAt?: number; craft?: number; stood?: number; pilgrims?: number;
   /** What it has decided to be, the laws it lives by, how much it fears you and how much it holds against you. */
-  charter?: string; chartAt?: number; laws?: string[]; awe?: number; grudge?: number; revolts?: number; calm?: number;
+  charter?: string; chartAt?: number; /** What it has decided about you, after an argument. */ creeds?: string[]; laws?: string[]; awe?: number; grudge?: number; revolts?: number; calm?: number;
   /** Everybody who ever came as a pilgrim, and how many of them went home believing. */
   guests?: number[]; swayed?: number;
   graves: { t: number; m: Mortal }[]; history: number[][]; hungry: boolean;
@@ -93,6 +93,7 @@ export interface Body {
   id: number; kind: BodyKind; ref: number; pos: V3; vel: V3; held: boolean; god: number; s: number; age: number; cast: number;
 }
 export interface Crisis {
+  /** The town that pays for the easy answer, and what answered it. */ next?: number; how?: string;
   told?: boolean; /** How much of it you have settled, by god, from 0 to 1. */ eased?: number[];
   id: number; kind: CrisisKind; town: number; who: number; text: string; t0: number; until: number;
   at: V3; ref: number; body: number; done: '' | 'won' | 'lost'; helper: number; claimed: number;
@@ -130,6 +131,7 @@ export type Ev =
   /** Pouring: a word from somebody under it, how full a need is, the hand closing, and nothing left to give. */
   | { e: 'word'; at: V3; text: string; late?: boolean } | { e: 'fill'; at: V3; id: number; k: number } | { e: 'poured'; at: V3; kind: 'rain' | 'grow' | 'light' } | { e: 'empty'; at: V3 }
   | { e: 'step'; id: string; quiet?: boolean }
+  | { e: 'spoiled'; at: V3; text: string } | { e: 'dispute' }
   | { e: 'crossroads' } | { e: 'feast' }
   | { e: 'asked'; id: string }
   | { e: 'revolt'; town: number; at: V3 }
@@ -206,5 +208,9 @@ export interface State {
   needs: Need[]; realms: Realm[]; rel: number[][]; truce: number[][]; war: War | null; nextWar: number;
   /** A practice field: nothing counts, and it is never saved. */
   practice?: { next: number };
+  /** Your own followers, divided. */
+  dispute?: { id: string; town: number; t: number; meet: number; sides: [number[], number[]] }; nextDispute?: number; lastMatter?: string;
+  /** How this world began, if not empty. */
+  start?: string;
   nextCrisis: number; nextCart: number; crisisCount: number;
 }

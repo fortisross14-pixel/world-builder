@@ -1,3 +1,4 @@
+import { holdsTo } from './dispute';
 import { lasts } from './standing';
 import { builds, chartered, defends, law, learns } from './city';
 import { INFO, isSacred } from './layout';
@@ -134,7 +135,7 @@ export function sanctify(sim: Sim, m: Mortal): boolean {
 /** Pilgrims a month who set out for this town. */
 export function draw(sim: Sim, t: Town): number {
   const b = sim.sacredDone(t, YOU); if (!b || b.type === 'cairn' || t.closed) return 0; const has = (p: string) => !!b.parts?.includes(p);
-  if (lasts(sim, t, 'veil')) return 0; let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); n += (lasts(sim, t, 'star') ? 2 : 0) + (styled(sim, t, 'hall') ? 1 : 0) + (law(t, 'guests') ? 1 : 0) + ((t.blessed.beds ?? 0) > sim.s.t ? 1.5 : 0); return n * (b.relic === 'bones' ? 2 : 1) * (chartered(t, 'sanctuary') ? 1.5 : 1) * ((t.blessed.toll ?? 0) > sim.s.t ? 0.5 : 1);
+  if (lasts(sim, t, 'veil')) return 0; let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); n += (lasts(sim, t, 'star') ? 2 : 0) + (styled(sim, t, 'hall') ? 1 : 0) + (law(t, 'guests') ? 1 : 0) + (holdsTo(t, 'open') ? 1 : 0) + ((t.blessed.beds ?? 0) > sim.s.t ? 1.5 : 0); return n * (b.relic === 'bones' ? 2 : 1) * (chartered(t, 'sanctuary') ? 1.5 : 1) * ((t.blessed.toll ?? 0) > sim.s.t ? 0.5 : 1);
 }
 function gather(sim: Sim, t: Town, dt: number) {
   const { rng, s } = sim, n = draw(sim, t); if (!n || !rng.chance(n * dt) || s.mortals.filter((m) => m.pilgrim != null).length >= 14) return;

@@ -33,9 +33,13 @@ field on the title screen has the same verb with nothing to win.
 different from then on. Then three vows to look at, or just play. Vows only point: keeping one pays the same promised or not. Counted
 vows follow the pace of the chapter before. Opening a world tells you where you were. Next: essence that can be tied up in standing miracles, prayers that pull against each other, and endings that open new beginnings.
 
-**The loop, step 3: the economy (this version).** Eight standing miracles each tie up essence for as long as they last: one in a town, two beside a grand temple, ended at any time for the essence back. Ten joined pages, three at most, link two basic tomes and add an effect neither has alone. Divine rank is gone for the player; the header shows renown towards the next tome instead. Next: tangled and opposed prayers, then disputes among your own followers.
+**The loop, step 3: the economy.** Eight standing miracles each tie up essence for as long as they last: one in a town, two beside a grand temple, ended at any time for the essence back. Ten joined pages, three at most, link two basic tomes and add an effect neither has alone. Divine rank is gone for the player; the header shows renown towards the next tome instead.
 
-**Round 8: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
+**The loop, step 4: prayers that pull against each other.** From the second chapter, a neighbour may lose by the easy answer, and a great rain may run down to the next town. There is always a way that suits both, never more than two at once, and a mistake only makes a new trouble. Once you are well known, your followers disagree about you: take a side, make peace, or let them settle it.
+
+**The loop, step 5: stars.** Each of the six endings lights a star, kept apart from the saved worlds, and each star opens another beginning. Settings shows the version and looks for a newer one.
+
+**Round 8: schisms.** Beyond the first arguments: rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
 
 **Round 9: more gods.** Order, Death, Chaos and Prosperity domains, pantheons and pacts with rivals, legendary miracles.
 

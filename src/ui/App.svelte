@@ -50,8 +50,9 @@
         {:else}<button class="slab also" onclick={() => (look = q.id)}><Icon name={q.icon} size={20} /><span>{q.title}</span>{#if q.n > 1}<b>{q.k} of {q.n}</b>{/if}</button>{/if}{/each}
       {#if !ui.quests.length && ui.mayWay}<div class="slab quest"><h2><Icon name="omen" size={24} />{ui.follow.length ? 'All tracked goals done' : 'Goals to track'}</h2><p>{ui.follow.length ? 'Track others, or just play' : 'Only if you want something to aim for'}</p><button class="btn main" onclick={() => game!.open('goals')}>Choose</button></div>{/if}
       {#if ui.war}<button class="slab prayer war" onclick={() => game!.goWar()}><b>{ui.war.text}</b><span>{ui.war.line}</span></button>{/if}
+      {#if ui.dispute}<button class="slab prayer" onclick={() => game!.argue()}><b>{ui.dispute.title}</b><span>{ui.dispute.name} is arguing. Hear both sides</span></button>{/if}
       {#each prayers as p (p.id)}
-        <button class={['slab prayer', (p.urgent) && 'urgent']} onclick={() => game!.goPrayer(p.id)}><b>{p.title} in {p.town}</b><span>{p.tip}</span><span class="bar"><i style:width="{p.left * 100}%"></i></span></button>
+        <button class={['slab prayer', (p.urgent) && 'urgent']} onclick={() => game!.goPrayer(p.id)}><b>{p.title} in {p.town}</b><span>{p.warn || p.tip}</span><span class="bar"><i style:width="{p.left * 100}%"></i></span></button>
       {/each}
       {#if ui.prayers.length > 2}<button class="slab also" onclick={() => game!.open('prayers')}><Icon name="bell" size={20} /><span>All {ui.prayers.length} prayers</span></button>{/if}
       <button class={['slab next', ui.canHelp > 0 && 'some']} title="Next person you can help (Tab)" onclick={() => game!.nextNeed()}><Icon name="people" size={24} /><span>{ui.canHelp ? `${ui.canHelp} ${ui.canHelp === 1 ? 'person' : 'people'} you can help` : 'Nobody you can help yet'}</span></button>

@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { INFO, isSacred } from '../sim/layout';
 import { R, ground, toDir } from '../sim/planet';
 import { canEase, spotOf } from '../sim/needs';
+import { SIDE } from '../sim/tangle';
 import { LAST, over } from '../sim/standing';
 import type { Sim } from '../sim/sim';
 import { YOU, type Building, type Ev, type Mortal, type Town, type Zone } from '../sim/types';
@@ -141,6 +142,8 @@ export class World {
     }
     a.end(); b.end(); sol.end(); apo.end(); ban.end();
     // A wolf paces round whoever it has found.
+    // What a neighbour stands to lose.
+    const laid = ['pots', 'sheaves'].map((q) => this.pool(q)); for (const q of laid) q.begin(); if (far < 90) for (const n of s.needs) if (n.side && !n.side.lost) { const up = new T.Vector3(...n.side.at), f = new T.Vector3(...n.at).sub(up); f.addScaledVector(up, -f.dot(up)).normalize(); this.pool(SIDE[n.side.id].model).add(stand(up.clone().multiplyScalar(R + this.sim.planet.surface(n.side.at)), up, f, 1.15), WHITE, WHITE); } for (const q of laid) q.end();
     const wolf = this.pool('wolf'); wolf.begin(); for (const id of this.acts.wolves.keys()) if (!s.needs.some((n) => n.kind === 'wolves' && n.who === id)) this.acts.wolves.delete(id); if (far < 70) for (const n of s.needs) if (n.kind === 'wolves') { const m = this.sim.mortal(n.who); if (!m || m.act !== 'lost') continue; const up = new T.Vector3(...m.p), e = new T.Vector3(0.3, 0.8, 0.5).cross(up).normalize(), f = new T.Vector3().crossVectors(up, e); for (let i = 0; i < 1; i++) { const w = U.uTime.value * (0.5 + i * 0.13) + n.id + i * 2.6, r = 1.05 + i * 0.35, d = up.clone().addScaledVector(e, (Math.cos(w) * r) / R).addScaledVector(f, (Math.sin(w) * r) / R).normalize(), front = e.clone().multiplyScalar(-Math.sin(w)).addScaledVector(f, Math.cos(w)); front.addScaledVector(d, -front.dot(d)).normalize(); this.acts.wolves.set(n.who, [d.x, d.y, d.z]); wolf.add(stand(d.clone().multiplyScalar(R + P.surface([d.x, d.y, d.z]) + Math.abs(Math.sin(w * 9)) * 0.02), d, front, 1.35 * big), WHITE, WHITE, 0, 0, i * 0.4); } } wolf.end();
     for (const n of ['mule', 'cart', 'caravan', 'meteor']) this.pool(n).begin(); const dyn = { tree: this.pool('tree_a', this.loose), rock: this.pool('rock', this.loose) }; dyn.tree.begin(); dyn.rock.begin();
     for (const v of s.vehicles) { const up = va.set(...v.p), to = vb.copy(up).multiplyScalar(R + Math.max(0.05, P.heightAt(v.p)) + v.alt); let g = this.carts.get(v.id); if (!g) { g = { p: to.clone(), f: new T.Vector3(...v.face), seen: 0 }; this.carts.set(v.id, g); } g.p.lerp(to, v.act === 'held' ? 1 : k); g.f.lerp(vc.set(...v.face).normalize(), 1 - Math.exp(-dt * 6)); g.f.addScaledVector(up, -g.f.dot(up)).normalize(); const u2 = up.clone(); if (v.act === 'stuck') u2.addScaledVector(vc.crossVectors(up, g.f), 0.5).normalize(); this.pool(v.kind).add(stand(g.p, u2, g.f, 1.3 * (1 + smooth(30, 90, far) * 0.6)), v.mission >= 0 ? this.gods[v.mission] : LINEN[v.tint % LINEN.length], WHITE, 0, 0, (v.id % 50) / 50); }
@@ -184,7 +187,7 @@ export class World {
       case 'spoke': fx.pulse(e.at, 0.1, 1.6, this.gods[YOU], 1); fx.burst(fx.on(e.at, 1.1), 7, e.reply === 'scared' ? '#9fb4c8' : this.gods[YOU], { speed: 0.4, up: 0.1, glow: 1.5, size: 0.12, life: 0.9, gravity: 0 }); break;
       case 'strike': fx.bolt(e.at, this.gods[e.god]); this.rig.shake = Math.min(1, this.rig.shake + 0.55 * this.near(e.at)); break;
       case 'impact': { const p = fx.on(e.at, 0.1), big = e.kind === 'meteor' ? 3 : clamp(e.speed / 14, 0.2, 1.6); fx.burst(p, 8 + big * 16, '#c9b48a', { speed: 1.5 + big * 2, up: 1.5 + big * 1.5, size: 0.35 * big + 0.12, life: 0.9, gravity: 4, alpha: 0.75, grow: 0.7 }); if (e.speed > 8) this.rig.shake = Math.min(1, this.rig.shake + 0.25 * big * this.near(e.at)); if (e.kind === 'meteor') { fx.burst(p, 90, '#ff9a42', { speed: 9, up: 8, glow: 2.2, size: 0.5, life: 1.4, gravity: 10 }); fx.pulse(e.at, 1, 14, '#ffb46a', 1.2); if (!fx.reduceFlash) { fx.flash.position.copy(p).multiplyScalar(1.06); fx.flash.intensity = 600; } } break; }
-      case 'eased': this.acts.eased(e); break;
+      case 'eased': this.acts.eased(e); break; case 'spoiled': this.fx.burst(this.fx.on(e.at, 0.3), 26, '#c98a5a', { speed: 1.2, up: 1.8, size: 0.15, life: 0.9, gravity: 8 }); break;
       case 'opened-shrine': fx.pulse(e.at, 0.5, 14, this.gods[YOU], 3); fx.pulse(e.at, 0.2, 6, '#fff3c4', 2); fx.burst(fx.on(e.at, 1.2), 90, this.gods[YOU], { speed: 3, up: 5, glow: 1.8, size: 0.22, life: 2.2 }); break;
       case 'blessed': fx.pulse(e.at, 0.2, 5, '#ffe9a0', 2); fx.burst(fx.on(e.at, 0.7), 46, '#ffe9a0', { speed: 1, up: 2.4, glow: 1.9, size: 0.15, life: 1.8, gravity: 0 }); break;
       case 'pilgrim': fx.burst(fx.on(e.at, 0.5), 12, this.gods[YOU], { speed: 0.4, up: 1.4, glow: 1.6, size: 0.12, life: 1.3, gravity: 0 }); break;

@@ -53,7 +53,7 @@ export function cast(sim: Sim, g: number, k: MiracleId, where: V3): string | nul
   return null;
 }
 /** Credit a god with easing a crisis. */
-export function aid(sim: Sim, kind: CrisisKind, town: number, g: number) { for (const c of sim.s.crises) if (!c.done && c.kind === kind && c.town === town) c.helper = g; }
+export function aid(sim: Sim, kind: CrisisKind, town: number, g: number, how = '') { for (const c of sim.s.crises) if (!c.done && c.kind === kind && c.town === town) { if (c.helper < 0 || how === 'rain') c.how = how; c.helper = g; } }
 
 export function strike(sim: Sim, g: number, at: V3, power = 1) {
   sim.emit({ e: 'strike', at, god: g }); const t = sim.townAt(at, 13), name = sim.s.gods[g].name, dead = t?.buildings.find((b) => b.type === 'spring' && b.hp < 0.36); if (!(dead && ground(sim.at(t!.id, dead.x, dead.z), at) < 2.3) && power >= 1 && ease(sim, 'bolt', at, 2.2, g)) return;
@@ -127,7 +127,7 @@ function beginNow(sim: Sim, z: Zone) {
     }
     case 'flood': {
       const w = s.war; if (w?.phase === 'march' && ground(w.lead ?? w.at, z.at) < z.r + 2 && knows(sim, 'drown', g)) { const ids = [...w.men]; finish(sim, w, 'scattered'); for (const id of ids) { const m = sim.mortal(id); if (m && m.god !== g && sim.rng.chance(0.4)) { slew(sim, g, m); sim.kill(m, 'the flood'); } } }
-      if (!t) break; const ark = knows(sim, 'ark', g), hold = ark ? 1 - t.share[g] : 1; t.moisture = 1; t.food = Math.max(0, t.food - 8 * hold); aid(sim, 'drought', t.id, g);
+      if (!t) break; const ark = knows(sim, 'ark', g), hold = ark ? 1 - t.share[g] : 1; t.moisture = 1; t.food = Math.max(0, t.food - 8 * hold); aid(sim, 'drought', t.id, g, 'flood');
       for (const b of [...t.buildings]) { if (b.fire > 0) { b.fire = 0; aid(sim, 'fire', t.id, g); } if (b.type !== 'spring' && !(ark && b.god === g)) sim.damage(t, b, sim.rng.range(0.1, 0.34) * hold); }
       for (const m of near()) if (sim.near(m) && !(ark && m.god === g)) { m.health -= sim.rng.range(0.05, 0.3); if (m.health <= 0) { slew(sim, g, m); sim.kill(m, 'the flood'); } }
       if (knows(sim, 'silt', g)) t.blessed.silt = s.t + 6 * MONTH; sim.spectacle(g, z.at, 14, 0, 17, `Saw ${name} bring the sea into town`, 'flood', (m: Mortal) => (ark && m.god === g ? 0.2 : 1)); break;
@@ -189,7 +189,7 @@ function tickNow(sim: Sim, z: Zone) {
         z.hits.push(1); const burning = t.buildings.some((b) => b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + 1), dry = t.moisture < 0.4;
         sim.spectacle(g, z.at, z.r + 5, burning ? 15 : dry ? 13 : 2.5, 0, burning ? `Saw ${name} drown the fire` : dry ? `Felt the rain ${name} sent` : `Got wet. ${name} again`, 'rain');
       }
-      if (wide) { t.moisture = Math.min(1, t.moisture + 0.034); if (z.t > 2) aid(sim, 'drought', t.id, g); }
+      if (wide) { t.moisture = Math.min(1, t.moisture + 0.034); if (z.t > 2) aid(sim, 'drought', t.id, g, 'rain'); }
       for (const b of t.buildings) if (b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + 1) { b.fire = Math.max(0, b.fire - 0.16); aid(sim, 'fire', t.id, g); }
     }
     if (z.kind === 'tempest' && Math.round(z.t * 2) % 2 === 0) { const f = frame(z.at), a = sim.rng.range(0, 6.28), r = Math.sqrt(sim.rng.next()) * z.r; strike(sim, g, toDir({ c: z.at, ...f }, Math.cos(a) * r, Math.sin(a) * r), 0.6); }

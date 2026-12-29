@@ -11,6 +11,7 @@ import { apostles, command, naming, ordain, speak, speech } from '../src/sim/voi
 import { enshrine, extend, giftsFor, grant, offers, relicsFor, sanctify, waiting } from '../src/sim/holy';
 import { CHARTERS, LAWS, grantCharter, grudge, law, raiseIdol, toggleLaw } from '../src/sim/city';
 import { asked, decide } from '../src/sim/dilemmas';
+import { noPeace, settle } from '../src/sim/dispute';
 import { ahead, due, endFeast, openFeast, swear } from '../src/sim/chapters';
 import { JOINS, LASTING, end, join, noStand, over, stand } from '../src/sim/standing';
 import { renown } from '../src/sim/renown';
@@ -29,6 +30,7 @@ export function sea(s: Sim, town: number) { const c = s.planet.sites[town]; for 
 function policy(s: Sim, way: string | undefined, mark: (w: string) => void) {
   const t = [...s.s.towns].sort((a, b) => b.share[0] * b.pop - a.share[0] * a.pop)[0], fear = way === 'dread' || way === 'war';
   if (s.s.asked) { const q = asked(s)!; decide(s, q.picks[fear ? q.picks.length - 1 : 0].id); mark('asked'); } if (s.s.spoils) { settleWar(s, fear ? 'faith' : 'free'); mark('spoils'); }
+  if (s.s.dispute && s.s.t - s.s.dispute.t > 3 * MONTH && s.s.seed % 3) { const q = s.s.dispute.id; if (s.s.seed % 3 === 1 && !noPeace(s)) { settle(s, 'both'); mark('peace:' + q); } else { const c = { joy: ['sing', 'plain'], door: ['open', 'chosen'], face: ['gentle', 'stern'], voice: ['all', 'elders'] }[q]!; settle(s, c[fear ? 1 : 0]); mark('creed:' + c[fear ? 1 : 0]); } }
   const c = { pilgrims: 'sanctuary', war: 'fortress', quiet: 'academy', word: 'market', city: 'academy', dread: 'fortress' }[way ?? ''] ?? CHARTERS[0].id; if (!t.charter && grantCharter(s, t, c)) mark('charter');
   for (const l of LAWS) { if ((l.kind === 'fear') !== fear && l.kind !== 'gate') continue; if (law(t, l.id) ? grudge(t) > 55 && (l.id === 'tribute' || l.id === 'labour') : grudge(t) < 25 && l.id !== 'just') if (toggleLaw(s, t, l.id)) mark('law:' + l.id); }
   if (way === 'dread') { if (raiseIdol(s, t)) mark('idol'); const g = s.s.gods[0]; if (g.pages.includes('bolt') && g.essence > 30 && (t.awe ?? 0) < 45 && t.share[0] > 0.4 && !castAt(s, 0, 'bolt', s.at(t.id, 6, 6))) mark('thunder'); }
@@ -80,6 +82,6 @@ export function bot(s: Sim, months: number, lazy = 1, plan?: string): string[] {
     if (i % (600 * L) === 0 && s.s.gods[0].pages.length > 7) for (const q of JOINS) if (join(s, q.id)) { mark('join:' + q.id); break; }
     if (i % 1200 === 0) log.push(`m${Math.round(T / MONTH)} pop ${s.population()} | follow ${[0, 1, 2].map((g) => s.followers(g)).join('/')} | ess ${s.s.gods.map((g) => Math.round(g.essence)).join('/')} +${s.income(0).toFixed(1)}/m | ren ${renown(s)} ins ${s.s.gods[0].insight.toFixed(0)}/${(s.s.earned ?? []).length} goals ${(s.s.steps ?? []).length} pilg ${s.s.pilgrims ?? 0} parts ${s.s.towns.reduce((n, t) => n + t.buildings.reduce((k, b) => k + (b.parts?.length ?? 0), 0), 0)} craft ${Math.max(...s.s.towns.map((t) => t.craft ?? 0)).toFixed(1)} tomes ${s.s.gods.map((g) => g.books.length + ':' + g.pages.length).join(' ')} eased ${s.s.eased} | ${s.s.realms.map((r) => `${r.name}(${r.towns.length}${r.law.faith >= 0 ? ' g' + r.law.faith : ''}${r.law.ban.length ? ' ban' + r.law.ban : ''})`).join(', ')}`);
   }
-  log.push(`FULL ${full.map(([a, b]) => Math.round((a / b) * 100) + '%').join(' ')} standing ${(s.s.standing ?? []).map((q) => q.id)} joined ${s.s.joined ?? '-'}`); log.push('FEASTS', ...feasts, `GIFTS ${s.s.gifts}`); log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
+  log.push(`FULL ${full.map(([a, b]) => Math.round((a / b) * 100) + '%').join(' ')} standing ${(s.s.standing ?? []).map((q) => q.id)} joined ${s.s.joined ?? '-'}`); log.push(`CREEDS ${s.s.towns.map((t) => (t.creeds ?? []).join('+') || '-').join(' ')} tangled now ${s.s.needs.filter((n) => n.side).length}`); log.push('FEASTS', ...feasts, `GIFTS ${s.s.gifts}`); log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
   return log;
 }

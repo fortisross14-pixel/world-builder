@@ -312,7 +312,20 @@ def everflame(b):
     for a in range(3): t = a / 3 * math.tau; beam(b, (.09 * math.cos(t), .09 * math.sin(t), .98), (.27 * math.cos(t), .27 * math.sin(t), 1.33), .022, 'gold')
     b.ball(0, 0, 1.46, .17, '#ff9d3a', LIGHT, sz=1.05, sub=3); b.cyl(0, 0, 1.52, .16, .44, '#ffb04a', LIGHT, r2=.004, n=16, bevel=0); [b.cyl(.13 * math.cos(q), .13 * math.sin(q), 1.36, .085, .34, '#ffd27a', LIGHT, r2=.004, n=10, bevel=0) for q in (.5, 2.6, 4.7)]
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c tuft sprig rock meteor cloud person person_f soldier apostle palace banner wall wonder everflame'
+def pots(b):
+    """Clay pots set out in rows on a reed mat."""
+    b.box(0, 0, 0, 1.5, 1.05, .035, 'cream', bevel=.01, cut=0)
+    for i in range(4):
+        for j in range(3):
+            x, y, k = -.52 + i * .35, -.33 + j * .33, .8 + .1 * ((i * 3 + j * 5) % 4); b.cyl(x, y, .035, .06 * k, .12 * k, 'roof', r2=.125 * k, n=14, bevel=.006, cut=0); b.cyl(x, y, .035 + .12 * k, .125 * k, .1 * k, 'roof', r2=.06 * k, n=14, bevel=.006, cut=0); b.cyl(x, y, .035 + .22 * k, .06 * k, .035, 'white', r2=.085 * k, n=14, bevel=.004, cut=0)
+def sheaves(b):
+    """Grain spread on a mat, with sheaves leaning together beside it."""
+    b.box(0, 0, 0, 1.5, 1.05, .03, 'cream', bevel=.01, cut=0); b.box(.2, 0, .03, .92, .82, .035, '#d9ac45', bevel=.012, cut=0)
+    for i, y in enumerate((-.34, 0, .34)):
+        b.cyl(-.5, y, .03, .14, .26, '#c8963a', r2=.07, n=14, bevel=.006, cut=0); b.cyl(-.5, y, .29, .07, .19, '#e2b850', r2=.155, n=14, bevel=.006, cut=0)
+        b.ring(-.5, y, .28, .085, .018, 'wood', n=14, m=6)
+
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c tuft sprig rock meteor cloud person person_f soldier apostle palace banner wall wonder everflame pots sheaves'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)
