@@ -6,6 +6,8 @@
   import Title from './Title.svelte';
   import Side from './Side.svelte';
   import Panel from './Panel.svelte';
+  import { MIRACLES } from '../sim/data';
+  import { PRACTICE } from '../sim/pour';
   import Event from './Event.svelte';
   let canvas: HTMLCanvasElement, labels: HTMLDivElement, game = $state.raw<Game | null>(null), tip = $state(''), list = $state(false);
   onMount(() => { setTimeout(() => { try { const g = new Game(canvas, labels); void g.boot().catch((e) => { console.error(e); ui.error = 'The game could not start.'; }); game = g; (window as unknown as { __game: Game }).__game = g; } catch (e) { console.error(e); ui.error = 'This browser could not start 3D graphics.'; } }, 30); });
@@ -15,11 +17,15 @@
   const shown = $derived(ui.powers.find((p) => p.id === (tip || ui.armed)));
 </script>
 <div class="stage"><canvas bind:this={canvas} aria-label="The world"></canvas></div>
-<div class="labels" bind:this={labels}></div>
+<div class={['labels', ui.armed && ui.powers.some((p) => p.id === ui.armed && p.rate) && 'pouring']} bind:this={labels}></div>
 {#if ui.error}<p class="slab err">Something went wrong. Reload the page to continue from your last save.<br /><small>{ui.error}</small></p>{/if}
 {#if ui.screen === 'loading' && !ui.error}<p class="load">Of Gods and Men</p>{/if}
 {#if game && ui.screen === 'title'}<Title {game} />{/if}
-{#if game && ui.screen === 'play'}
+{#if game && ui.screen === 'play' && ui.practice}
+  <div class="drill"><div class="slab top"><h2>Practice field</h2><p>Hold to pour. Move your hand to guide it. Let go to stop.</p><small>Nothing counts here. Scroll to come closer, use the arrow keys to travel, drag with the right button to turn.</small></div><button class="btn main" onclick={() => game!.leavePractice()}>Leave</button></div>
+  <div class="drillbar"><p class="say">{MIRACLES[ui.armed!]?.line}</p><div class="slab powers">{#each PRACTICE as k, i}<button class={['pw', ui.armed === k && 'on']} aria-pressed={ui.armed === k} onclick={() => game!.arm(k)}><kbd>{i + 1}</kbd><Icon name={k} size={34} /><span>{MIRACLES[k].name}</span></button>{/each}</div></div>
+  <div class="toasts" role="status">{#each ui.toasts as t (t.id)}<p class={t.tone}>{t.text}</p>{/each}</div>
+{:else if game && ui.screen === 'play'}
   {#if !ui.hideHud}
     <header style:--you={ui.gods[0]?.color}>
       <button class="slab me" onclick={() => game!.open('faith')} aria-label="Your faith" title="Your faith (Y)">
@@ -57,14 +63,14 @@
     </aside>
     <Side {game} />
     <footer style:--you={ui.gods[0]?.color}>
-      {#if ui.tray}<div class="slab pop tray" role="dialog" aria-label="All your powers"><p>Pick one to use it. The star keeps it in the bar.</p><div>{#each ui.powers as p (p.id)}<div class={['cell', ui.armed === p.id && 'on', !p.ok && 'poor']}><button class="use" onclick={() => { game!.arm(p.id); ui.tray = false; }} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}><Icon name={p.id} size={28} /><span>{p.name}</span><small>{p.cost}</small></button><button class={['star', ui.opts.fav.includes(p.id) && 'held']} aria-pressed={ui.opts.fav.includes(p.id)} aria-label="Keep {p.name} in the bar" onclick={() => game!.pinPower(p.id)}><Icon name="pin" size={17} /></button></div>{/each}</div></div>{/if}
+      {#if ui.tray}<div class="slab pop tray" role="dialog" aria-label="All your powers"><p>Pick one to use it. The star keeps it in the bar.</p><div>{#each ui.powers as p (p.id)}<div class={['cell', ui.armed === p.id && 'on', !p.ok && 'poor']}><button class="use" onclick={() => { game!.arm(p.id); ui.tray = false; }} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}><Icon name={p.id} size={28} /><span>{p.name}</span><small>{p.rate ? `${p.rate.toFixed(1)}/s` : p.cost}</small></button><button class={['star', ui.opts.fav.includes(p.id) && 'held']} aria-pressed={ui.opts.fav.includes(p.id)} aria-label="Keep {p.name} in the bar" onclick={() => game!.pinPower(p.id)}><Icon name="pin" size={17} /></button></div>{/each}</div></div>{/if}
       {#if ui.purse}<div class="slab pop purse" role="dialog" aria-label="Where essence comes from"><h2>Essence each month</h2>{#each ui.ledger as l}<p><span>{l.name}</span><b>{l.n > 0 ? '+' : ''}{l.n.toFixed(1)}</b></p>{/each}<p class="sum"><span>You can keep {ui.max}</span><b>+{ui.income.toFixed(1)}</b></p><small>Gifts from pilgrims and prayers can lift you half as high again, and holy places let you keep more.</small><h2>Insight</h2><p><span>From worship, each month</span><b>+{ui.devotion.toFixed(1)}</b></p>{#each ui.earned.slice(0, 3) as e}<p><span>{e.why}</span><b>+{e.n}</b></p>{/each}</div>{/if}
       <p class={['say', (ui.aim && !/^\d/.test(ui.aim)) && 'no']}>{#if ui.holding}{ui.holding}{:else if shown}<b>{shown.name}</b> {ui.armed && !tip ? ui.aim || shown.line : shown.line}{/if}</p>
       <div class="slab powers" onwheel={(e) => { e.currentTarget.scrollLeft += e.deltaY; }} style:--n={bar.length + (ui.powers.length > bar.length ? 1 : 0) + (ui.guardian ? 1 : 0) + (ui.apostles ? 1 : 0)}>
         <button class="ess" aria-expanded={ui.purse} title="Where it comes from" onclick={() => { ui.purse = !ui.purse; ui.tray = false; }}><span><b>{ui.essence}</b> / {ui.max}</span><small>Essence, +{ui.income < 9.5 ? ui.income.toFixed(1) : Math.round(ui.income)} a month</small><span class="bar"><i style:width="{Math.min(1, ui.essence / ui.max) * 100}%"></i></span></button>
         <button class={['pw tome', (ui.canLearn > 0 || ui.canOpen) && 'ready']} aria-label="The Tome, {ui.insight} insight" onclick={() => game!.open('tome')}><kbd>T</kbd><Icon name="book" size={34} /><span>Tome</span><small>{ui.insight} insight</small></button>
         {#each bar as p, i (p.id)}
-          <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.cost} essence" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}>{#if i < 8}<kbd>{i + 1}</kbd>{/if}<Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.cost}</small></button>
+          <button class={['pw', (ui.armed === p.id) && 'on', (!p.ok) && 'poor']} aria-pressed={ui.armed === p.id} aria-label="{p.name}, {p.rate ? `${p.rate.toFixed(1)} essence a second` : `${p.cost} essence`}" onclick={() => game!.arm(p.id)} onpointerenter={(e) => { if (e.pointerType === 'mouse') tip = p.id; }} onpointerleave={() => (tip = '')}>{#if i < 8}<kbd>{i + 1}</kbd>{/if}<Icon name={p.id} size={34} /><span>{p.name}</span><small>{p.rate ? `${p.rate.toFixed(1)}/s` : p.cost}</small></button>
         {/each}
         {#if ui.powers.length > bar.length}<button class={['pw', ui.tray && 'on']} aria-expanded={ui.tray} aria-label="All {ui.powers.length} powers" onclick={() => { ui.tray = !ui.tray; ui.purse = false; }}><kbd>Z</kbd><Icon name="grid" size={34} /><span>All</span><small>{ui.powers.length}</small></button>{/if}
         {#if ui.apostles}<button class="pw beast" aria-label="Visit your prophets" onclick={() => game!.goApostle()}><kbd>P</kbd><Icon name="prophet" size={34} /><span>{ui.apostles === 1 ? 'Prophet' : 'Prophets'}</span><small>{ui.apostles} of {ui.seats}</small></button>{/if}
@@ -77,6 +83,8 @@
   <Event {game} />
 {/if}
 <style>
+  .drill { position: fixed; top: 16px; left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: flex-start; pointer-events: none; } .drill > * { pointer-events: auto; } .drill .top { max-width: 460px; padding: 14px 20px 17px; display: grid; gap: 5px; } .drill h2 { font-size: 26px; } .drill small { color: var(--soft); font-size: 15px; }
+  .drillbar { position: fixed; left: 0; right: 0; bottom: 16px; display: grid; justify-items: center; gap: 8px; pointer-events: none; } .drillbar .powers { pointer-events: auto; } .drillbar .pw { min-width: 88px; }
   .load { position: fixed; inset: 0; display: grid; place-items: center; color: #fff; font: 40px var(--head); } .err { position: fixed; left: 50%; top: 40%; transform: translateX(-50%); padding: 24px; z-index: 9; }
   header { position: fixed; left: 18px; right: 18px; top: 16px; display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; pointer-events: none; } header > * { pointer-events: auto; }
   .me { padding: 12px 16px 15px; width: 252px; text-align: left; display: grid; gap: 8px; } .me b { font-size: 30px; line-height: 1; } .rank { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: center; } .rank i { background: var(--you); } .me:hover, nav button:hover { background: #fff; }

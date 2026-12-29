@@ -18,6 +18,7 @@ import { stepBodies } from './bodies';
 import { stepZones } from './miracles';
 import { stepCrises } from './crises';
 import { refound } from './found';
+import { stepPractice } from './pour';
 import { corner, deed, good, warm } from './soul';
 import { carry, wander } from './voice';
 import { modeOf, preach, stepRivals, studies } from './rivals';
@@ -219,6 +220,7 @@ export class Sim {
   }
   /** Change what one person feels about a god. Returns how far they moved. */
   sway(m: Mortal, g: number, love: number, fear = 0): number {
+    if (this.s.practice) return 0;
     // Belief is a new habit here, and the more people a god has, the less any one of them feels seen.
     const share = this.followers(g) / Math.max(1, this.s.mortals.length); let open = love > 0 ? 0.5 * (1 - 0.8 * share) * (g === YOU ? 1 : this.reachOf(g)) : 1;
     if (m.job === 'apostle' && g !== m.god) open *= 0.15; if (love > 0) { const t = this.s.towns[m.town]; if (g === YOU && holds(this, t, 'lamp')) open *= 1.33; } if (m.traits.includes('skeptic')) open *= 0.55; if (m.traits.includes('devout')) open *= 1.3; if (m.traits.includes('curious')) open *= 1.2;
@@ -504,6 +506,7 @@ export class Sim {
     const drought = s.crises.some((c) => !c.done && c.kind === 'drought' && c.town === t.id);
     const eden = (t.blessed.eden ?? 0) > s.t;
     t.moisture += (Math.max(eden ? 0.7 : 0, drought ? 0.05 : t.wet + 0.16 * boon(this, t, 'climate')) - t.moisture) * dt * (drought ? 0.7 : 0.3);
+    for (const b of t.buildings) if (b.wet) { b.wet -= dt * 0.35; if (b.wet <= 0) delete b.wet; }
     const spring = t.buildings.find((b) => b.type === 'spring')!; const was = t.flowing; t.flowing = spring.progress >= 1 && spring.hp > 0.35 && spring.fire < 0.5;
     if (was !== t.flowing) this.emit({ e: 'buildings', town: t.id });
     const pull = (m: Mortal) => (m.god >= 0 && this.taught(m.god, 'work') ? 1.25 : 1), sum = (job: Job, page: string, k: number) => ps.reduce((n, m) => n + (m.job === job && !m.sick ? pull(m) * (m.god >= 0 && this.taught(m.god, page) ? k : 1) : 0), 0);
@@ -658,7 +661,7 @@ export class Sim {
     return n;
   }
   step() {
-    const s = this.s; s.t += STEP;
+    const s = this.s; s.t += STEP; if (s.practice) { for (const m of [...s.mortals]) this.stepMortal(m, STEP); stepBodies(this, STEP); stepZones(this, STEP); stepPractice(this, STEP); s.rng = this.rng.s; return; }
     for (const m of [...s.mortals]) this.stepMortal(m, STEP);
     s.vehicles = s.vehicles.filter((c) => this.stepVehicle(c, STEP));
     stepBodies(this, STEP); stepZones(this, STEP); stepCrises(this); stepGuardian(this, STEP);

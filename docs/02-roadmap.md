@@ -26,6 +26,10 @@ as well as numbers. Town characters and laws, fear with a price, three temple sh
 questions with no right answer, war spoils, six legacies, rival difficulty, hunger that never empties a town, worlds kept as files,
 larger text and high contrast.
 
+**The loop, step 1: pouring (this version).** Rain, growth and healing are held open by the hand and paid for by the second. A practice
+field on the title screen has the same verb with nothing to win. Next, only once pouring is fun by itself: chapters with a vow and a
+feast, essence that can be tied up in standing miracles, prayers that pull against each other, and endings that open new beginnings.
+
 **Round 8: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
 
 **Round 9: more gods.** Order, Death, Chaos and Prosperity domains, pantheons and pacts with rivals, legendary miracles.

@@ -7,6 +7,7 @@ import type { Sim } from './sim';
 import { aimed, ease, spotOf } from './needs';
 import { easing, pitch, tend } from './crises';
 import { deed, slew } from './soul';
+import { scatter, stepPour } from './pour';
 import { settle, unfit } from './found';
 import { calm, finish } from './realms';
 import { knows } from './tome';
@@ -73,6 +74,7 @@ export function stepZones(sim: Sim, dt: number) {
       // It follows whoever it was sent to until it lands.
       const m = z.who ? sim.mortal(z.who) : undefined; if (m) { const n = s.needs.find((q) => q.who === m.id); z.at = z.aim = n ? spotOf(sim, n) : m.p; } z.wait = Math.max(0, z.wait - dt); if (z.wait > 1e-6) continue; z.wait = 0;
     }
+    if (z.pour) { z.t += dt; stepPour(sim, z, dt); if (z.t >= z.dur) s.zones.splice(s.zones.indexOf(z), 1); continue; }
     const first = z.t === 0; z.t += dt; z.tick += dt;
     if (first) begin(sim, z);
     if (z.kind === 'twister') { const g = ground(z.at, z.aim); if (g > 0.05) z.at = nlerp(z.at, z.aim, Math.min(1, (3.2 * dt) / g)); }
@@ -81,11 +83,11 @@ export function stepZones(sim: Sim, dt: number) {
   }
 }
 
-function begin(sim: Sim, z: Zone) { return sim.by('miracle', () => beginNow(sim, z)); }
+export function begin(sim: Sim, z: Zone) { return sim.by('miracle', () => beginNow(sim, z)); }
 function beginNow(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 13);
   const near = (r = z.r) => s.mortals.filter((m) => m.act !== 'ride' && ground(m.p, z.at) < r);
-  const helped = pitch(sim, z.kind, z.at, z.r, g), cared = tend(sim, z.kind, z.at, g); if (z.kind === 'drizzle' && (helped || cared)) z.hits.push(2); const shrug = (n: number) => { if (!n && !helped && !cared && g === YOU) sim.emit({ e: 'shrug', at: z.at }); };
+  const helped = pitch(sim, z.kind, z.at, z.r, g), cared = tend(sim, z.kind, z.at, g); if (z.kind === 'drizzle' && (helped || cared)) z.hits.push(2); const shrug = (n: number) => { if (!n && !helped && !cared && g === YOU && !z.pour) sim.emit({ e: 'shrug', at: z.at }); };
   switch (z.kind) {
     case 'soothe': { const m = near(z.r).sort((a, b) => (b.sick ? 1 : 0) - (a.sick ? 1 : 0) || ground(a.p, z.at) - ground(b.p, z.at))[0]; let n = ease(sim, 'soothe', z.at, z.r, g); if (m?.sick || (m && m.health < 0.7)) { n++; m.sick = false; m.health = 1; sim.sway(m, g, 16); sim.note(m, 'Something took the fever away'); if (t) aid(sim, 'sickness', t.id, g); } shrug(n); break; }
     case 'whisper': case 'sign': case 'courage': case 'counsel': { const n = ease(sim, z.kind, z.at, z.r, g), m = near(z.r).sort((a, b) => ground(a.p, z.at) - ground(b.p, z.at))[0]; if (!n && m) { const fresh = t ? Math.max(0, 1 - (t.novelty[`${g}:whisper`] ?? 0)) : 1; if (t) t.novelty[`${g}:whisper`] = Math.min(0.9, (t.novelty[`${g}:whisper`] ?? 0) + 0.22); sim.sway(m, g, 9 * fresh); sim.note(m, { whisper: 'Heard a voice, and nobody there', sign: 'Saw a light over my head', courage: 'Felt suddenly brave, for no reason', counsel: 'Suddenly saw things clearly' }[z.kind]); } shrug(n || (m ? 1 : 0)); break; }
@@ -135,8 +137,7 @@ function beginNow(sim: Sim, z: Zone) {
     }
     case 'settle': settle(sim, z.at, g); break;
     case 'bloom': {
-      const f = frame(z.at);
-      for (let i = 0; i < 16; i++) { const a = sim.rng.range(0, 6.28), r = Math.sqrt(sim.rng.next()) * z.r, d = toDir({ c: z.at, ...f }, Math.cos(a) * r, Math.sin(a) * r); if (sim.planet.isLand(d) && !sim.townAt(d, 8.2)) s.grown.push([d[0], d[1], d[2], sim.rng.range(0.7, 1.2)]); }
+      for (const d of scatter(sim, z, 16)) { if (sim.planet.isLand(d) && !sim.townAt(d, 8.2)) s.grown.push([d[0], d[1], d[2], sim.rng.range(0.7, 1.2)]); }
       if (s.grown.length > 700) s.grown.splice(0, s.grown.length - 700); sim.emit({ e: 'trees' });
       ease(sim, 'bloom', z.at, z.r + 1, g); const low = t ? t.food < 15 : false; if (t) { t.food += 12; aid(sim, 'cart', t.id, g); t.moisture = Math.min(1, t.moisture + 0.12); sim.emit({ e: 'give', at: z.at, text: '+12 food' }); }
       sim.spectacle(g, z.at, 11, low ? 16 : 8, 0, `Saw a forest rise in a breath`, 'bloom'); break;
@@ -161,7 +162,7 @@ function beginNow(sim: Sim, z: Zone) {
   }
 }
 
-function tick(sim: Sim, z: Zone) { return sim.by('miracle', () => tickNow(sim, z)); }
+export function tick(sim: Sim, z: Zone) { return sim.by('miracle', () => tickNow(sim, z)); }
 function tickNow(sim: Sim, z: Zone) {
   const s = sim.s, g = z.god, name = s.gods[g].name, t = sim.townAt(z.at, 16);
   if (z.kind === 'drizzle') {

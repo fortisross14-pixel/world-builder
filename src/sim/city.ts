@@ -52,7 +52,7 @@ export function noCharter(sim: Sim, t: Town, id: string): string {
 }
 export function grantCharter(sim: Sim, t: Town, id: string): boolean {
   if (!CHARTER[id] || noCharter(sim, t, id)) return false; const first = !t.charter; t.charter = id; t.chartAt = sim.s.t; const at = sim.at(t.id, 0, 0);
-  if (first) sim.wisdom(2, at, `${t.name} chose what to be`); sim.tell(`${t.name} calls itself a ${CHARTER[id].name.toLowerCase()} now.`, 'you', at, true); sim.emit({ e: 'buildings', town: t.id }); return true;
+  if (first) sim.wisdom(2, at, `${t.name} chose what to be`); sim.tell(`${t.name} calls itself ${/^[aeiou]/i.test(CHARTER[id].name) ? "an" : "a"} ${CHARTER[id].name.toLowerCase()} now.`, 'you', at, true); sim.emit({ e: 'buildings', town: t.id }); return true;
 }
 export function noLaw(sim: Sim, t: Town, id: string): string { if (law(t, id)) return ''; return LAW[id].no(sim, t) || ((t.laws?.length ?? 0) >= lawRoom(t) ? `A town can live by ${lawRoom(t)} laws` : '') || (obeys(t) < 0.3 ? 'They would not obey' : ''); }
 export function toggleLaw(sim: Sim, t: Town, id: string): boolean {

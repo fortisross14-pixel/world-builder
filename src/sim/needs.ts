@@ -28,6 +28,7 @@ export const NEEDS: Record<NeedKind, { wild?: boolean; /** Kind words are enough
 };
 export const KINDS = Object.keys(NEEDS) as NeedKind[];
 const fits = (kind: NeedKind, id: string) => ofKind(id) in WAYS[kind] || (kind === 'bread' && id === 'shoal');
+export const canEaseWith = (kind: NeedKind, id: string) => fits(kind, id);
 /** The ways you hold right now, as the smallest miracle or skill that would do it. */
 export const waysOf = (sim: Sim, kind: NeedKind, g = YOU) => Object.keys(WAYS[kind]).filter((q) => knows(sim, q, g));
 export const canEase = (sim: Sim, n: Need) => waysOf(sim, n.kind).length > 0;
@@ -87,7 +88,8 @@ export function carried(sim: Sim, n: Need, d: V3): boolean {
 export function relieve(sim: Sim, n: Need, g: number, word = false, by?: Mortal, how = '') { return sim.by('prayer', () => relieveNow(sim, n, g, word, by, how)); }
 function relieveNow(sim: Sim, n: Need, g: number, word = false, by?: Mortal, how = '') {
   const s = sim.s, m = sim.mortal(n.who), i = s.needs.indexOf(n); if (i < 0) return; s.needs.splice(i, 1); if (!m) return; const god = s.gods[g], at = spotOf(sim, n), d = NEEDS[n.kind];
-  if (n.kind === 'ill') { m.sick = false; m.health = 1; }
+  if (n.kind === 'ill') { m.sick = false; m.health = 1; } if (n.kind === 'parched' && how) { const b = s.towns[n.town].buildings.find((q) => q.type === 'field' && ground(sim.at(n.town, q.x, q.z), n.at) < 0.6); if (b) b.wet = 1; }
+  if (s.practice) { if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 4; } const way = ofKind(how); sim.emit({ e: 'eased', at, id: m.id, text: `${m.name.split(' ')[0]} ${WAYS[n.kind][way] ?? d.done}`, need: n.kind, way }); return; }
   const floor = word ? 26 : 30; sim.sway(m, g, (word ? 34 : 52) + (n.heard ? 14 : 0), ofKind(how) === 'bolt' ? 14 : 0); if ((!word || m.god < 1) && m.faith[g] < floor) { m.faith[g] = floor; sim.recheck(m); } sim.note(m, by ? `${by.name.split(' ')[0]} the prophet helped me when nobody else would` : d.note);
   for (const o of sim.people(m.town)) if (o !== m && (o.id === m.spouse || o.parents.includes(m.id) || m.parents.includes(o.id))) { sim.sway(o, g, word ? 6 : 12); sim.note(o, `${m.name.split(' ')[0]} says something helped them`); }
   sim.spectacle(g, at, 5.5, word ? 1.5 : 3, ofKind(how) === 'bolt' ? 3 : 0, `Saw what happened to ${m.name.split(' ')[0]}`, 'need-' + n.kind, (o: Mortal) => (o === m ? 0 : 1)); if (m.act === 'lost' && NEEDS[n.kind].wild) sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); else if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 4; }

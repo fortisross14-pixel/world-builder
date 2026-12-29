@@ -14,7 +14,7 @@ export type BType = 'idol' | 'house' | 'insula' | 'granary' | 'forum' | 'healer'
 export type CrisisKind = 'drought' | 'fire' | 'sickness' | 'dry' | 'lost' | 'cart' | 'meteor' | 'downpour' | 'want';
 export type NeedKind = 'parched' | 'bread' | 'ill' | 'grief' | 'stray' | 'timber' | 'afraid' | 'asking' | 'quarrel' | 'goat' | 'well' | 'choice' | 'thirst' | 'blaze' | 'soaked' | 'wolves';
 /** One person's small trouble. */
-export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; }
+export interface Need { id: number; kind: NeedKind; who: number; town: number; at: V3; until: number; text: string; /** They heard you, and this is when it bears fruit. */ advised?: number; since?: number; /** They know you are there, and ask for you by name. */ heard?: boolean; /** How far pouring has settled it, from 0 to 1. */ got?: number }
 /** One or more towns under a single ruler. `faith` is the official god, or -1. */
 export interface Realm { id: number; name: string; capital: number; towns: number[]; ruler: number; crowned: boolean; color: string; law: { faith: number; ban: number[]; grain: boolean }; asked: number; since: number }
 export interface War { id: number; a: number; b: number; from: number; to: number; t0: number; phase: 'march' | 'fight'; men: number[]; guard: number[]; n: number; gn: number; at: V3; lead?: V3; holy: number; tick: number; fallen?: number; /** The prophet who marched with them. */ led?: number; /** Marched out blessed by the sword of heaven. */ blade?: number }
@@ -59,6 +59,8 @@ export interface Mortal {
 export interface Building {
   id: number; type: BType; x: number; z: number; rot: number; slot: number; god: number;
   progress: number; hp: number; fire: number; v: number;
+  /** Fields only: water or growth you gave this one by hand, from 0 to 1. */
+  wet?: number;
   /** Holy places only: what is kept inside, whether it has been opened, when the opening ends, and the wings around it. */
   relic?: string; open?: boolean; rite?: number; parts?: string[]; adding?: { id: string; k: number };
   /** Wings paid for and waiting their turn, the way it was built, and the name you gave it. */
@@ -94,7 +96,9 @@ export interface Crisis {
   id: number; kind: CrisisKind; town: number; who: number; text: string; t0: number; until: number;
   at: V3; ref: number; body: number; done: '' | 'won' | 'lost'; helper: number; claimed: number;
 }
-export interface Zone {
+/** A miracle held open by the hand: until when it waits for the hand, what it has cost, and how much of the time it was needed. */
+export interface Pour { hold: number; open: boolean; spent: number; used: number; time: number; dose: number; eased: number; met: number[]; last?: V3; over?: number }
+export interface Zone { pour?: Pour;
   id: number; kind: MiracleId; god: number; at: V3; r: number; t: number; dur: number; tick: number; hits: number[]; aim: V3;
   /** Seconds until it reaches the ground, and the person it is meant for. */
   wait?: number; who?: number;
@@ -123,6 +127,8 @@ export type Ev =
   | { e: 'level'; level: number }
   | { e: 'eased'; at: V3; id: number; text: string; need: NeedKind; way: string }
   | { e: 'shrug'; at: V3 }
+  /** Pouring: a word from somebody under it, how full a need is, the hand closing, and nothing left to give. */
+  | { e: 'word'; at: V3; text: string; late?: boolean } | { e: 'fill'; at: V3; id: number; k: number } | { e: 'poured'; at: V3; kind: 'rain' | 'grow' | 'light' } | { e: 'empty'; at: V3 }
   | { e: 'step'; id: string; quiet?: boolean }
   | { e: 'crossroads' }
   | { e: 'asked'; id: string }
@@ -188,5 +194,7 @@ export interface State {
   /** Towns and ruins you have seen up close. */
   found: number[]; ruins: number[];
   needs: Need[]; realms: Realm[]; rel: number[][]; truce: number[][]; war: War | null; nextWar: number;
+  /** A practice field: nothing counts, and it is never saved. */
+  practice?: { next: number };
   nextCrisis: number; nextCart: number; crisisCount: number;
 }

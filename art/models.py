@@ -214,6 +214,22 @@ def ship(b):
     b.ring(0, .98, .7, .09, .022, 'gold', n=16, m=5); b.ball(.0, -.95, .44, .035, 'white', sub=1)
 def ruin(b):
     b.box(0, 0, -.08, 1.3, 1.1, .14, 'stone', bevel=.03, rz=.1); column(b, -.4, -.3, .05, .075, .9); b.cyl(.35, -.3, .05, .075, .45, 'white', n=14); b.cyl(-.4, .3, .05, .075, .28, 'white', n=14); b.cyl(.2, .25, .05, .072, .6, 'white', n=14, rx=math.pi / 2); b.parts[-1].location.z -= .24; apply(b.parts[-1]); b.box(.45, .3, .05, .3, .2, .16, 'white', rz=.5); b.bush(-.1, .1, .09); b.bush(.55, -.05, .08, 'leaf2')
+def blade(b, x, y, a, h, w, lean, color):
+    """One curved blade of grass, thick enough to catch the light."""
+    p = Vector((x, y, -.02)); d = Vector((math.cos(a), math.sin(a), 0)); s = Vector((-d.y, d.x, 0))
+    for i in range(3):
+        k = i / 3; q = p + d * (lean * (.2 + k)) * h + Vector((0, 0, h * (.42 - k * .12))); b0, b1 = w * (1 - k * .75), w * (1 - (k + .333) * .92); bm = bmesh.new()
+        v = [bm.verts.new(c) for c in (p - s * b0, p + s * b0, q + s * b1, q - s * b1)]; o = d * (w * .5); u = [bm.verts.new(c.co + o) for c in v]
+        bm.faces.new(v[::-1]); bm.faces.new(u); [bm.faces.new((v[j], v[(j + 1) % 4], u[(j + 1) % 4], u[j])) for j in range(4)]; bmesh.ops.recalc_face_normals(bm, faces=bm.faces); b.add(bm, color, LEAF, 0, cut=0, smooth=False); p = q
+def tuft(b):
+    """A handful of new grass."""
+    for i in range(9): a = i * 2.4; r = .015 + .012 * i; blade(b, r * math.cos(a), r * math.sin(a), a, .2 + .05 * ((i * 5) % 4), .016, .22 + .05 * (i % 3), ('#7cc255', '#96d467', '#66ad49')[i % 3])
+def sprig(b):
+    """Three flowers on one root. The petals take the colour the game gives them."""
+    for i in range(5): a = i * 1.26 + .4; blade(b, .02 * math.cos(a), .02 * math.sin(a), a, .14, .018, .5, '#6fb64e')
+    for a, r, h in ((.3, .05, .27), (2.5, .07, .2), (4.4, .06, .235)):
+        x, y = r * math.cos(a), r * math.sin(a); beam(b, (0, 0, 0), (x, y, h), .007, '#5fa445'); b.ball(x, y, h + .012, .021, '#ffd24a', sz=.7, sub=1)
+        for k in range(6): t = k / 6 * math.tau; b.ball(x + .036 * math.cos(t), y + .036 * math.sin(t), h, .023, 'white', TINT, sz=.45, sub=1)
 def cypress(b): b.cyl(0, 0, -.1, .035, .25, 'bark', n=7, bevel=0); b.ball(0, 0, .72, .17, '#3f7050', LEAF, sz=3.5, sub=3, rough=.16, seed=2)
 def tree_a(b):
     b.cyl(0, 0, -.1, .06, .5, 'bark', r2=.035, n=8, bevel=0)
@@ -289,7 +305,7 @@ def wonder(b):
     b.box(-.36, -.5, z + 1.45, .36, .1, .5, 'white', bevel=.02)
     for x in (-1.2, 1.2): b.cyl(x, -1.2, .1, .1, .5, 'white', n=14); b.cyl(x, -1.2, .58, .09, .09, 'gold', r2=.17, n=16); b.ball(x, -1.2, .76, .11, '#ffa03d', LIGHT, sz=1.6, sub=2, rough=.3)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c rock meteor cloud person person_f soldier apostle palace banner wall wonder'
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c tuft sprig rock meteor cloud person person_f soldier apostle palace banner wall wonder'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)

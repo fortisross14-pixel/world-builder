@@ -47,9 +47,17 @@ export class Audio {
       case 'roar': T(130, 0, 0.9, 0.22, { type: 'sawtooth', to: 70 }); this.hiss(t, 0.8, 0.2, 700, 200); break;
     }
   }
+  private step = 0; private sang = 0;
+  /** Something comes up out of the ground: one plucked string, a little higher each time while you keep going. */
+  pluck(k: number, soft = false) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; const t = c.currentTime; if (t - this.sang < 0.1) return; if (t - this.sang > 1.4) this.step = 0; this.sang = t;
+    const five = [0, 2, 4, 5, 7, 9, 11, 12, 14], n = five[Math.min(five.length - 1, this.step % 14 < 7 ? this.step % 7 : 7 - (this.step % 7))]; this.step++; const f = this.deg(n); this.tone(f, t, soft ? 0.9 : 0.55, 0.05 * k, { type: soft ? 'sine' : 'triangle', attack: soft ? 0.03 : 0.004, pan: Math.random() * 0.6 - 0.3 }); this.tone(f * 2, t, 0.25, 0.014 * k, {});
+  }
+  /** A vessel filling: the note climbs until it is full. */
+  fill(k: number) { const c = this.ctx; if (!c || c.state !== 'running') return; this.tone(180 + k * k * 420, c.currentTime, 0.2, 0.07, { type: 'sine', to: 240 + k * k * 560 }); }
   /** A slow lyre over a drone, thinner and darker when people fear you. */
-  update(o: { rain: number; wind: number; crowd: number; mood: number; paused: boolean }) {
-    const c = this.ctx; if (!c || c.state !== 'running') return; const t = c.currentTime; this.mood = o.mood; this.rain.gain.setTargetAtTime(o.rain * 0.11, t, 0.4); this.wind.gain.setTargetAtTime(0.02 + o.wind * 0.07, t, 0.6); this.crowd.gain.setTargetAtTime(o.crowd * 0.035, t, 0.6);
+  update(o: { rain: number; wind: number; crowd: number; mood: number; paused: boolean; near?: boolean }) {
+    const c = this.ctx; if (!c || c.state !== 'running') return; const t = c.currentTime; this.mood = o.mood; this.rain.gain.setTargetAtTime(o.rain * 0.11, t, o.near ? 0.05 : 0.4); this.wind.gain.setTargetAtTime(0.02 + o.wind * 0.07, t, 0.6); this.crowd.gain.setTargetAtTime(o.crowd * 0.035, t, 0.6);
     while (this.nextNote < t + 0.3) {
       const n = this.nextNote, b = this.bar++, chord = [0, 3, 4, 2][Math.floor(b / 16) % 4] - (o.mood < -0.15 ? 2 : 0);
       if (b % 16 === 0) for (const k of [0, 4]) this.tone(this.deg(chord + k - 14), n, 6.2, 0.13, { bus: 'music', attack: 1.6 }); if (b % 16 === 8) this.tone(this.deg(chord - 7), n, 4, 0.07, { bus: 'music', attack: 1.2 });

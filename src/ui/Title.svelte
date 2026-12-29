@@ -17,6 +17,7 @@
     <div class="front">
       <h1>Of Gods and Men</h1>
       <p>A small world that has never prayed. You have just arrived.</p>
+      <button class="btn try" onclick={() => game.practice()}><Icon name="drizzle" size={24} />Practice field</button>
       <div class="slots">
         {#each ui.slots as m, i}
           {#if m}
@@ -50,7 +51,7 @@
 <style>
   .title { position: fixed; inset: 0; display: flex; align-items: center; pointer-events: none; padding: 5vw; background: linear-gradient(90deg, #06161dcc, #06161d00 62%); }
   .title.making { justify-content: center; background: #06161d8c; padding: 20px; }
-  .title :is(.slots, .inst, .make, .load) { pointer-events: auto; }
+  .try { display: inline-flex; gap: 10px; align-items: center; margin-bottom: 18px; color: var(--ink); } .title :is(.slots, .try, .inst, .make, .load) { pointer-events: auto; }
   .front { color: #fff; } h1 { font-size: clamp(46px, 7vw, 104px); max-width: 6.2em; line-height: .98; text-wrap: balance; } .front p { font-size: 22px; margin: 20px 0 30px; }
   .slots { display: grid; grid-template-columns: repeat(3, 214px); gap: 12px; } .slot { min-height: 142px; padding: 16px 16px 18px; border-radius: 6px; display: flex; flex-direction: column; gap: 5px; text-align: left; color: var(--ink); } .slot b { font: 400 25px/1.1 var(--head); display: flex; align-items: center; gap: 9px; } .slot i { width: 14px; height: 14px; border-radius: 50%; box-shadow: 0 0 0 1px #8a9d9e; flex: none; } .slot span { color: var(--soft); font-size: 16px; }
   .empty { background: #0b232bb8; color: #fff; border: 2px solid #ffffff4d; justify-content: center; } .empty span { color: #c5d6d8; } .empty:hover { background: #123742; border-color: #fff; }
