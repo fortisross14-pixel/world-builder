@@ -12,6 +12,7 @@ import { enshrine, extend, giftsFor, grant, offers, relicsFor, sanctify, waiting
 import { CHARTERS, LAWS, grantCharter, grudge, law, raiseIdol, toggleLaw } from '../src/sim/city';
 import { asked, decide } from '../src/sim/dilemmas';
 import { ahead, due, endFeast, openFeast, swear } from '../src/sim/chapters';
+import { JOINS, LASTING, end, join, noStand, over, stand } from '../src/sim/standing';
 import { renown } from '../src/sim/renown';
 import { settleWar } from '../src/sim/realms';
 import { cast as castAt } from '../src/sim/miracles';
@@ -35,7 +36,7 @@ function policy(s: Sim, way: string | undefined, mark: (w: string) => void) {
 /** A middling player: explores, eases small troubles slowly, answers about two prayers in three, buys pages in a sensible order. */
 export function bot(s: Sim, months: number, lazy = 1, plan?: string): string[] {
   const L = Math.round(lazy), slow = L > 1;
-  const log: string[] = [], feasts: string[] = []; const seen = new Map<number, boolean>(), first: string[] = [];
+  const full: number[][] = [], log: string[] = [], feasts: string[] = []; const seen = new Map<number, boolean>(), first: string[] = [];
   const mark = (what: string) => { if (!first.some((x) => x.startsWith(what + ' '))) first.push(`${what} m${(s.s.t / MONTH).toFixed(1)}`); };
   const has = (k: string) => s.s.gods[0].pages.includes(k); const drop = (kind: 'person' | 'vehicle', ref: number, town: number) => { const b = grab(s, kind, ref); if (b) { b.pos = mul(s.at(town, 0, 0), R + 2.6); release(s, b, [0, 0, 0]); } };
   for (let i = 0; i < months * MONTH * 10; i++) {
@@ -73,8 +74,12 @@ export function bot(s: Sim, months: number, lazy = 1, plan?: string): string[] {
     for (const g of s.s.steps ?? []) mark('goal:' + g);
     if (i % (200 * L) === 0) for (const r of s.s.realms) { const a = pleas(s, r).find((q) => q.ok && (q.plea === 'peace' || q.plea === 'official' || q.plea === 'allow' || (q.plea === 'treaty' && !process.env.CALM) || q.plea === 'union')); if (a && plead(s, r, a.plea, a.arg)) mark(a.plea); }
     if (i % (60 * L) === 0 && has('grip')) { const t = [...s.s.towns].filter((q) => q.materials < 14 && q.share[0] > 0.18 && weigh(s, 0, q, 'build').what)[0]; const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)); if (t && k >= 0) { const b = grab(s, 'tree', k); if (b) { b.pos = mul(s.at(t.id, 0, 0), R + 3); release(s, b, [0, 0, 0]); } } }
-    if (i % 1200 === 0) log.push(`m${Math.round(T / MONTH)} pop ${s.population()} | follow ${[0, 1, 2].map((g) => s.followers(g)).join('/')} | ess ${s.s.gods.map((g) => Math.round(g.essence)).join('/')} +${s.income(0).toFixed(1)}/m | lvl ${s.s.gods.map((g) => g.level).join('')} div ${Math.round(s.s.gods[0].divinity)} ren ${renown(s)} ins ${s.s.gods[0].insight.toFixed(0)}/${(s.s.earned ?? []).length} goals ${(s.s.steps ?? []).length} pilg ${s.s.pilgrims ?? 0} parts ${s.s.towns.reduce((n, t) => n + t.buildings.reduce((k, b) => k + (b.parts?.length ?? 0), 0), 0)} craft ${Math.max(...s.s.towns.map((t) => t.craft ?? 0)).toFixed(1)} tomes ${s.s.gods.map((g) => g.books.length + ':' + g.pages.length).join(' ')} eased ${s.s.eased} | ${s.s.realms.map((r) => `${r.name}(${r.towns.length}${r.law.faith >= 0 ? ' g' + r.law.faith : ''}${r.law.ban.length ? ' ban' + r.law.ban : ''})`).join(', ')}`);
+    const cap = s.maxEssence(0), y = Math.floor(T / (12 * MONTH)); (full[y] ??= [0, 0])[1]++; if (s.s.gods[0].essence >= cap - 0.5) full[y][0]++;
+    // Keeps a miracle going wherever there is essence to spare, and joins pages once there is little else to read.
+    if (i % (500 * L) === 0) { const spare = s.s.gods[0].essence / cap; if (spare > 0.8) for (const t of [...s.s.towns].sort((a, b) => b.share[0] - a.share[0])) { const q = LASTING.filter((l) => !noStand(s, t, l.id)); if (q.length) { const l = q[(t.id + s.s.seed) % q.length]; if (stand(s, t, l.id)) mark('last:' + l.id); break; } } else if (spare < 0.1 && s.income(0) > 6 && (s.s.standing?.length ?? 0) > 2) { const t = s.s.towns.find((q) => over(s, q).length); if (t) end(s, t, over(s, t)[0].id); } }
+    if (i % (600 * L) === 0 && s.s.gods[0].pages.length > 7) for (const q of JOINS) if (join(s, q.id)) { mark('join:' + q.id); break; }
+    if (i % 1200 === 0) log.push(`m${Math.round(T / MONTH)} pop ${s.population()} | follow ${[0, 1, 2].map((g) => s.followers(g)).join('/')} | ess ${s.s.gods.map((g) => Math.round(g.essence)).join('/')} +${s.income(0).toFixed(1)}/m | ren ${renown(s)} ins ${s.s.gods[0].insight.toFixed(0)}/${(s.s.earned ?? []).length} goals ${(s.s.steps ?? []).length} pilg ${s.s.pilgrims ?? 0} parts ${s.s.towns.reduce((n, t) => n + t.buildings.reduce((k, b) => k + (b.parts?.length ?? 0), 0), 0)} craft ${Math.max(...s.s.towns.map((t) => t.craft ?? 0)).toFixed(1)} tomes ${s.s.gods.map((g) => g.books.length + ':' + g.pages.length).join(' ')} eased ${s.s.eased} | ${s.s.realms.map((r) => `${r.name}(${r.towns.length}${r.law.faith >= 0 ? ' g' + r.law.faith : ''}${r.law.ban.length ? ' ban' + r.law.ban : ''})`).join(', ')}`);
   }
-  log.push('FEASTS', ...feasts, `GIFTS ${s.s.gifts}`); log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
+  log.push(`FULL ${full.map(([a, b]) => Math.round((a / b) * 100) + '%').join(' ')} standing ${(s.s.standing ?? []).map((q) => q.id)} joined ${s.s.joined ?? '-'}`); log.push('FEASTS', ...feasts, `GIFTS ${s.s.gifts}`); log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
   return log;
 }

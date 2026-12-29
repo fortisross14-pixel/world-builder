@@ -46,12 +46,8 @@ export const MIRACLES: Record<MiracleId, MiracleDef> = {
   flood: { id: 'flood', name: 'Flood', cost: 55, r: 10, dur: 6, line: 'Drowns fires and droughts, and breaks what it meets.' },
   part: { id: 'part', name: 'Part the waters', cost: 46, r: 6, dur: 3, line: 'Dry land where there was sea, for ever.' },
 };
-export const LEVELS = [
-  { at: 0, name: 'Rumour' }, { at: 90, name: 'Local legend' }, { at: 260, name: 'Cult' }, { at: 620, name: 'Faith' },
-  { at: 1300, name: 'Great god' }, { at: 2600, name: 'Beyond gods' },
-];
-/** Shown under the new rank. */
-export const UNLOCKS = ['', 'People tell each other about you.', 'They meet at night to say your name.', 'Children are born into it.', 'Kings swear by you.', 'There is nothing above you now.'];
+/** What a rival must have gathered before it may build larger. */
+export const RANKS = [0, 90, 260, 620, 1300, 2600];
 
 export const TRAITS: Trait[] = ['devout', 'skeptic', 'timid', 'brave', 'loyal', 'curious', 'kind', 'restless'];
 export const TRAIT_LINE: Record<Trait, string> = {

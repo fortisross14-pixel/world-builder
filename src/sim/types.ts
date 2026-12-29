@@ -54,6 +54,7 @@ export interface Mortal {
   /** What won them to the god they follow. */ via?: Cause;
   /** Prophets: gifts carried, whether they are holy, and people won over. Pilgrims: the town they are walking to. */
   gifts?: string[]; saint?: boolean; won?: number; pilgrim?: number;
+  /** When they were last carried to your altar. */ moved?: number;
   spouse: number; parents: [number, number]; archon: boolean; prophet?: boolean; /** When you last spoke to them, and what an apostle was sent to do. */ told?: number; order?: { do: 'preach' | 'help' | 'roam'; town: number; since?: number }; log: LogLine[]; seen: number;
 }
 export interface Building {
@@ -124,7 +125,6 @@ export type Ev =
   | { e: 'crisis'; id: number }
   | { e: 'solved'; id: number; god: number }
   | { e: 'failed'; id: number }
-  | { e: 'level'; level: number }
   | { e: 'eased'; at: V3; id: number; text: string; need: NeedKind; way: string }
   | { e: 'shrug'; at: V3 }
   /** Pouring: a word from somebody under it, how full a need is, the hand closing, and nothing left to give. */
@@ -169,6 +169,8 @@ export interface Feast { town: number; rows: [string, number, number][]; helped:
 
 export interface State {
   /** The chapter now, a feast that waits for your choice, when the last one was, and what the feasts have left behind. `missed` counts the prayers nobody answered. */
+  /** Miracles that never stop, with the essence each one ties up, and the pages you have joined. */
+  standing?: { id: string; town: number; holds: number; from: number }[]; joined?: string[]; /** What you have been told about once. */ hinted?: string[];
   chapter?: Chapter; feast?: Feast; feastAt?: number; gifts?: string[]; missed?: number;
   v: 3; seed: number; rng: number; t: number; nextId: number;
   gods: God[]; towns: Town[]; mortals: Mortal[]; vehicles: Vehicle[]; bodies: Body[]; crises: Crisis[]; zones: Zone[];

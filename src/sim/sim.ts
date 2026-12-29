@@ -1,3 +1,4 @@
+import { lasts, stepStanding, tied } from './standing';
 import { firstChapter, gifted, stepChapter } from './chapters';
 import { FORGE, FIELDS, INFO, SPRING, PLOTS, REACH, SACRED, isSacred, route, slotPos } from './layout';
 import { cityPulse, crops, dread, hunger, law as rules, looming, makes, mood, trades, tributeOf } from './city';
@@ -6,7 +7,7 @@ import { arrived, holds, holyPulse, skill, speed, styled, wing } from './holy';
 import { stepLegacy } from './legacy';
 import { stepRenown } from './renown';
 import { catchUp, stepGoals } from './goals';
-import { LEVELS, MIRACLES, RIVALS, TRAITS } from './data';
+import { MIRACLES, RANKS, RIVALS, TRAITS } from './data';
 import { PEOPLE, PEOPLES, content, gather, lacking, taste } from './peoples';
 import { Planet, R, ground, toDir, toLocal } from './planet';
 import { Rng } from './rng';
@@ -304,7 +305,7 @@ export class Sim {
   /** Insight a month from being worshipped. */
   devotion() { return Math.max(0, this.income(YOU) - 0.4) * 0.07 * (this.taught(YOU, 'lore') ? 1.33 : 1); }
   worth(m: Mortal) { const g = m.god; return Math.pow(clamp((this.score(m, g) + (this.taught(g, 'dread') || (g === YOU && corner(this) === 'tyrant') ? 0.3 * m.fear[g] : 0)) / 100), 1.4) * (m.job === 'priest' ? 4 : 1) * 1.15 * (m.act === 'worship' ? 2.2 : 1) * (this.taught(g, 'plenty') && this.s.towns[m.town].food > 12 ? 1.2 : 1) * (this.s.towns[m.town].people === 'coast' && content(this.s.towns[m.town]) ? 1.25 : 1); }
-  maxEssence(g: number) { let e = (g ? 70 : 20 + Math.min(40, this.followers(g))), hold = this.taught(g, 'offerings') ? 12 : 0; for (const t of this.s.towns) { const b = this.sacredDone(t, g); if (b) e += ({ cairn: 0, shrine: 12, temple: 32, grand: 70, wonder: 130 }[b.type as 'shrine'] ?? 0) + hold + (b.parts?.includes('dome') ? 30 : 0) + (b.parts?.includes('treasury') ? 20 : 0) + (g === YOU && styled(this, t, 'round') ? 20 : 0); } return e; }
+  maxEssence(g: number) { let e = (g ? 70 : 20 + Math.min(40, this.followers(g))), hold = this.taught(g, 'offerings') ? 12 : 0; for (const t of this.s.towns) { const b = this.sacredDone(t, g); if (b) e += ({ cairn: 0, shrine: 12, temple: 32, grand: 70, wonder: 130 }[b.type as 'shrine'] ?? 0) + hold + (b.parts?.includes('dome') ? 30 : 0) + (b.parts?.includes('treasury') ? 20 : 0) + (g === YOU && styled(this, t, 'round') ? 20 : 0); } return g ? e : Math.max(15, e - tied(this)); }
   /** 1 on home ground, 1.7 beyond a god's reach. */
   reachCost(g: number, at: V3) { return this.inReach(g, at) || (g === YOU && this.followers(g) < 5) ? 1 : 1.7; }
   inReach(g: number, at: V3) { return this.reaches(g).some((q) => ground(q.d, at) <= q.r); }
@@ -447,14 +448,14 @@ export class Sim {
       if (!g.arrived) continue; const cap = this.maxEssence(g.id), inc = this.income(g.id) * dt * (g.id ? 0.9 : 1);
       g.essence = Math.min(Math.max(cap, Math.min(g.essence, cap * OVERFULL)), g.essence + inc); g.divinity += inc * 0.55; const f = this.followers(g.id), had = slots(this, g.id); g.peak = Math.max(g.peak, f); const n = slots(this, g.id); if (n > had && g.id === YOU) this.emit({ e: 'slot', n });
       if (g.id !== YOU) { preach(this, g.id, dt); g.insight += dt * (0.5 + this.income(g.id) * 0.07) * Math.sqrt(modeOf(this).purse); studies(this, g); } else g.insight += this.devotion() * dt; if (this.taught(g.id, 'oracle')) for (const t of s.towns) if (this.sacredDone(t, g.id)) g.insight += dt * 0.6;
-      while (g.level < LEVELS.length && g.divinity >= LEVELS[g.level].at) {
-        g.level++; if (g.id === YOU) { this.emit({ e: 'level', level: g.level }); this.tell(`${g.name} becomes a ${LEVELS[g.level - 1].name.toLowerCase()}.`, 'you', null, true); }
-        else { this.tell(`${g.name} ${g.title} grows stronger.`, 'rival'); }
+      // Only rivals still grow by rank: it decides how large they may build.
+      while (g.id !== YOU && g.level < RANKS.length && g.divinity >= RANKS[g.level]) {
+        g.level++; this.tell(`${g.name} ${g.title} grows stronger.`, 'rival');
       }
     }
     for (const t of s.towns) this.townPulse(t, dt);
     holyPulse(this, dt); cityPulse(this, dt); stepRenown(this); stepGoals(this); stepDilemmas(this); if (s.spoils && s.t - s.spoils.t > 4 * MONTH) settleWar(this, 'rule');
-    stepNeeds(this); stepRealms(this, dt); stepChapter(this, dt);
+    stepNeeds(this); stepRealms(this, dt); stepChapter(this, dt); stepStanding(this, dt);
     const doubt = s.gods.filter((g) => g.arrived && this.taught(g.id, 'doubt')).map((g) => g.id), gone: Mortal[] = [], laws = s.towns.map((t) => realmOf(this, t.id).law), glum = s.towns.map((t) => mood(this, t)), loom = s.towns.map((t) => looming(this, t)), few = this.fallen();
     for (const m of s.mortals) {
       const t = s.towns[m.town]; m.age += dt / 12;
@@ -463,7 +464,7 @@ export class Sim {
         // Without holy ground belief fades; with it, belief settles at a steady level.
         const site = this.sacredDone(t, g); const rest = !site ? 0 : { cairn: 34, shrine: 46, temple: 62, grand: 76, wonder: 84 }[site.type as 'shrine']! + (g === YOU && site.style === 'steps' ? 6 : 0) + (law.faith === g ? 8 : 0) - (law.ban.includes(g) ? 12 : 0);
         const f = m.faith[g]; if (g === YOU && few && m.god === YOU && f < 26) m.faith[g] = Math.min(26, f + dt * 2); else if (f > rest) m.faith[g] = g === YOU && ((t.blessed.oath ?? 0) > s.t || t.closed || holds(this, t, 'rock')) ? f : Math.max(rest, f - dt * (m.traits.includes('loyal') ? 0.8 : 1.5) * (this.taught(g, 'keep') ? 0.5 : 1) * (doubt.some((o) => o !== g && this.sacredDone(t, o)) ? 1.8 : 1)); else if (g === m.god) m.faith[g] = Math.min(rest, f + dt * 1.6);
-        const floor = g === YOU && m.god === YOU ? loom[m.town] : 0; if (m.fear[g] < floor) m.fear[g] = Math.min(floor, m.fear[g] + dt * 3); else m.fear[g] = Math.max(floor, m.fear[g] - dt * (this.taught(g, 'dread') ? 1.8 : 3.6) * (g === YOU ? (1 + 0.6 * Math.min(0, warm(this))) * (rules(t, 'watch') ? 0.5 : 1) : 1));
+        const storm = g === YOU && lasts(this, t, 'thunder'), floor = g === YOU ? Math.max(m.god === YOU ? loom[m.town] : 0, storm ? 32 : 0) : 0; if (m.fear[g] < floor) m.fear[g] = Math.min(floor, m.fear[g] + dt * (storm ? 12 : 3)); else m.fear[g] = Math.max(floor, m.fear[g] - dt * (this.taught(g, 'dread') ? 1.8 : 3.6) * (g === YOU ? (1 + 0.6 * Math.min(0, warm(this))) * (rules(t, 'watch') ? 0.5 : 1) : 1));
       }
       if (m.act === 'worship' && m.god >= 0) { m.faith[m.god] = Math.min(100, m.faith[m.god] + dt * (holy ? 2.6 : 1.4) * (this.taught(m.god, 'hymns') ? 2 : 1)); }
       if (m.job === 'apostle') carry(this, m);

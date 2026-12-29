@@ -1,3 +1,4 @@
+import { joined } from './standing';
 import { ground, toDir } from './planet';
 import type { Sim } from './sim';
 import { deed } from './soul';
@@ -27,10 +28,12 @@ export const NEEDS: Record<NeedKind, { wild?: boolean; /** Kind words are enough
   choice: { word: 'makes up their mind at last', title: 'Cannot decide', done: 'makes up their mind at last', note: 'I asked the air what to do, and the air answered', lines: ['Stay with the farm, or follow my brother to sea?', 'He asked me to marry him. I said I would think.'] },
 };
 export const KINDS = Object.keys(NEEDS) as NeedKind[];
-const fits = (kind: NeedKind, id: string) => ofKind(id) in WAYS[kind] || (kind === 'bread' && id === 'shoal');
-export const canEaseWith = (kind: NeedKind, id: string) => fits(kind, id);
+const fits = (kind: NeedKind, id: string, sim?: Sim, g = YOU) => ofKind(id) in WAYS[kind] || (kind === 'bread' && id === 'shoal') || (!!sim && kind === 'ill' && !!MEET[ofKind(id)] && joined(sim, MEET[ofKind(id)], g));
+/** What joined pages add to the cures for a fever. */
+const MEET: Record<string, string> = { drizzle: 'balm', catch: 'cool' };
+export const canEaseWith = (sim: Sim, kind: NeedKind, id: string) => fits(kind, id, sim);
 /** The ways you hold right now, as the smallest miracle or skill that would do it. */
-export const waysOf = (sim: Sim, kind: NeedKind, g = YOU) => Object.keys(WAYS[kind]).filter((q) => knows(sim, q, g));
+export const waysOf = (sim: Sim, kind: NeedKind, g = YOU) => [...Object.keys(WAYS[kind]), ...(kind === 'ill' ? Object.keys(MEET).filter((q) => joined(sim, MEET[q], g)) : [])].filter((q) => knows(sim, q, g));
 export const canEase = (sim: Sim, n: Need) => waysOf(sim, n.kind).length > 0;
 const URGENT: NeedKind[] = ['thirst', 'blaze', 'wolves'];
 
@@ -76,9 +79,9 @@ export function stepNeeds(sim: Sim) {
   spawnNeed(sim, t.id, rng.weighted(pool.map((k) => [k, (s.needs.some((q) => q.kind === k) ? 0.35 : 1) * (PEOPLES[t.people!].troubles.includes(k) ? 3 : 1)] as [NeedKind, number])));
 }
 /** Who a miracle let go at `at` is really meant for. */
-export function aimed(sim: Sim, id: string, at: V3, r: number): number { return sim.s.needs.filter((n) => fits(n.kind, id) && ground(spotOf(sim, n), at) < r + 0.6).sort((a, b) => ground(spotOf(sim, a), at) - ground(spotOf(sim, b), at))[0]?.who ?? 0; }
+export function aimed(sim: Sim, id: string, at: V3, r: number): number { return sim.s.needs.filter((n) => fits(n.kind, id, sim) && ground(spotOf(sim, n), at) < r + 0.6).sort((a, b) => ground(spotOf(sim, a), at) - ground(spotOf(sim, b), at))[0]?.who ?? 0; }
 /** Something `id` happened at `at`. Anyone it was right for will never forget it. */
-export function ease(sim: Sim, id: string, at: V3, r: number, g: number): number { let k = 0; for (const n of [...sim.s.needs]) if (fits(n.kind, id) && ground(spotOf(sim, n), at) < r) { relieve(sim, n, g, false, undefined, id); k++; } return k; }
+export function ease(sim: Sim, id: string, at: V3, r: number, g: number): number { let k = 0; for (const n of [...sim.s.needs]) if (fits(n.kind, id, sim, g) && ground(spotOf(sim, n), at) < r) { relieve(sim, n, g, false, undefined, id); k++; } return k; }
 /** Does setting this person down here answer them? In a town square, or at the healer for a fever. */
 export function carried(sim: Sim, n: Need, d: V3): boolean {
   const t = sim.townAt(d, 12.5); if (!t || !WAYS[n.kind].touch) return false; const [x, z] = sim.local(t.id, d);
@@ -93,7 +96,7 @@ function relieveNow(sim: Sim, n: Need, g: number, word = false, by?: Mortal, how
   const floor = word ? 26 : 30; sim.sway(m, g, (word ? 34 : 52) + (n.heard ? 14 : 0), ofKind(how) === 'bolt' ? 14 : 0); if ((!word || m.god < 1) && m.faith[g] < floor) { m.faith[g] = floor; sim.recheck(m); } sim.note(m, by ? `${by.name.split(' ')[0]} the prophet helped me when nobody else would` : d.note);
   for (const o of sim.people(m.town)) if (o !== m && (o.id === m.spouse || o.parents.includes(m.id) || m.parents.includes(o.id))) { sim.sway(o, g, word ? 6 : 12); sim.note(o, `${m.name.split(' ')[0]} says something helped them`); }
   sim.spectacle(g, at, 5.5, word ? 1.5 : 3, ofKind(how) === 'bolt' ? 3 : 0, `Saw what happened to ${m.name.split(' ')[0]}`, 'need-' + n.kind, (o: Mortal) => (o === m ? 0 : 1)); if (m.act === 'lost' && NEEDS[n.kind].wild) sim.goWild(m, sim.planet.sites[m.town].c, 'home', 6); else if (sim.near(m)) { m.act = 'cheer'; m.path = []; m.until = s.t + 4; }
-  if (g !== YOU) return; god.essence += by ? 0.5 : word ? 2 : 3; if (by) by.won = (by.won ?? 0) + 1; god.answered++; god.divinity += word ? 4 : 6; s.eased++; const way = ofKind(how), text = `${m.name} ${by ? `is helped by ${by.name.split(' ')[0]}` : word ? (d.word ?? d.done) : (WAYS[n.kind][way] ?? d.done)}`; const key = `${n.kind}:${way}`, fresh = !by && way in HOW && !(s.tried ??= []).includes(key); if (fresh) s.tried!.push(key);
+  if (g !== YOU) return; god.essence += by ? 0.5 : word ? 2 : 3; if (by) by.won = (by.won ?? 0) + 1; god.answered++; s.eased++; const way = ofKind(how), text = `${m.name} ${by ? `is helped by ${by.name.split(' ')[0]}` : word ? (d.word ?? d.done) : (WAYS[n.kind][way] ?? d.done)}`; const key = `${n.kind}:${way}`, fresh = !by && way in HOW && !(s.tried ??= []).includes(key); if (fresh) s.tried!.push(key);
   if (by) deed(sim, 0.4, 0.4, 'Your prophets helped people'); else deed(sim, 1.6, way === 'bolt' ? -1.6 : ['touch', 'soothe', 'sprout', 'catch', 'whisper', 'counsel'].includes(way) || word ? 1.4 : 0.8, 'Helped people in need'); sim.tell(`${text}.`, 'you', at, s.eased === 1); sim.emit({ e: 'eased', at, id: m.id, text, need: n.kind, way: by || word ? 'word' : way }); if (fresh) sim.wisdom(1, at, 'Found a new way to help'); else if (!by && s.eased % 5 === 0) sim.wisdom(1, at, 'Helped five people');
 }
 

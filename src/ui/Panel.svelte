@@ -1,6 +1,5 @@
 <script lang="ts">
   import { ui } from '../state.svelte';
-  import { UNLOCKS, LEVELS } from '../sim/data';
   import { install } from '../install';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
@@ -19,9 +18,6 @@
   const names = { chronicle: 'The story so far', settings: 'Settings', help: 'How to be a god', goals: 'Goals', realms: 'Realms', tome: 'Tomes', soul: 'Your nature', faith: 'Your faith', legend: 'Your legend', prayers: 'Who is asking' };
   const help = [['Travel', 'Drag the land, or W A S D'], ['Look around', 'Scroll to zoom. Right-drag or Q and E to turn'], ['Look closer', 'Click a person, a town or the Guardian'], ['Help', 'Look for golden sparks. Click the person, then choose how'], ['Talk', 'Click a person, then Talk to them. It is free'], ['Pick up', 'Press and hold a person, tree, rock or cart'], ['Throw', 'Let go while moving'], ['Miracles', 'Keys 1 to 8, or Z for all of them, then click'], ['Rain, growth, healing', 'Hold to pour and move your hand. Right-click puts it away'], ['Chapters', 'Every two years there is a feast, and a good place to stop'], ['Time', 'Space to pause. Comma and full stop for speed'], ['Get around', 'Tab goes to the next person you can help. M shows the whole world. Backspace goes back'], ['Pages', 'T tomes, O prayers, Y faith, N nature, R realms, L goals, C story'], ['Visit', 'P your prophets, G the Guardian'], ['Views', 'F faith map, B borders, H hide everything']];
 </script>
-{#if ui.levelUp && !ui.panel}
-  <div class="rise" role="status"><h1>{LEVELS[ui.levelUp - 1].name}</h1><p>{UNLOCKS[ui.levelUp - 1]}</p></div>
-{/if}
 {#if ui.goal}
   <div class="veil"><div class="slab win" role="dialog" aria-modal="true" aria-label="Your legend" {@attach modal}><h1>{LEGACY[ui.goal]?.name ?? wins[ui.goal]?.[0]}</h1><p>{LEGACY[ui.goal]?.won ?? wins[ui.goal]?.[1]}</p><button class="btn main" onclick={() => (ui.goal = '')}>Keep watching over them</button></div></div>
 {:else if ui.panel === 'tome'}
@@ -73,10 +69,9 @@
   .box { position: relative; width: min(600px, 100%); max-height: 90vh; overflow: auto; outline: 0; padding: 24px 34px 28px; } .box > :global(ol), .set, dl { max-width: 680px; } .close { position: absolute; z-index: 1; right: 12px; top: 12px; width: 44px; height: 44px; display: grid; place-items: center; } h1 { font-size: 36px; margin-bottom: 18px; }
   .wide { width: min(1040px, 100%); } .realms { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; } article { background: #fff; border-radius: 6px; border-left: 8px solid var(--c); padding: 14px 16px 16px; display: grid; gap: 5px; align-content: start; } article h2 { font-size: 23px; } .lead b { font-size: 24px; } article .btn { justify-self: start; margin-top: 8px; } .soft { color: var(--soft); } .how { margin-top: 12px; font-weight: 700; } h2 { font-size: 27px; } .up { color: var(--good); font-weight: 700; } .dn { color: var(--bad); }
   .win { padding: 42px 48px; text-align: center; max-width: 560px; } .win h1 { font-size: 50px; } .win p { font-size: 21px; margin-bottom: 26px; }
-  .rise { position: fixed; left: 0; right: 0; top: 21vh; text-align: center; color: #fff; pointer-events: none; text-shadow: 0 2px 18px #04141b, 0 1px 3px #04141b; animation: r 5.2s both; } .rise h1 { font-size: 76px; margin-bottom: 6px; } .rise p { font-size: 23px; } @keyframes r { 0% { opacity: 0; transform: translateY(20px); } 8%, 85% { opacity: 1; transform: none; } 100% { opacity: 0; } }
   ol { list-style: none; padding: 0; } li { border-top: 1px solid var(--line); } li button { width: 100%; text-align: left; padding: 11px 6px; display: flex; gap: 18px; justify-content: space-between; } li button:hover { background: #fff; } li.big span { font-weight: 700; } small { color: var(--soft); white-space: nowrap; font-size: 15px; }
   dl { display: grid; grid-template-columns: 124px 1fr; row-gap: 11px; } dt { font-weight: 700; }
   .set { display: flex; justify-content: space-between; align-items: center; min-height: 50px; gap: 20px; } input[type=range] { width: 260px; height: 30px; accent-color: var(--sea); } input[type=checkbox] { width: 26px; height: 26px; accent-color: var(--sea); } .seg { display: flex; } .seg button { padding: 9px 16px; min-height: 44px; background: var(--stone2); } .seg button:first-child { border-radius: 6px 0 0 6px; } .seg button:last-child { border-radius: 0 6px 6px 0; } .seg .on { background: var(--sea); color: #fff; } .foot { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
-  @media (max-width: 760px) { input[type=range] { width: 150px; } .rise h1 { font-size: 34px; } .realms { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { input[type=range] { width: 150px; } .realms { grid-template-columns: 1fr; } }
   .chap { display: grid; grid-template-columns: 1fr auto; gap: 10px 20px; align-items: center; background: #fff; border-radius: 6px; padding: 14px 18px 16px; margin-bottom: 16px; } .chap ul { grid-column: 1 / -1; list-style: none; padding: 10px 0 0; margin: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px 18px; border-top: 1px solid var(--line); } .chap ul li { border: 0; padding: 0; display: flex; gap: 10px; font-size: 16px; line-height: 1.25; } .chap li b { display: block; } .chap li :global(svg) { flex: none; }
 </style>

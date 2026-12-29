@@ -36,7 +36,7 @@ function speakNow(sim: Sim, m: Mortal): Reply | null {
     if (n && NEEDS[n.kind].word) { n.advised = s.t + rng.range(4, 8); n.until = s.t + 9 * MONTH; return done('heeds'); }
     if (n) { n.heard = true; n.until = Math.max(n.until, s.t + 8 * MONTH); if (!other) m.faith[YOU] = Math.max(m.faith[YOU], 17); sim.recheck(m); sim.note(m, 'Heard a voice, and asked it for help'); return done('prays'); }
     if (child) { child.until = Math.max(child.until, s.t + 5 * MONTH); m.faith[YOU] = Math.max(m.faith[YOU], 17); sim.note(m, 'Heard a voice in the hills, and was less afraid'); return done('prays'); }
-    sim.sway(m, YOU, 26); if (!other && m.faith[YOU] < 27) { m.faith[YOU] = 27; sim.recheck(m); } sim.note(m, 'Heard a voice, and answered it'); deed(sim, 0, 0.7, 'Talked with people'); s.gods[YOU].divinity += 1; return done(m.god === YOU ? 'follows' : 'listens');
+    sim.sway(m, YOU, 26); if (!other && m.faith[YOU] < 27) { m.faith[YOU] = 27; sim.recheck(m); } sim.note(m, 'Heard a voice, and answered it'); deed(sim, 0, 0.7, 'Talked with people'); return done(m.god === YOU ? 'follows' : 'listens');
   }
   if (rng.chance(Math.max(0, fright) / (1 - Math.min(0.9, Math.max(0.05, ear))))) { sim.sway(m, YOU, 0, 9); deed(sim, 0, -0.7, 'Frightened people'); sim.note(m, 'Heard a voice, and ran from it'); if (sim.near(m)) sim.flee(m, m.p); return done('scared'); }
   if (first && !other) { m.faith[YOU] = Math.min(19, m.faith[YOU] + 3); sim.recheck(m); } return done('shrugs');

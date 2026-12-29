@@ -1,12 +1,13 @@
+import { joined } from './standing';
 import { tend } from './crises';
 import { INFO, isSacred } from './layout';
-import { R, ground } from './planet';
+import { R, ground, toDir } from './planet';
 import type { Sim } from './sim';
 import { NEEDS, carried, ease, relieve } from './needs';
 import { deed, slew } from './soul';
 import { knows, lifts } from './tome';
 import { MONTH, YOU, type Body, type BodyKind } from './types';
-import { add, clamp, dot, len, mad, mul, norm, type V3 } from './vec';
+import { add, clamp, dot, frame, len, mad, mul, norm, type V3 } from './vec';
 
 const G = 15;
 /** Falling faster than this hurts. */
@@ -141,12 +142,17 @@ function land(sim: Sim, b: Body, d: V3) {
     if (thrown >= 0 && t) sim.spectacle(thrown, d, 9, 0, 13, `Saw a ${b.kind} thrown at the town`, 'throw'); return;
   }
   if (t) {
-    const n = (b.kind === 'tree' ? 4 : 6) * (b.god >= 0 && knows(sim, 'haul', b.god) ? 2 : 1); t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
+    if (b.kind === 'tree' && b.god >= 0 && joined(sim, 'roots', b.god)) { t.food += 6; sim.emit({ e: 'give', at: d, text: '+6 food' }); } const n = (b.kind === 'tree' ? 4 : 6) * (b.god >= 0 && knows(sim, 'haul', b.god) ? 2 : 1); t.materials = Math.min(120, t.materials + n); sim.emit({ e: 'give', at: d, text: `+${n} materials` });
     if (b.god >= 0) sim.spectacle(b.god, d, 7, t.materials < 20 ? 6 : 3, 0, `Watched a ${b.kind} float down as a gift`, 'gift'); return;
   }
-  if (b.kind === 'tree') { s.grown.push([d[0], d[1], d[2], b.s]); sim.emit({ e: 'trees' }); }
+  if (b.kind === 'tree') { s.grown.push([d[0], d[1], d[2], b.s]); if (b.god >= 0 && joined(sim, 'roots', b.god)) root(sim, d, b.god); sim.emit({ e: 'trees' }); }
 }
 
+/** Four more come up around it, and the nearest town eats from them. */
+function root(sim: Sim, d: V3, g: number) {
+  const s = sim.s, f = frame(d); for (let i = 0; i < 4; i++) { const a = i * 1.57 + sim.rng.range(0, 1), r = sim.rng.range(0.9, 1.8), q = toDir({ c: d, ...f }, Math.cos(a) * r, Math.sin(a) * r); if (sim.planet.isLand(q) && !sim.townAt(q, 8.2)) s.grown.push([q[0], q[1], q[2], sim.rng.range(0.6, 1)]); } if (s.grown.length > 700) s.grown.splice(0, s.grown.length - 700);
+  const t = sim.townAt(d, 18); if (t) { t.food += 6; sim.emit({ e: 'give', at: d, text: '+6 food' }); sim.spectacle(g, d, 9, 4, 0, 'Saw one tree become a wood', 'roots'); }
+}
 /** Put a person down: near a building they take up its work, at your holy ground they turn to prayer. */
 function settle(sim: Sim, id: number, d: V3, god: number) { return sim.by('miracle', () => settleNow(sim, id, d, god)); }
 function settleNow(sim: Sim, id: number, d: V3, god: number) {
@@ -164,7 +170,7 @@ function settleNow(sim: Sim, id: number, d: V3, god: number) {
   const say = (text: string) => { sim.emit({ e: 'give', at: d, text }); sim.note(m, text); };
   if (best.progress < 1) { m.act = 'build'; m.until = s.t + MONTH; say('Set to building'); return; }
   if (isSacred(best.type)) {
-    if (best.god === m.god && best.type !== 'cairn' && best.god === god) { sim.ordain(m, best); say('Made a priest'); } else if (best.god === god) { m.act = 'worship'; m.until = s.t + MONTH * 0.7; sim.sway(m, god, 7); say('Set to prayer'); }
+    if (best.god === m.god && best.type !== 'cairn' && best.god === god) { sim.ordain(m, best); say('Made a priest'); } else if (best.god === god) { m.act = 'worship'; m.until = s.t + MONTH * 0.7; sim.sway(m, god, joined(sim, 'altar', god) && s.t - (m.moved ?? -1e9) > 12 * MONTH ? 38 : 7); if (joined(sim, 'altar', god) && s.t - (m.moved ?? -1e9) > 12 * MONTH) m.moved = s.t; say('Set to prayer'); }
     return;
   }
   const job = { field: 'farmer', forge: 'forge', spring: 'mason', healer: 'healer', granary: 'granary', forum: 'forum', academy: 'forum', work: 'forum', market: 'forum', baths: 'forum', workshop: 'forge' }[best.type as string];

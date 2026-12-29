@@ -77,7 +77,7 @@ function soak(sim: Sim, z: Zone, dt: number): boolean {
     if (d.is === 'rain' && b.fire > 0 && ground(sim.at(t.id, b.x, b.z), z.at) < z.r + INFO[b.type].size) useful = true;
   }
   for (const n of [...s.needs]) {
-    if (!canEaseWith(n.kind, z.kind)) continue; const at = spotOf(sim, n); if (ground(at, z.at) > z.r + (n.at === at ? 0.6 : 0.3)) continue;
+    if (!canEaseWith(sim, n.kind, z.kind)) continue; const at = spotOf(sim, n); if (ground(at, z.at) > z.r + (n.at === at ? 0.6 : 0.3)) continue;
     useful = true; const was = n.got ?? 0, now = (n.got = Math.min(1, was + dt / d.need)); if (Math.floor(now * 6) > Math.floor(was * 6)) sim.emit({ e: 'fill', at, id: n.id, k: now });
     if (now >= 1) { p.last = at; const id = n.who; p.eased += ease(sim, z.kind, at, 0.25, z.god); p.met.push(id); }
   }
@@ -93,7 +93,7 @@ function people(sim: Sim, z: Zone) {
   }
 }
 /** The dry things a pour could still help near a spot, for the hand to point at. */
-export const thirsty = (sim: Sim, k: MiracleId, at: V3, r: number) => sim.s.needs.filter((n) => canEaseWith(n.kind, k) && ground(spotOf(sim, n), at) < r);
+export const thirsty = (sim: Sim, k: MiracleId, at: V3, r: number) => sim.s.needs.filter((n) => canEaseWith(sim, n.kind, k) && ground(spotOf(sim, n), at) < r);
 
 // ---------- the practice field ----------
 /** What each practice power is for, so there is always something to use it on. */

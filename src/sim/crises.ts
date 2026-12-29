@@ -1,3 +1,4 @@
+import { renown } from './renown';
 import { PRAYERS } from './data';
 import { graced, holds } from './holy';
 import { INFO } from './layout';
@@ -17,7 +18,7 @@ export function stepCrises(sim: Sim) {
   // Whole towns only cry out once somebody is known to listen.
   if (s.crisisCount === 0 && sim.followers(YOU) < 7 && s.t < 20 * MONTH) s.nextCrisis = s.t + 16;
   else if (s.t > s.nextCrisis) {
-    const live = s.crises.filter((c) => !c.done).length, cap = s.gods[YOU].level >= 3 ? 2 : 1;
+    const live = s.crises.filter((c) => !c.done).length, cap = renown(sim) >= 60 ? 2 : 1;
     s.nextCrisis = s.t + sim.rng.range(70, 115);
     if (live < cap) direct(sim);
   }

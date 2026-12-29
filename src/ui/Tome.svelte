@@ -2,6 +2,7 @@
   import { ui } from '../state.svelte';
   import { MIRACLES } from '../sim/data';
   import { BASIC, BOOK, BOOKS, GATE, LEAF, TOME, leavesOf, readIn, shelf, standing } from '../sim/tome';
+  import { JOINS, MOST, joinCost, noJoin } from '../sim/standing';
   import type { Game } from '../game';
   import Icon from './Icon.svelte';
   import Tabs from './Tabs.svelte';
@@ -20,6 +21,8 @@
   const shut = $derived(sh[book.id].st === 'locked' ? `Know ${GATE} pages of ${BOOK[book.from!].name} first. You know ${sh[book.from!].n}` : sh[book.id].st === 'full' ? (ui.nextSlot ? `Your next tome comes at ${ui.nextSlot} renown. You have ${ui.renown}` : 'Seven tomes is all a god can hold') : '');
   const kind = (id: string) => { const l = LEAF[id]; return l.miracle ? id : l.ask ? 'ask' : 'bless'; };
   const earn: [string, string][] = [['1 to 4', 'reach a goal'], ['1', 'help in a new way'], ['1', 'every fifth person'], ['2', 'answer a town'], ['1', 'find a town or ruins'], ['3', 'open a shrine']];
+  let tie = $state('');
+  const pairs = $derived.by(() => { void ui.insight; void ui.joined.length; void ui.pages.length; return JOINS.filter((q) => q.of.every((o) => ui.books.includes(o)) || ui.joined.includes(q.id)).map((q) => ({ ...q, no: noJoin(game.sim, q.id) })); }), cost2 = $derived.by(() => { void ui.joined.length; return joinCost(game.sim); });
   function turn(id: string) { ui.book = id; pick = ''; over = ''; sure = false; game.audio.play('click'); }
 </script>
 {#snippet cover(id: string)}
@@ -32,7 +35,7 @@
   <div class="slab tome" role="dialog" aria-modal="true" aria-label="The Tomes" {@attach modal} style:--you={ui.gods[0]?.color}>
     <Tabs {game} />
     <header><h1>Tomes</h1><p><b>{ui.insight}</b> insight to spend</p>
-      <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><button class="ren" onclick={() => game.open('legend')}>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `${ui.renown} of ${ui.nextSlot} renown for the next` : `${ui.renown} renown`}</button>
+      <p><b>{ui.books.length}</b> of {ui.holds} tomes held</p><button class="ren" onclick={() => game.open('legend')}>{ui.canOpen ? 'You may choose another tome' : ui.nextSlot ? `${ui.renown} of ${ui.nextSlot} renown for the next` : `${ui.renown} renown`}</button>{#if pairs.length}<button class="ren" onclick={() => document.getElementById('joined')?.scrollIntoView({ behavior: 'smooth', block: 'center' })}>{ui.canJoin ? 'You can join two pages' : `${ui.joined.length} of ${MOST} pages joined`}</button>{/if}
       <button class="close" aria-label="Close" onclick={() => (ui.panel = '')}><Icon name="x" size={24} /></button></header>
     <div class="earn"><b>Earn insight</b>{#each earn as [n, w]}<span><b>+{n}</b> {w}</span>{/each}<span><b>+{ui.devotion.toFixed(1)}</b> a month from worship</span>{#if ui.earned.length}<em>Last: {ui.earned[0].why}, +{ui.earned[0].n}</em>{/if}</div>
     <div class={['shelf', ui.canOpen && 'choose']}>{#each BASIC as b}<div>{@render cover(b.id)}{@render cover(next[b.id])}</div>{/each}</div>
@@ -55,6 +58,8 @@
         </div>
       </aside>
     </div>
+    <section class="join" id="joined"><h2>Joined pages<small>{ui.joined.length} of {MOST}. Where two of your tomes meet, and for ever</small></h2>
+      <div>{#each pairs as q (q.id)}<button class={['pair', q.no === 'Joined' && 'have', !q.no && 'can']} disabled={!!q.no} onclick={() => { if (tie === q.id) { tie = ''; game.joinPages(q.id); } else tie = q.id; }}><small>{BOOK[q.of[0]].name} and {BOOK[q.of[1]].name}</small><b>{q.name}</b><span>{q.line}</span>{#if q.no !== 'Joined'}<em>{q.no || (tie === q.id ? 'Click again to join them for ever' : `Join for ${cost2} insight`)}</em>{/if}</button>{:else}<p class="soft">None of your tomes meet yet. These pairs do: {JOINS.filter((q) => q.of.some((o) => ui.books.includes(o))).map((q) => `${BOOK[q.of[0]].name} and ${BOOK[q.of[1]].name}`).join(', ') || 'only basic tomes'}</p>{/each}</div></section>
     {#if ui.gods.slice(1).some((g) => g.books.length)}<footer>{#each ui.gods.slice(1) as g}{#if g.books.length}<p><i style:background={g.color}></i><b>{g.name.split(' ')[0]}</b> holds {g.books.map((q) => BOOK[q].name).join(', ')}</p>{/if}{/each}</footer>{/if}
   </div>
 </div>
@@ -70,6 +75,7 @@
   .grid { position: relative; display: grid; grid-template-columns: repeat(var(--w), 1fr); grid-template-rows: repeat(3, 100px); } .grid svg { position: absolute; inset: 0; width: 100%; height: 100%; } path { fill: none; stroke: #9db1b3; stroke-width: 3; } path.lit { stroke: var(--ink); }
   .leaf { position: relative; margin: 7px 14px; max-width: 190px; width: calc(100% - 28px); justify-self: center; border-radius: 6px; border: 2px solid #9db1b3; background: #fff; display: grid; justify-items: center; align-content: center; gap: 2px; font-weight: 700; line-height: 1.1; font-size: 16px; } .leaf small { position: absolute; right: 7px; top: 5px; font-size: 15px; color: var(--soft); font-weight: 400; } .leaf:hover, .leaf.at { border-color: var(--ink); } .known { background: var(--ink); color: #fff; border-color: var(--ink); } .known.at { outline: 3px solid var(--you); } .leaf.open { margin-top: 7px; border-color: var(--sea); box-shadow: 0 0 0 2px var(--sea); grid-template-columns: none; } .leaf.open small { color: var(--sea); font-weight: 700; } .leaf.far, .leaf.shut { background: #eef1ec; color: #4f666e; }
   aside { display: flex; flex-direction: column; gap: 6px; padding: 8px 2px 4px; } .big { display: flex; align-items: center; gap: 12px; color: var(--soft); } h3 { font-size: 27px; } aside p { font-size: 18px; } .soft { color: var(--soft); } .do { margin-top: auto; } .go { width: 100%; font-size: 20px; padding: 12px 10px 15px; } .why { font-weight: 700; color: var(--soft); } .two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .join { margin-top: 14px; padding: 12px 16px 16px; background: var(--stone2); border-radius: 6px; } .join > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 8px; } .pair { display: grid; gap: 1px; align-content: start; text-align: left; padding: 9px 13px 11px; border-radius: 6px; background: #fff; border: 2px solid #9db1b3; line-height: 1.25; } .pair small, .pair em { font-style: normal; font-size: 15px; color: var(--soft); } .pair b { font-size: 18px; } .pair:disabled { background: #eef1ec; cursor: default; } .pair.can { border-color: var(--sea); box-shadow: 0 0 0 1px var(--sea); } .pair.can em { color: var(--sea); font-weight: 700; } .pair.have { background: var(--ink); color: #fff; border-color: var(--ink); } .pair.have small { color: #c5d9dc; } .join p { grid-column: 1 / -1; }
   footer { display: flex; flex-wrap: wrap; gap: 4px 30px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); } footer i { display: inline-block; width: 12px; height: 12px; border-radius: 50%; margin-right: 8px; }
   @media (max-width: 1000px) { .shelf { grid-template-columns: repeat(10, 92px); overflow-x: auto; padding: 4px; } .open { grid-template-columns: 1fr; } header { flex-wrap: wrap; gap: 2px 16px; } .tome { padding: 14px; } .tree { padding: 10px; } .leaf { margin: 5px 3px; width: calc(100% - 6px); font-size: 14px; } .leaf :global(svg) { width: 20px; } aside { position: sticky; bottom: -14px; background: var(--stone); padding: 10px 4px; } .big { display: none; } }
 </style>

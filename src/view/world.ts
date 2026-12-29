@@ -6,6 +6,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { INFO, isSacred } from '../sim/layout';
 import { R, ground, toDir } from '../sim/planet';
 import { canEase, spotOf } from '../sim/needs';
+import { LAST, over } from '../sim/standing';
 import type { Sim } from '../sim/sim';
 import { YOU, type Building, type Ev, type Mortal, type Town, type Zone } from '../sim/types';
 import { clamp, type V3 } from '../sim/vec';
@@ -34,6 +35,8 @@ const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / 
 interface Ghost { p: T.Vector3; f: T.Vector3; seen: number }
 export interface Shot { x: number; y: number; front: boolean }
 
+/** Where the lamp of a standing miracle burns, at the edge of the square. */
+const LAMP = [1.35, -1.35];
 export class World {
   scene = new T.Scene(); gl: T.WebGLRenderer; rig: Rig; hand: Hand; fx: Fx; acts: Acts; pouring: Pouring; beast: Beast; gods: T.Color[] = [];
   sunA = 0.9; quality = 2; overlay = 0; aiming = 0; selected = 0; bloomOn = true;
@@ -90,12 +93,13 @@ export class World {
   /** How green a field stands: by the town's rain, and by what you poured on this one yourself. */
   private lush(town: Town, b: Building) { const d = this.sim.at(town.id, b.x, b.z), dry = this.sim.s.needs.some((q) => q.kind === 'parched' && q.town === town.id && ground(q.at, d) < 0.5); return Math.max(dry ? 0 : town.moisture, (b.wet ?? 0) * 0.85); }
   private buildings(t: number) {
-    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold', 'idol', 'temple_round', 'temple_steps', 'grand_round', 'grand_steps', ...PARTS.map((p) => 'part_' + p.id), ...RELICS.map((r) => 'relic_' + r.id)]; for (const n of NAMES) this.pool(n).begin();
+    const NAMES = ['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', ...MODELS.filter((n) => !['house_a', 'house_b', 'house_c', 'insula_a', 'insula_b', 'granary', 'forum', 'healer', 'market'].includes(n)), 'granary', 'forum', 'healer', 'market', 'workshop', 'baths', 'academy', 'beacon', 'spring', 'forge', 'field', 'cairn', 'shrine', 'temple', 'grand', 'wonder', 'wall', 'palace', 'scaffold', 'idol', 'everflame', 'temple_round', 'temple_steps', 'grand_round', 'grand_steps', ...PARTS.map((p) => 'part_' + p.id), ...RELICS.map((r) => 'relic_' + r.id)]; for (const n of NAMES) this.pool(n).begin();
     const F = this.rig.goal, far = this.rig.want < 62;
     for (const town of this.sim.s.towns) {
       if (far && va.set(...this.sim.planet.sites[town.id].c).dot(F) < 0.05) continue; // over the horizon
       const lead = town.share.indexOf(Math.max(...town.share)), flag = town.share[lead] > 0.2 ? this.gods[lead] : STONE;
       if ((town.blessed.wall ?? 0) > this.sim.s.t || town.closed) for (let i = 0; i < 34; i++) { const a = (i / 34) * 6.2832, x = Math.cos(a) * 13.5, z = Math.sin(a) * 13.5, d = this.sim.at(town.id, x, z); if (this.sim.planet.heightAt(d) < -0.2 || this.sim.planet.roads.some((r) => r.path.some((q) => ground(q, d) < 1.1)) && !town.closed) continue; this.place('wall', town.id, x, z, Math.PI / 2 - a, 1, 1, WHITE, flag, i / 34); }
+      over(this.sim, town).forEach((_, i) => this.place('everflame', town.id, LAMP[0] * (i ? -1 : 1), LAMP[1], 0.4, 1.5, 1.5, WHITE, WHITE, 0.3));
       for (const b of town.buildings) {
         const who = town.people!, name = (b.type === 'temple' || b.type === 'grand') && b.style && b.style !== 'hall' ? `${b.type}_${b.style}` : modelOf(who, b.type, b.v), walls = WALLS[who]; let tint = walls[b.v % walls.length].clone();
         if (b.type === 'field') tint = new T.Color('#c9a24a').lerp(new T.Color('#86bf4e'), clamp((this.lush(town, b) - 0.12) * 2)); if (b.type === 'spring') tint = new T.Color(town.flowing ? '#5cc6ea' : '#94805f'); if (b.hp < 0.6 && b.progress >= 1) tint.multiplyScalar(0.45 + b.hp * 0.6);
@@ -237,6 +241,8 @@ export class World {
       if (n.kind === 'blaze' && far < 75) { const p = this.fx.on(at, 0.5 + R3() * 0.4).add(new T.Vector3(R3() - 0.5, R3() - 0.5, R3() - 0.5).multiplyScalar(0.7)); if (R3() < 0.6) this.fx.spark(p, up.clone().multiplyScalar(1.5 + R3()), new T.Color(R3() < 0.5 ? '#ff7a2a' : '#ffb84a').multiplyScalar(1.9), 0.5, 0.7, 0.9, 0, -0.3); if (R3() < 0.2) this.fx.spark(p.addScaledVector(up, 0.6), up.clone().multiplyScalar(1.5), new T.Color('#3a3432'), 0.6, 2, 0.45, 0, 0.6); }
       if (far > 20 && !n.advised && R3() < 0.12 && canEase(this.sim, n)) this.fx.spark(this.fx.on(at, 0.8), up.clone().multiplyScalar(1.2 + far * 0.035), new T.Color('#ffd76a').multiplyScalar(1.9), 0.16 + far * 0.009, 1.5, 1);
     }
+    // A lamp that never goes out, in the colour of its miracle.
+    if (far < 95) for (const q of this.sim.s.standing ?? []) { if (R3() > 0.55 || new T.Vector3(...this.sim.planet.sites[q.town].c).dot(F) < 0.75) continue; const side = this.sim.s.standing!.find((o) => o.town === q.town) === q ? 1 : -1, p = this.spot(q.town, LAMP[0] * side + (R3() - 0.5) * 0.4, LAMP[1] + (R3() - 0.5) * 0.4, 2.3), up = p.clone().normalize(); this.fx.spark(p, up.multiplyScalar(1.6 + R3() * 1.8), new T.Color(LAST[q.id].color).multiplyScalar(1.8), 0.26 + far * 0.004, 1.9, 0.95, 0, -0.08); }
     for (const [k, g] of this.storms) if (!live.has(k)) { this.scene.remove(g); this.storms.delete(k); }
   }
   private smoke(t: Town, b: Building) {

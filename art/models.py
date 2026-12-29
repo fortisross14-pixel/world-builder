@@ -305,7 +305,14 @@ def wonder(b):
     b.box(-.36, -.5, z + 1.45, .36, .1, .5, 'white', bevel=.02)
     for x in (-1.2, 1.2): b.cyl(x, -1.2, .1, .1, .5, 'white', n=14); b.cyl(x, -1.2, .58, .09, .09, 'gold', r2=.17, n=16); b.ball(x, -1.2, .76, .11, '#ffa03d', LIGHT, sz=1.6, sub=2, rough=.3)
 
-NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c tuft sprig rock meteor cloud person person_f soldier apostle palace banner wall wonder'
+def everflame(b):
+    """A tall bronze bowl of fire that marks a miracle without an end."""
+    b.cyl(0, 0, 0, .34, .1, 'stone2', n=12); b.cyl(0, 0, .1, .26, .1, 'white', n=12); b.cyl(0, 0, .2, .1, .95, 'white', r2=.075, n=12); b.ring(0, 0, 1.12, .1, .03, 'gold', n=16, m=6)
+    b.cyl(0, 0, 1.15, .1, .2, 'gold', r2=.3, n=18); b.ring(0, 0, 1.35, .3, .035, 'gold', n=22, m=6); b.cyl(0, 0, 1.3, .27, .05, 'dark', n=18, bevel=0)
+    for a in range(3): t = a / 3 * math.tau; beam(b, (.09 * math.cos(t), .09 * math.sin(t), .98), (.27 * math.cos(t), .27 * math.sin(t), 1.33), .022, 'gold')
+    b.ball(0, 0, 1.46, .17, '#ff9d3a', LIGHT, sz=1.05, sub=3); b.cyl(0, 0, 1.52, .16, .44, '#ffb04a', LIGHT, r2=.004, n=16, bevel=0); [b.cyl(.13 * math.cos(q), .13 * math.sin(q), 1.36, .085, .34, '#ffd27a', LIGHT, r2=.004, n=10, bevel=0) for q in (.5, 2.6, 4.7)]
+
+NAMES = 'house_a house_b house_c insula_a insula_b granary forum healer academy beacon spring forge field cairn shrine temple grand scaffold plaza lamp mule wolf cart caravan ship ruin cypress tree_a tree_b tree_c tuft sprig rock meteor cloud person person_f soldier apostle palace banner wall wonder everflame'
 MODELS = {n: globals()[n] for n in NAMES.split()}
 import rigs
 MODELS.update(hand=rigs.hand, guardian=rigs.guardian)

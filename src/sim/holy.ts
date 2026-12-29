@@ -1,3 +1,4 @@
+import { lasts } from './standing';
 import { builds, chartered, defends, law, learns } from './city';
 import { INFO, isSacred } from './layout';
 import { ground, toDir } from './planet';
@@ -133,7 +134,7 @@ export function sanctify(sim: Sim, m: Mortal): boolean {
 /** Pilgrims a month who set out for this town. */
 export function draw(sim: Sim, t: Town): number {
   const b = sim.sacredDone(t, YOU); if (!b || b.type === 'cairn' || t.closed) return 0; const has = (p: string) => !!b.parts?.includes(p);
-  let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); n += (styled(sim, t, 'hall') ? 1 : 0) + (law(t, 'guests') ? 1 : 0) + ((t.blessed.beds ?? 0) > sim.s.t ? 1.5 : 0); return n * (b.relic === 'bones' ? 2 : 1) * (chartered(t, 'sanctuary') ? 1.5 : 1) * ((t.blessed.toll ?? 0) > sim.s.t ? 0.5 : 1);
+  if (lasts(sim, t, 'veil')) return 0; let n = { shrine: 0.25, temple: 1, grand: 2, wonder: 3.5 }[b.type as 'shrine'] + (has('court') ? 1 : 0) + (has('pool') ? 1 : 0) + (has('spire') ? 2 : 0) + (sim.taught(YOU, 'pilgrims') ? 1.5 : 0) + 2 * Math.min(1, graced(sim, t, 'lantern')); n += (lasts(sim, t, 'star') ? 2 : 0) + (styled(sim, t, 'hall') ? 1 : 0) + (law(t, 'guests') ? 1 : 0) + ((t.blessed.beds ?? 0) > sim.s.t ? 1.5 : 0); return n * (b.relic === 'bones' ? 2 : 1) * (chartered(t, 'sanctuary') ? 1.5 : 1) * ((t.blessed.toll ?? 0) > sim.s.t ? 0.5 : 1);
 }
 function gather(sim: Sim, t: Town, dt: number) {
   const { rng, s } = sim, n = draw(sim, t); if (!n || !rng.chance(n * dt) || s.mortals.filter((m) => m.pilgrim != null).length >= 14) return;
@@ -159,8 +160,8 @@ export function holyPulse(sim: Sim, dt: number) {
   for (const t of s.towns) {
     const ps = sim.people(t.id);
     for (const b of t.buildings) {
-      if (b.rite && s.t > b.rite) { b.rite = undefined; b.open = true; const at = sim.at(t.id, b.x, b.z); god.divinity += 25; sim.spectacle(YOU, at, 14, 12, 0, 'Saw the shrine opened', 'opening'); sim.wisdom(3, at, 'Opened a shrine'); s.opened = (s.opened ?? 0) + 1; sim.tell(`The shrine in ${t.name} is open. Inside it: the ${RELIC[b.relic!].name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'opened-shrine', town: t.id, at }); sim.emit({ e: 'buildings', town: t.id }); }
-      if (b.adding) { let hands = 0; for (const m of ps) if (m.act === 'build') { const [x, z] = sim.local(t.id, m.p); if (Math.hypot(x - b.x, z - b.z) < INFO[b.type].size + 1.4) hands += m.god >= 0 && sim.taught(m.god, 'backs') ? 1.5 : 1; } b.adding.k += (dt / 2.2) * (0.25 + Math.min(1.5, hands * 0.4)) * speed(sim, t); if (b.adding.k >= 1) { const p = PART[b.adding.id], at = sim.at(t.id, b.x, b.z); (b.parts ??= []).push(p.id); b.adding = undefined; next(b); god.divinity += 20; sim.wisdom(2, at, `${p.name} finished`); sim.tell(`${t.name} finishes the ${p.name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'built', at, type: b.type, god: YOU }); sim.emit({ e: 'say', text: `${t.name} finishes the ${p.name.toLowerCase()}`, tone: 'good', at }); for (const m of ps) if (m.act === 'build') { m.act = 'cheer'; m.until = s.t + 3; } } sim.emit({ e: 'buildings', town: t.id }); }
+      if (b.rite && s.t > b.rite) { b.rite = undefined; b.open = true; const at = sim.at(t.id, b.x, b.z); sim.spectacle(YOU, at, 14, 12, 0, 'Saw the shrine opened', 'opening'); sim.wisdom(3, at, 'Opened a shrine'); s.opened = (s.opened ?? 0) + 1; sim.tell(`The shrine in ${t.name} is open. Inside it: the ${RELIC[b.relic!].name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'opened-shrine', town: t.id, at }); sim.emit({ e: 'buildings', town: t.id }); }
+      if (b.adding) { let hands = 0; for (const m of ps) if (m.act === 'build') { const [x, z] = sim.local(t.id, m.p); if (Math.hypot(x - b.x, z - b.z) < INFO[b.type].size + 1.4) hands += m.god >= 0 && sim.taught(m.god, 'backs') ? 1.5 : 1; } b.adding.k += (dt / 2.2) * (0.25 + Math.min(1.5, hands * 0.4)) * speed(sim, t); if (b.adding.k >= 1) { const p = PART[b.adding.id], at = sim.at(t.id, b.x, b.z); (b.parts ??= []).push(p.id); b.adding = undefined; next(b); sim.wisdom(2, at, `${p.name} finished`); sim.tell(`${t.name} finishes the ${p.name.toLowerCase()}.`, 'you', at, true); sim.emit({ e: 'built', at, type: b.type, god: YOU }); sim.emit({ e: 'say', text: `${t.name} finishes the ${p.name.toLowerCase()}`, tone: 'good', at }); for (const m of ps) if (m.act === 'build') { m.act = 'cheer'; m.until = s.t + 3; } } sim.emit({ e: 'buildings', town: t.id }); }
     }
     gather(sim, t, dt);
     if (wing(sim, t, 'library')) god.insight += dt * 0.33; if (holds(sim, t, 'mask')) god.insight += dt * 0.5;

@@ -40,6 +40,10 @@
   {#if s.city.awe > 1}{@render meter('Fear of you', s.city.awe, '#6b4a8c')}{/if}
   {#if s.city.grudge > 1}{@render meter('Resentment', s.city.grudge, 'var(--bad)')}<p class="note">{s.city.grudge > 50 ? 'They may rise up. Kindness, food or the just law heals this' : 'Kindness, food and happiness heal this'}</p>{/if}
   {#if s.servants.length}<h3>Speaking for you</h3>{#each s.servants as m (m.id)}<button class="link" onclick={() => game.goPerson(m.id)}>{m.is} {m.name}</button>{/each}{/if}
+  <h3>A miracle that never stops</h3>
+  {#each s.city.over as q (q.id)}<div class="work"><span><b>{q.name}</b><small>{q.line}. Ties up {q.holds} essence</small></span><button class="btn" onclick={() => game.endLasting(s.id, q.id)}>End it</button></div>{/each}
+  {#if s.city.over.length < s.city.lamps}<button class={['btn ask', s.city.lasting.some((q) => !q.no) && 'go']} aria-expanded={open === 'last'} onclick={() => toggle('last')}><span>{open === 'last' ? 'Hide them' : s.city.over.length ? 'Choose a second' : 'Choose one'}</span><small>It ties up essence until you end it</small></button>
+    {#if open === 'last'}{@render choose(s.city.lasting, (id) => { game.lasting(s.id, id); open = ''; })}{/if}{/if}
   <h3>Ask of them</h3>{@render asking(of('festival', 'mission'))}
   {#if s.holy.length}<h3>Holy places</h3>{#each s.holy as h}<p class="holy"><i style:background={ui.gods[h.god]?.color}></i>{h.name}{h.rising < 1 ? `, ${Math.floor(h.rising * 100)}% built` : h.god ? `, for ${godName(h.god)}` : ''}</p>{/each}{/if}
 {:else if ui.tab === 'works'}
