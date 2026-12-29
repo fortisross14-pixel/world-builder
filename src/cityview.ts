@@ -14,7 +14,7 @@ export function cityOf(S: Sim, t: Town): CityView {
   return {
     charter: t.charter ?? '', charters: CHARTERS.map((c) => ({ id: c.id, name: c.name, icon: c.icon, gives: c.gives, costs: c.costs, on: t.charter === c.id, no: t.charter === c.id ? '' : noCharter(S, t, c.id) })),
     laws: LAWS.filter((l) => l.kind !== 'gate' || t.closed || law(t, l.id)).map((l) => ({ id: l.id, name: l.name, icon: l.icon, gives: l.gives, costs: l.costs, on: law(t, l.id), no: noLaw(S, t, l.id) })),
-    room: lawRoom(t), awe: Math.round(awe(t)), grudge: Math.round(grudge(t)), idol: noIdol(S, t), hasIdol: t.buildings.some((b) => b.type === 'idol'),
+    room: lawRoom(S, t), awe: Math.round(awe(t)), grudge: Math.round(grudge(t)), idol: noIdol(S, t), hasIdol: t.buildings.some((b) => b.type === 'idol'),
     foes: men >= 4 ? marks(S, t).filter((o) => S.s.found.includes(o.id)).map((o) => ({ id: o.id, name: o.name, word: odds(S, t, o).word })) : [],
   };
 }

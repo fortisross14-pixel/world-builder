@@ -21,14 +21,17 @@ People walk slower, rivals start small and pay the same prices, and every place 
 Believable miracles only, a much slower purse, shrines opened with a holy object, temples built wing by wing, pilgrims,
 prophets with gifts, closed towns.
 
-**Round 7: deep towns and fair rules (this version).** Tomes come from renown, which counts devotion, great towns, holy works and deeds
+**Round 7: deep towns and fair rules.** Tomes come from renown, which counts devotion, great towns, holy works and deeds
 as well as numbers. Town characters and laws, fear with a price, three temple shapes and fourteen wings, two advisers without bonuses,
 questions with no right answer, war spoils, six legacies, rival difficulty, hunger that never empties a town, worlds kept as files,
 larger text and high contrast.
 
-**The loop, step 1: pouring (this version).** Rain, growth and healing are held open by the hand and paid for by the second. A practice
-field on the title screen has the same verb with nothing to win. Next, only once pouring is fun by itself: chapters with a vow and a
-feast, essence that can be tied up in standing miracles, prayers that pull against each other, and endings that open new beginnings.
+**The loop, step 1: pouring.** Rain, growth and healing are held open by the hand and paid for by the second. A practice
+field on the title screen has the same verb with nothing to win. 
+
+**The loop, step 2: chapters (this version).** Every two years a feast shows what changed and leaves one lasting gift, a rule that is
+different from then on. Then three vows to look at, or just play. Vows only point: keeping one pays the same promised or not. Counted
+vows follow the pace of the chapter before. Opening a world tells you where you were. Next: essence that can be tied up in standing miracles, prayers that pull against each other, and endings that open new beginnings.
 
 **Round 8: schisms.** Rival readings of your Teachings, sects, reformers, apostles and prophets with their own following.
 

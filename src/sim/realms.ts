@@ -1,3 +1,4 @@
+import { truced } from './chapters';
 import { FIELDS } from './layout';
 import { trades } from './city';
 import { edge, graced, stands } from './holy';
@@ -99,7 +100,7 @@ const most = (sim: Sim, r: Realm) => (r.law.faith >= 0 && knows(sim, 'emperor', 
 const fit = (sim: Sim, town: number) => sim.people(town).filter((m) => m.age > 16 && m.age < 52 && !m.archon && m.job !== 'priest' && m.job !== 'apostle' && !m.sick && m.health > 0.6 && sim.near(m) && !sim.s.needs.some((n) => n.who === m.id));
 export function declare(sim: Sim, a: Realm, b: Realm, holy = -1, plan?: { from: number; to: number; men: Mortal[] }): boolean {
   const s = sim.s; if (s.war || a === b) return false; let from = -1, to = -1, bd = 1e9; for (const i of a.towns) for (const j of b.towns) { const d = ground(sim.planet.sites[i].c, sim.planet.sites[j].c); if (d < bd) { bd = d; from = i; to = j; } }
-  if (plan) { from = plan.from; to = plan.to; }
+  if (plan) { from = plan.from; to = plan.to; } if (holy !== YOU && truced(sim, s.towns[to])) return false;
   const pool = plan?.men ?? sim.rng.shuffle(fit(sim, from)).sort((x, y) => (y.job === 'soldier' ? 2 : 0) - (x.job === 'soldier' ? 2 : 0) + (y.traits.includes('brave') ? 1 : 0) - (x.traits.includes('brave') ? 1 : 0)), n = Math.min(12, Math.max(5, Math.round(s.towns[from].pop * 0.22) + (holy >= 0 ? 2 : 0) + a.towns.length - 1)); if (pool.length < (plan ? 4 : 5)) return false;
   const men = pool.slice(0, n), road = sim.drivePath(from, to).slice(0, -1); const w: War = { id: s.nextId++, a: a.id, b: b.id, from, to, t0: s.t, phase: 'march', men: men.map((m) => m.id), guard: [], n: men.length, gn: 0, at: road[road.length - 1], holy, tick: 0 }; s.war = w;
   if (holy === YOU) { w.led = apostles(sim).find((m) => stands(sim, m, s.towns[from]))?.id; w.blade = graced(sim, s.towns[from], 'sword'); }

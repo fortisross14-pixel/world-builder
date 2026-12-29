@@ -15,10 +15,10 @@ export interface FaithView { towns: FaithTown[]; hidden: number; why: { name: st
 export interface Prayer { id: number; kind: CrisisKind; title: string; tip: string; town: string; who: string; text: string; left: number; urgent: boolean; mine: boolean }
 
 /** Something worth stopping for. */
-export interface Happening { key: string; icon: string; title: string; text: string; tone: 'good' | 'bad'; gain?: string; next?: string; action?: string; act?: () => void; picks?: { id: string; name: string; line: string; icon: string }[]; verb?: string; later?: string; choose?: (id: string) => void; at?: [number, number, number]; dist?: number }
+export interface Happening { key: string; icon: string; title: string; text: string; tone: 'good' | 'bad'; gain?: string; next?: string; action?: string; act?: () => void; picks?: { id: string; name: string; line: string; icon: string }[]; verb?: string; later?: string; choose?: (id: string) => void; ask?: string; /** A calm way out: save and go back to the start screen. */ rest?: () => void; rows?: [string, number, number][]; at?: [number, number, number]; dist?: number }
 /** What the interface shows. The game writes here a few times a second. */
 export const ui = $state({
-  events: [] as Happening[], quests: [] as { id: string; icon: string; title: string; how: string; k: number; n: number; of: string }[], follow: [] as string[], legend: null as LegendView | null,
+  events: [] as Happening[], chapter: null as { n: number; left: number; vow: string; vows: boolean; gifts: { id: string; name: string; line: string; icon: string }[] } | null, quests: [] as { id: string; icon: string; title: string; how: string; k: number; n: number; of: string }[], follow: [] as string[], legend: null as LegendView | null,
   tab: 'life' as 'life' | 'faith' | 'works' | 'rule', page: '', tray: false, purse: false, fav: [] as string[], ledger: [] as { name: string; n: number }[], renown: 0, mode: '', swap: [] as string[], picture: 2, mayWay: false, ways: [] as { id: string; done: number }[], priceK: 1,
   screen: 'loading' as 'loading' | 'title' | 'play', error: '', slots: [null, null, null] as (Meta | null)[], install: false, installHow: '',
   speed: 1, essence: 0, max: 100, income: 0, level: 1, levelName: '', levelK: 0, followers: 0, pop: 0, shares: [0, 0, 0] as number[],

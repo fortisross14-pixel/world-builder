@@ -121,7 +121,7 @@ function winNow(sim: Sim, c: Crisis) {
   sim.tell(`${god.name} ${did[c.kind]} in ${t.name}.`, g === YOU ? 'you' : 'rival', c.at, true); sim.emit({ e: 'solved', id: c.id, god: g });
 }
 function lose(sim: Sim, c: Crisis) {
-  const s = sim.s, t = s.towns[c.town]; c.done = 'lost'; c.until = s.t; if (c.kind === 'downpour') t.food = Math.max(0, t.food - 8); if (sim.mortal(c.who)?.god === YOU && canAnswer(sim, c.kind, YOU, t)) deed(sim, -2, -1, 'Left a prayer unanswered');
+  const s = sim.s, t = s.towns[c.town]; c.done = 'lost'; c.until = s.t; if (t.share[YOU] >= 0.2) s.missed = (s.missed ?? 0) + 1; if (c.kind === 'downpour') t.food = Math.max(0, t.food - 8); if (sim.mortal(c.who)?.god === YOU && canAnswer(sim, c.kind, YOU, t)) deed(sim, -2, -1, 'Left a prayer unanswered');
   for (const m of sim.people(t.id)) if (m.god >= 0) sim.sway(m, m.god, m.id === c.who ? -16 : -5);
   const left: Record<CrisisKind, string> = { drought: 'The drought in {t} breaks by itself. Nobody thanks a god.', fire: 'The fire in {t} burns itself out.', sickness: 'The sickness settles in at {t}.', dry: '{t} digs a poor well and makes do.', lost: 'A search party finds the child from {t}. No god helped.', cart: 'The grain for {t} never arrives.', downpour: 'The rain leaves {t} at last, and half the harvest with it.', meteor: 'The star strikes {t}.', want: 'Nobody hears {t}. They learn to live without.' }; if (c.kind === 'want') t.care = Math.max(t.care!, 0.4);
   sim.tell(left[c.kind].replace('{t}', t.name), 'loss', c.at, c.kind === 'meteor'); sim.emit({ e: 'failed', id: c.id });

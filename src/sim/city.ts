@@ -1,3 +1,4 @@
+import { gifted } from './chapters';
 import { INFO } from './layout';
 import { stage } from './holy';
 import { content } from './peoples';
@@ -40,7 +41,7 @@ export const awe = (t: Town) => t.awe ?? 0;
 export const grudge = (t: Town) => t.grudge ?? 0;
 export const law = (t: Town, id: string) => !!t.laws?.includes(id);
 export const chartered = (t: Town, id: string) => t.charter === id;
-export const lawRoom = (t: Town) => 2 + (stage(t) >= 2 ? 1 : 0) + (chartered(t, 'capital') ? 1 : 0);
+export const lawRoom = (sim: Sim, t: Town) => 2 + (gifted(sim, 'council') ? 1 : 0) + (stage(t) >= 2 ? 1 : 0) + (chartered(t, 'capital') ? 1 : 0);
 /** May traders use this town's roads? */
 export const trades = (t: Town) => !t.closed || law(t, 'gate');
 
@@ -54,7 +55,7 @@ export function grantCharter(sim: Sim, t: Town, id: string): boolean {
   if (!CHARTER[id] || noCharter(sim, t, id)) return false; const first = !t.charter; t.charter = id; t.chartAt = sim.s.t; const at = sim.at(t.id, 0, 0);
   if (first) sim.wisdom(2, at, `${t.name} chose what to be`); sim.tell(`${t.name} calls itself ${/^[aeiou]/i.test(CHARTER[id].name) ? "an" : "a"} ${CHARTER[id].name.toLowerCase()} now.`, 'you', at, true); sim.emit({ e: 'buildings', town: t.id }); return true;
 }
-export function noLaw(sim: Sim, t: Town, id: string): string { if (law(t, id)) return ''; return LAW[id].no(sim, t) || ((t.laws?.length ?? 0) >= lawRoom(t) ? `A town can live by ${lawRoom(t)} laws` : '') || (obeys(t) < 0.3 ? 'They would not obey' : ''); }
+export function noLaw(sim: Sim, t: Town, id: string): string { if (law(t, id)) return ''; return LAW[id].no(sim, t) || ((t.laws?.length ?? 0) >= lawRoom(sim, t) ? `A town can live by ${lawRoom(sim, t)} laws` : '') || (obeys(t) < 0.3 ? 'They would not obey' : ''); }
 export function toggleLaw(sim: Sim, t: Town, id: string): boolean {
   if (!LAW[id]) return false; if (law(t, id)) { t.laws = t.laws!.filter((q) => q !== id); sim.tell(`${t.name} gives up a law: ${LAW[id].name.toLowerCase()}.`, 'you', sim.at(t.id, 0, 0)); return true; } if (noLaw(sim, t, id)) return false; (t.laws ??= []).push(id);
   if (id === 'tribute' || id === 'labour') deed(sim, -2, -3, 'Ruled by fear'); else if (id === 'just') deed(sim, 1.5, -1.5, 'Judged fairly'); else if (LAW[id].kind === 'love') deed(sim, 1, 1.5, 'Gave a kind law'); sim.tell(`${t.name} takes a law from ${sim.s.gods[YOU].name}: ${LAW[id].name.toLowerCase()}.`, 'you', sim.at(t.id, 0, 0), true); return true;
@@ -72,7 +73,7 @@ export const mood = (sim: Sim, t: Town) => (chartered(t, 'garden') ? 0.08 : 0) -
 export const dread = (t: Town, m: Mortal) => (m.god < 0 ? 0 : m.fear[m.god] * 0.004 * (m.god === YOU && law(t, 'just') ? 0 : 1));
 export const tributeOf = (t: Town) => (law(t, 'tribute') ? (t.pop * awe(t)) / 520 : 0) - (law(t, 'just') ? 0.5 : 0);
 /** Fear does not sink below this where people see your face every day. */
-export const looming = (sim: Sim, t: Town) => (sim.has(t, 'idol') ? 28 : 0) + (sim.sacredDone(t, YOU)?.parts?.includes('giants') ? 12 : 0);
+export const looming = (sim: Sim, t: Town) => (sim.has(t, 'idol') ? 28 : 0) + (sim.sacredDone(t, YOU)?.parts?.includes('giants') ? 12 : 0) + (gifted(sim, 'shadow') ? 12 : 0);
 
 /** By the month: tribute is paid, roads bring goods, and resentment grows or heals. */
 export function cityPulse(sim: Sim, dt: number) {

@@ -130,7 +130,7 @@ export type Ev =
   /** Pouring: a word from somebody under it, how full a need is, the hand closing, and nothing left to give. */
   | { e: 'word'; at: V3; text: string; late?: boolean } | { e: 'fill'; at: V3; id: number; k: number } | { e: 'poured'; at: V3; kind: 'rain' | 'grow' | 'light' } | { e: 'empty'; at: V3 }
   | { e: 'step'; id: string; quiet?: boolean }
-  | { e: 'crossroads' }
+  | { e: 'crossroads' } | { e: 'feast' }
   | { e: 'asked'; id: string }
   | { e: 'revolt'; town: number; at: V3 }
   | { e: 'spoils'; town: number; at: V3 }
@@ -161,7 +161,15 @@ export type Ev =
   | { e: 'guardian'; what: string; at: V3 }
   | { e: 'buildings'; town: number };
 
+/** Where things stood when a chapter began. */
+export interface Mark { f: number; pop: number; b: number; eased: number; prayers: number; holy: number; ways: number; seen: number; missed: number; awe: number; share: number; laws: number }
+/** Two years with a beginning and an end. `seen` once the vows have been looked at, `broke` for the vows that can no longer be kept. */
+export interface Chapter { n: number; from: number; was: Mark; offer?: string[]; vow?: string; seen?: boolean; told?: boolean; broke?: string[]; /** How much each counted vow asks for this time. */ need?: Record<string, number> }
+export interface Feast { town: number; rows: [string, number, number][]; helped: number; tale: string; met?: string; picks: string[] }
+
 export interface State {
+  /** The chapter now, a feast that waits for your choice, when the last one was, and what the feasts have left behind. `missed` counts the prayers nobody answered. */
+  chapter?: Chapter; feast?: Feast; feastAt?: number; gifts?: string[]; missed?: number;
   v: 3; seed: number; rng: number; t: number; nextId: number;
   gods: God[]; towns: Town[]; mortals: Mortal[]; vehicles: Vehicle[]; bodies: Body[]; crises: Crisis[]; zones: Zone[];
   guardian: Guardian; chronicle: Entry[]; goals: string[]; tutorial: number;

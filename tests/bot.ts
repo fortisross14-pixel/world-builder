@@ -11,6 +11,7 @@ import { apostles, command, naming, ordain, speak, speech } from '../src/sim/voi
 import { enshrine, extend, giftsFor, grant, offers, relicsFor, sanctify, waiting } from '../src/sim/holy';
 import { CHARTERS, LAWS, grantCharter, grudge, law, raiseIdol, toggleLaw } from '../src/sim/city';
 import { asked, decide } from '../src/sim/dilemmas';
+import { ahead, due, endFeast, openFeast, swear } from '../src/sim/chapters';
 import { renown } from '../src/sim/renown';
 import { settleWar } from '../src/sim/realms';
 import { cast as castAt } from '../src/sim/miracles';
@@ -34,11 +35,11 @@ function policy(s: Sim, way: string | undefined, mark: (w: string) => void) {
 /** A middling player: explores, eases small troubles slowly, answers about two prayers in three, buys pages in a sensible order. */
 export function bot(s: Sim, months: number, lazy = 1, plan?: string): string[] {
   const L = Math.round(lazy), slow = L > 1;
-  const log: string[] = []; const seen = new Map<number, boolean>(), first: string[] = [];
+  const log: string[] = [], feasts: string[] = []; const seen = new Map<number, boolean>(), first: string[] = [];
   const mark = (what: string) => { if (!first.some((x) => x.startsWith(what + ' '))) first.push(`${what} m${(s.s.t / MONTH).toFixed(1)}`); };
   const has = (k: string) => s.s.gods[0].pages.includes(k); const drop = (kind: 'person' | 'vehicle', ref: number, town: number) => { const b = grab(s, kind, ref); if (b) { b.pos = mul(s.at(town, 0, 0), R + 2.6); release(s, b, [0, 0, 0]); } };
   for (let i = 0; i < months * MONTH * 10; i++) {
-    s.step(); if (i % 10) continue; const T = s.s.t;
+    s.step(); if (i % 10) continue; const T = s.s.t; if (due(s) && openFeast(s)) { const f = s.s.feast!, c = s.s.chapter!; feasts.push(`${c.n}@m${Math.round(T / MONTH)}: ${f.rows.map((r) => r[1] + '>' + r[2]).join(' ')} helped ${f.helped} vow ${c.vow ?? '-'} met ${f.met ?? '-'} broke ${c.broke ?? '-'} picks ${f.picks} | ${ahead(s)}`); endFeast(s, f.picks[(c.n + s.s.seed) % f.picks.length]); swear(s, s.s.chapter!.offer![c.n % 3] ?? ''); }
     if (i % 300 === 150) { const q = s.s.towns.find((t) => !s.s.found.includes(t.id)); if (q) s.discover(q.id); } if (i % 1400 === 700) for (let k = 0; k < s.planet.ruins.length; k++) if (s.study(k)) break;
     // One small trouble every eight seconds or so.
     const saving = s.s.gods[0].essence < 21 && s.s.towns.some((t) => waiting(t));
@@ -74,6 +75,6 @@ export function bot(s: Sim, months: number, lazy = 1, plan?: string): string[] {
     if (i % (60 * L) === 0 && has('grip')) { const t = [...s.s.towns].filter((q) => q.materials < 14 && q.share[0] > 0.18 && weigh(s, 0, q, 'build').what)[0]; const k = s.planet.trees.findIndex((_, j) => !s.s.cutTrees.includes(j)); if (t && k >= 0) { const b = grab(s, 'tree', k); if (b) { b.pos = mul(s.at(t.id, 0, 0), R + 3); release(s, b, [0, 0, 0]); } } }
     if (i % 1200 === 0) log.push(`m${Math.round(T / MONTH)} pop ${s.population()} | follow ${[0, 1, 2].map((g) => s.followers(g)).join('/')} | ess ${s.s.gods.map((g) => Math.round(g.essence)).join('/')} +${s.income(0).toFixed(1)}/m | lvl ${s.s.gods.map((g) => g.level).join('')} div ${Math.round(s.s.gods[0].divinity)} ren ${renown(s)} ins ${s.s.gods[0].insight.toFixed(0)}/${(s.s.earned ?? []).length} goals ${(s.s.steps ?? []).length} pilg ${s.s.pilgrims ?? 0} parts ${s.s.towns.reduce((n, t) => n + t.buildings.reduce((k, b) => k + (b.parts?.length ?? 0), 0), 0)} craft ${Math.max(...s.s.towns.map((t) => t.craft ?? 0)).toFixed(1)} tomes ${s.s.gods.map((g) => g.books.length + ':' + g.pages.length).join(' ')} eased ${s.s.eased} | ${s.s.realms.map((r) => `${r.name}(${r.towns.length}${r.law.faith >= 0 ? ' g' + r.law.faith : ''}${r.law.ban.length ? ' ban' + r.law.ban : ''})`).join(', ')}`);
   }
-  log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
+  log.push('FEASTS', ...feasts, `GIFTS ${s.s.gifts}`); log.push(`RIVALS ${s.s.gods.slice(1).map((g) => g.books.join(',')).join(' | ')}`); log.push(`FIRST ${first.join(' · ')}`, `died ${s.s.stats.died} born ${s.s.stats.born}`, ...s.s.chronicle.filter((c) => c.big).slice(-40).map((c) => `  ${Math.round(c.t / MONTH)}: ${c.text}`));
   return log;
 }

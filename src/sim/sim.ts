@@ -1,3 +1,4 @@
+import { firstChapter, gifted, stepChapter } from './chapters';
 import { FORGE, FIELDS, INFO, SPRING, PLOTS, REACH, SACRED, isSacred, route, slotPos } from './layout';
 import { cityPulse, crops, dread, hunger, law as rules, looming, makes, mood, trades, tributeOf } from './city';
 import { stepDilemmas } from './dilemmas';
@@ -62,7 +63,7 @@ export class Sim {
       eased: 0, steps: [], soul: { good: 0, warm: 0, log: [], rite: 0 }, shaped: [], found: [], ruins: [], needs: [], realms: [], rel: [], truce: [], war: null, nextWar: 0, mode: o.mode ?? 'fair', ways: [],
     };
     const sim = new Sim(s, planet);
-    sim.populate(); founding(sim); firstNeeds(sim, s.gods[YOU].pages[0]);
+    sim.populate(); founding(sim); firstNeeds(sim, s.gods[YOU].pages[0]); firstChapter(sim);
     return sim;
   }
 
@@ -453,7 +454,7 @@ export class Sim {
     }
     for (const t of s.towns) this.townPulse(t, dt);
     holyPulse(this, dt); cityPulse(this, dt); stepRenown(this); stepGoals(this); stepDilemmas(this); if (s.spoils && s.t - s.spoils.t > 4 * MONTH) settleWar(this, 'rule');
-    stepNeeds(this); stepRealms(this, dt);
+    stepNeeds(this); stepRealms(this, dt); stepChapter(this, dt);
     const doubt = s.gods.filter((g) => g.arrived && this.taught(g.id, 'doubt')).map((g) => g.id), gone: Mortal[] = [], laws = s.towns.map((t) => realmOf(this, t.id).law), glum = s.towns.map((t) => mood(this, t)), loom = s.towns.map((t) => looming(this, t)), few = this.fallen();
     for (const m of s.mortals) {
       const t = s.towns[m.town]; m.age += dt / 12;
@@ -529,7 +530,7 @@ export class Sim {
       }
       if (b.fire > 0) {
         const damp = boon(this, t, 'firewatch'); b.fire = Math.min(1, b.fire + dt * 0.5 * (1 - damp)); this.damage(t, b, dt * 0.36 * b.fire);
-        if (rng.chance(dt * 1.0 * b.fire * (1 - 0.8 * damp))) { const o = t.buildings.filter((q) => q !== b && q.fire <= 0 && q.type !== 'field' && Math.hypot(q.x - b.x, q.z - b.z) < 3); if (o.length) { rng.pick(o).fire = 0.25; } }
+        if (!(t.share[YOU] >= 0.4 && gifted(this, 'watch')) && rng.chance(dt * 1.0 * b.fire * (1 - 0.8 * damp))) { const o = t.buildings.filter((q) => q !== b && q.fire <= 0 && q.type !== 'field' && Math.hypot(q.x - b.x, q.z - b.z) < 3); if (o.length) { rng.pick(o).fire = 0.25; } }
         if (rng.chance(dt * (0.35 + 1.4 * damp))) b.fire = 0;
       } else if (b.hp < 1 && b.progress >= 1) { const before = b.hp; b.hp = Math.min(1, b.hp + dt * (b.type === 'spring' ? 0.05 + 0.3 * boon(this, t, 'springs') : 0.1) * (1 + 3 * boon(this, t, 'mend'))); if (before < 0.7 && b.hp >= 0.7) this.emit({ e: 'buildings', town: t.id }); }
     }
@@ -685,7 +686,7 @@ export class Sim {
     if (!sim.s.ways) for (const g of sim.s.gods) g.floor = SLOTS.filter((n) => g.peak >= n).length; sim.s.mode ??= 'fair';
     for (const t of sim.s.towns) for (const b of t.buildings) if (b.god === YOU && isSacred(b.type) && b.type !== 'cairn' && b.progress >= 1 && b.open === undefined) b.relic ??= 'rock';
     for (const m of sim.s.mortals) if (m.prophet && m.god === YOU) { m.prophet = false; m.job = 'apostle'; m.work = 0; m.order = { do: 'preach', town: m.town }; }
-    catchUp(sim); return sim;
+    catchUp(sim); firstChapter(sim); return sim;
   }
   /** Worlds from the first version keep everything they had; what those gods could do is written into their Tome. */
   private static upgrade(s: State): Sim {
